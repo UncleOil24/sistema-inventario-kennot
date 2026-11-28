@@ -470,6 +470,7 @@ async function datosCuadro(venta) {
       // Se muestra lo que pidió el cliente; el producto del catálogo queda como referencia (precios)
       indice, producto_id: i.producto_id, codigo: i.codigo, nombre: descCliente(i), nombre_catalogo: i.nombre, caso: i.caso || null, unidad: i.unidad, cantidad: Number(i.cantidad),
       complemento_de: i.complemento_de || null,
+      cotizar_ref: i.cotizar_ref || null, // por cotizar u otro proveedor: precio de referencia del proveedor que tenía
       proveedor: prov, compra_unit: Number(i.costo), total_compra: redondear(totalCompra),
       venta_unit: Number(i.precio), total_venta: redondear(totalVenta),
       margen: redondear(totalVenta - totalCompra), margen_pct: totalVenta ? Math.round(((totalVenta - totalCompra) / totalVenta) * 100) : 0,
@@ -547,7 +548,11 @@ const asignarProveedores = handler(async (req, res) => {
       // Sin precio con ese proveedor: si es el mismo proveedor se mantiene el costo; si es otro, queda sin precio
       // (antes quedaba el costo del proveedor anterior y parecía que el nuevo cobraba lo mismo)
       if (costo == null) costo = normProv(i.proveedor) === prov ? Number(i.costo) || 0 : 0;
-      items[Number(a.indice)] = { ...i, proveedor: prov, costo: Math.round(costo) };
+      // COTIZAR / OTROS: se guarda el precio de referencia (del proveedor que tenía) para comparar cuando llegue la cotización
+      const ref = esGenerico(prov) ? (a.ref?.proveedor ? { proveedor: String(a.ref.proveedor).slice(0, 80), precio: Math.round(Number(a.ref.precio) || 0), motivo: a.ref.motivo ? String(a.ref.motivo).slice(0, 160) : null, fecha: new Date().toISOString().slice(0, 10) }
+        : !esGenerico(i.proveedor) && Number(i.costo) > 0 ? { proveedor: i.proveedor, precio: Math.round(Number(i.costo)), motivo: null, fecha: new Date().toISOString().slice(0, 10) } : i.cotizar_ref || null) : null;
+      if (esGenerico(prov) && ref && !(costo > 0)) costo = ref.precio;
+      items[Number(a.indice)] = { ...i, proveedor: prov, costo: Math.round(costo), cotizar_ref: ref || undefined };
     }
     await v.update({ items, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
   });
