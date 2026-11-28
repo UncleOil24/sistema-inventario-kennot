@@ -64,6 +64,11 @@ const getOrdenes = handler(async (req, res) => {
     for (const x of ventas) x.costo_cotizado = cc.get(x.cotizacion_id) || Number(x.costo_total) || 0;
   }
   for (const x of ventas) { delete x.costo_total; if (!x.costo_cotizado) delete x.cotizacion_id; }
+  // Ventas con todo el material comprado que falta confirmar como "productos listos" (se confirma desde Compras)
+  try {
+    const completas = new Set((await require("../services/cuadroCompra").materialCompleto(ventas.filter((x) => ["registrada", "aceptada"].includes(x.etapa)).map((x) => x.id))).map((x) => x.id));
+    for (const x of ventas) if (completas.has(x.id)) x.material_completo = true;
+  } catch { /* solo aviso */ }
   const v = new Map(ventas.map((x) => [x.id, x]));
   res.json({ ok: true, data: data.map((o) => ({ ...o.toJSON(), venta: v.get(o.venta_id) || null })) });
 });
@@ -78,7 +83,8 @@ const getOrden = handler(async (req, res) => {
     WHERE o.factura_grupo = :g AND o.estado <> 'anulada' ORDER BY o.id`, { replacements: { g: oc.factura_grupo }, type: sequelize.QueryTypes.SELECT }) : [];
   // Venta de la compra (para el nombre del archivo al imprimir)
   const v = oc.venta_id ? await Venta.findByPk(oc.venta_id, { attributes: ["numero", "cliente_nombre"] }) : null;
-  res.json({ ok: true, data: { ...oc.toJSON(), pagos, documentos, grupo, venta_numero: v?.numero || null, venta_cliente: v?.cliente_nombre || null } });
+  const notas_credito = await require("../models/NotaCreditoCompra").findAll({ where: { orden_id: oc.id }, order: [["fecha", "ASC"]] });
+  res.json({ ok: true, data: { ...oc.toJSON(), pagos, documentos, grupo, notas_credito, venta_numero: v?.numero || null, venta_cliente: v?.cliente_nombre || null } });
 });
 
 // GET /api/ordenes-compra/:id/repartir   -> qué ventas necesitan cada producto de esta compra (para repartirla)
@@ -322,7 +328,36 @@ const registrarPago = handler(async (req, res) => {
   res.status(201).json({ ok: true, data: resultado });
 });
 
-module.exports = {
+// POST /api/ordenes-compra/:id/nota-credito  { folio, fecha, neto, iva, total, motivo }
+const notaCreditoCompra = handler(async (req, res) => {
+  const o = await OrdenCompra.findByPk(req.params.id);
+  if (!o) throw new ErrorNegocio("Compra no encontrada", 404);
+  const b = req.body || {};
+  const folio = String(b.folio || "").trim();
+  if (!folio) throw new ErrorNegocio("Indica el N° de la nota de crédito");
+  const neto = Math.round(Number(b.neto) || 0);
+  const iva = b.iva !== "" && b.iva != null ? Math.round(Number(b.iva) || 0) : Math.round(neto * 0.19);
+  const total = Math.round(Number(b.total) || neto + iva);
+  if (!(total > 0)) throw new ErrorNegocio("Indica el monto de la nota de crédito");
+  if (total > Number(o.total) + 1) throw new ErrorNegocio("La nota de crédito no puede ser mayor que la compra");
+  const NC = require("../models/NotaCreditoCompra");
+  const nc = await NC.create({ orden_id: o.id, folio, fecha: /^\d{4}-\d{2}-\d{2}$/.test(b.fecha || "") ? b.fecha : new Date().toISOString().slice(0, 10),
+    empresa: o.empresa, neto, iva, total, motivo: String(b.motivo || "").trim().slice(0, 250) || null, creado_por: firma(req) });
+  await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: o.id, campo: "nota_credito", despues: `NC ${folio} ${total}`, motivo: nc.motivo || "Nota de crédito del proveedor" });
+  res.status(201).json({ ok: true, data: nc });
+});
+
+// DELETE /api/ordenes-compra/:id/nota-credito/:ncId
+const quitarNotaCreditoCompra = handler(async (req, res) => {
+  const NC = require("../models/NotaCreditoCompra");
+  const nc = await NC.findOne({ where: { id: req.params.ncId, orden_id: req.params.id } });
+  if (!nc) throw new ErrorNegocio("Nota de crédito no encontrada", 404);
+  await nc.destroy();
+  await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: Number(req.params.id), campo: "nota_credito", antes: `NC ${nc.folio}`, despues: "quitada", motivo: "Se quitó la nota de crédito" });
+  res.json({ ok: true });
+});
+
+module.exports = { notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };

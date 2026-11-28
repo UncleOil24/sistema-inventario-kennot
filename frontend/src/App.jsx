@@ -11,7 +11,6 @@ import Gastos from "./erp/Gastos";
 import Reportes from "./erp/Reportes";
 import Config from "./erp/Config";
 import Licitaciones from "./erp/Licitaciones";
-import { Facturacion, Despachos } from "./erp/Flujo";
 import Cobranza from "./erp/Cobranza";
 import PorPagar from "./erp/PorPagar";
 import Iva from "./erp/Iva";
@@ -402,7 +401,7 @@ const styles = `
   .link-mini { text-decoration: underline; cursor: pointer; }
   .chip strong { margin-left: 4px; color: var(--text); }
   .sugerencia-caja { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-  .barra-seleccion { display: flex; flex-direction: row; justify-content: flex-start; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 3; border-color: var(--accent); }
+  .barra-seleccion { display: flex; flex-direction: row; justify-content: flex-start; gap: 8px; align-items: center; flex-wrap: wrap; border-color: var(--accent); }
   .resumen-utilidad { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
   .resumen-utilidad > div, .vigente > div { display: flex; flex-direction: column; gap: 2px; }
   .resumen-utilidad strong, .vigente strong { font-family: var(--mono); font-size: 16px; color: var(--text); }
@@ -525,6 +524,23 @@ const styles = `
   .avance-punto { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #e6eaee; color: #6b7680; font-weight: 700; margin-bottom: 4px; border: 2px solid #d5dbe0; }
   .avance-venta li.hecho .avance-punto { background: #e3f4e8; color: #1e7b3c; border-color: #2f9e5b; }
   .avance-venta li.hecho { color: #1e7b3c; }
+  .salida-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .salida-fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .salida-fila > span:first-child { min-width: 110px; font-size: 13px; color: var(--text2); }
+  .salida-datos input { max-width: 200px; }
+  .docs-entrega { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
+  .docs-titulo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .doc-fila { display: grid; grid-template-columns: 120px 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; padding: 4px 0; border-top: 1px dashed var(--border); }
+  .doc-fila > span { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .doc-chip { display: inline-flex; gap: 4px; align-items: center; background: var(--bg2, #f3f5f7); border-radius: 6px; padding: 2px 6px; }
+  .doc-tipo { font-size: 11px; padding: 1px 2px; max-width: 120px; }
+  .doc-falta { color: var(--danger); font-weight: 600; font-size: 12px; }
+  .docs-avisos { display: flex; gap: 6px; flex-wrap: wrap; }
+  .aviso-x { margin-left: 6px; color: inherit; }
+  .cierre-venta { border: 2px solid var(--success); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; background: rgba(47,158,91,0.06); }
+  .cierre-cifras { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; }
+  .filtro-n { margin-left: 4px; opacity: .75; font-size: 11px; }
+  @media (max-width: 600px) { .doc-fila { grid-template-columns: 1fr; } .salida-fila > span:first-child { min-width: 0; width: 100%; } .salida-datos input { max-width: none; flex: 1 1 140px; } }
   .avance-venta li.actual .avance-punto { background: #2f9e5b; color: #fff; border-color: #2f9e5b; box-shadow: 0 0 0 4px #2f9e5b33; }
   .avance-venta li.actual { color: #14532d; font-weight: 700; }
   .avance-venta em { font-style: normal; font-weight: 400; display: block; font-size: 10px; }
@@ -582,11 +598,11 @@ const BORRADOR_VACIO = { cliente_id: "", tipo_precio: "convenio", nombre_cotizac
 // Departamentos (Estructura del sistema, 4-nov-2026). Cada uno con sus secciones; cada persona ve solo el suyo y gerencia todo.
 const DEPTOS = [
   { id: "comercial", nombre: "Comercial", area: "Área Comercial", roles: ["comercial", "usuario"], secciones: [
-    ["inicio", "Inicio"], ["licitaciones", "Merc. Público"], ["cotizaciones", "Cotizaciones"], ["ventas", "Ventas"], ["facturacion", "Facturación"], ["bandeja", "📥 Documentos"], ["clientes", "Clientes"], ["catalogo", "Catálogo"]] },
+    ["inicio", "Inicio"], ["licitaciones", "Merc. Público"], ["cotizaciones", "Cotizaciones"], ["ventas", "Ventas"], ["bandeja", "📥 Documentos"], ["clientes", "Clientes"], ["catalogo", "Catálogo"]] },
   { id: "operativo", nombre: "Operativo", area: "Área Operativa", roles: ["operativo"], secciones: [
-    ["inicio", "Inicio"], ["ventas", "Ventas por ejecutar"], ["compras", "Compras"], ["bandeja", "📥 Documentos"], ["despachos", "Despachos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
+    ["inicio", "Inicio"], ["ventas", "Ventas por ejecutar"], ["compras", "Compras"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
   { id: "finanzas", nombre: "Finanzas y Control", area: "Área Finanzas y Control", roles: [], secciones: [
-    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["ventas", "Ventas y cobros"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
+    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
 ];
 const ROL_TEXTO = { admin: "administrador", gerencia: "gerencia", comercial: "comercial", operativo: "operativo", usuario: "usuario" };
 
@@ -616,6 +632,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
   const [loadingProveedores, setLoadingProveedores] = useState(false);
   const [borrador, setBorrador] = useState(BORRADOR_VACIO); // cotización en armado
   const [ventaAbrir, setVentaAbrir] = useState(null);
+  const [filtroVentas, setFiltroVentas] = useState(null);
   const [licAbrir, setLicAbrir] = useState(null); // proceso de Mercado Público a abrir directo (desde Inicio)
   const [ordenAbrir, setOrdenAbrir] = useState(null);
   // Bandeja de documentos: cuántos hay por procesar y archivos compartidos desde otra app del celular
@@ -682,13 +699,17 @@ function App({ usuario: usuarioInicial, onLogout }) {
     if (vista === "cotizaciones-seguir") { setFiltroCot("enviadas"); v = "cotizaciones"; }
     else if (vista === "cotizaciones") setFiltroCot(["borrador", "espera_proveedor", "enviadas"].includes(id) ? id : "borrador");
     if (vista === "dashboard") v = "inicio";
+    // Facturación y Despachos ahora son filtros de Ventas
+    if (vista === "facturacion") { v = "ventas"; setFiltroVentas("por_facturar"); }
+    else if (vista === "despachos") { v = "ventas"; setFiltroVentas("listas"); }
+    else if (vista === "ventas") setFiltroVentas("todas");
     if (vista === "licitaciones" || vista === "cotizar") v = vista;
     const base = v === "cotizar" ? "cotizaciones" : v;
     if (!dep.secciones.some(([s]) => s === base)) {
       const otro = deptos.find((d) => d.secciones.some(([s]) => s === base));
       if (otro) { setDepto(otro.id); try { localStorage.setItem("depto", otro.id); } catch { /* */ } }
     }
-    if (["ventas", "facturacion", "despachos"].includes(v) && id) setVentaAbrir(id);
+    if (v === "ventas" && id) setVentaAbrir(id);
     if (v === "licitaciones" && id) setLicAbrir(id);
     if (v === "compras" && id) setOrdenAbrir(id);
     setView(v);
@@ -766,12 +787,16 @@ function App({ usuario: usuarioInicial, onLogout }) {
             <Licitaciones abrirCodigo={licAbrir} onAbierta={() => setLicAbrir(null)} esAdmin={puedeVender} notify={showNotif} clientes={clientes} recargarClientes={fetchClientes}
               onCotizar={(b) => { setBorrador(b); setView("cotizar"); }} />
           )}
+          {d.id === "finanzas" && esGerencia && (v === "cobranza" || v === "ventas") && (
+            <div className="chips subpestanas">
+              <button className={`chip ${v === "cobranza" ? "activo" : ""}`} onClick={() => setView("cobranza")}>Cobranza (por cobrar)</button>
+              <button className={`chip ${v === "ventas" ? "activo" : ""}`} onClick={() => setView("ventas")}>Todas las ventas y cobros</button>
+            </div>
+          )}
           {v === "ventas" && (
             <Ventas key={d.id} modo={d.id} notify={showNotif} esAdmin={esGerencia} puedeOperar={puedeOperar} puedeVender={puedeVender} clientes={clientes}
-              abrirVentaId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} irACompra={verOrden} />
+              abrirVentaId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} irACompra={verOrden} filtroInicial={filtroVentas} />
           )}
-          {v === "facturacion" && <Facturacion notify={showNotif} esAdmin={esGerencia} verVenta={verVenta} abrirId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} />}
-          {v === "despachos" && <Despachos notify={showNotif} esAdmin={esGerencia} verVenta={verVenta} abrirId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} />}
           {v === "clientes" && <Clientes esAdmin={esGerencia} clientes={clientes} loading={loadingClientes} recargar={fetchClientes} notify={showNotif} />}
           {v === "compras" && (
             <Compras notify={showNotif} esAdmin={esGerencia} puedeOperar={puedeOperar} proveedores={proveedores} onPreciosCambio={invalidarProductos}
@@ -828,8 +853,8 @@ function App({ usuario: usuarioInicial, onLogout }) {
           </div>
         </header>
         <nav className="secciones-nav">
-          {dep.secciones.map(([sid, texto]) => (
-            <button key={sid} className={`nav-btn ${seccionActiva === sid ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("borrador"); setView(borrador.items.length ? "cotizar" : "cotizaciones"); return; } setView(sid); }}>
+          {dep.secciones.filter(([, , oculta]) => !oculta).map(([sid, texto]) => (
+            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("borrador"); setView(borrador.items.length ? "cotizar" : "cotizaciones"); return; } setView(sid); }}>
               {texto}{sid === "cotizaciones" && borrador.items.length > 0 && <span className="badge" title="Productos en la cotización que estás armando">{borrador.items.length}</span>}
               {sid === "bandeja" && porProcesar > 0 && <span className="badge" title="Documentos por procesar">{porProcesar}</span>}
             </button>

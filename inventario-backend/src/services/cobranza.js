@@ -39,13 +39,15 @@ async function calcularCobranza({ empresa } = {}) {
   const hoy = hoyISO();
   const whereEmp = empresa ? { empresa } : {};
   const pendientes = await Venta.findAll({
-    where: { estado: "emitida", ...whereEmp, [Op.and]: [sequelize.where(sequelize.literal(`total - monto_pagado`), { [Op.gt]: 0.5 })] },
+    where: { estado: "emitida", ...whereEmp, [Op.and]: [sequelize.where(sequelize.literal(`total - COALESCE(nc_total, 0) - monto_pagado`), { [Op.gt]: 0.5 })] },
     order: [["fecha_vencimiento", "ASC"]],
   });
   const clientes = new Map((await Cliente.findAll({ where: { id: [...new Set(pendientes.map((v) => v.cliente_id).filter(Boolean))] } })).map((c) => [c.id, c]));
 
+  // Factura apta para factoring: la cedible firmada ya está subida
+  const resp = await require("./respaldoVenta").respaldos(pendientes);
   const documentos = pendientes.map((v) => {
-    const saldo = Math.round(Number(v.total) - Number(v.monto_pagado));
+    const saldo = Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado));
     const dv = v.fecha_vencimiento ? dias(v.fecha_vencimiento, hoy) : null;
     const c = clientes.get(v.cliente_id);
     return {
@@ -55,7 +57,7 @@ async function calcularCobranza({ empresa } = {}) {
       fecha_vencimiento: v.fecha_vencimiento, plazo: v.plazo_pago_dias, base: v.base_vencimiento,
       // Antes de facturar (o de la recepción, según el cliente) el vencimiento es provisorio
       provisorio: v.base_vencimiento === "recepcion" ? !v.entrega_fecha : v.estado_factura === "sin_factura",
-      dias_vencida: dv, tramo: tramoDe(dv),
+      dias_vencida: dv, tramo: tramoDe(dv), apta_factoring: resp.get(v.id)?.apta_factoring || [],
     };
   });
 

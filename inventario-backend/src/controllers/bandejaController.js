@@ -198,7 +198,8 @@ const aVenta = handler(async (req, res) => {
   const tipo = TIPOS_RESPALDO[b.tipo] ? b.tipo : "otro_respaldo";
   const folio = String(b.folio || "").trim().slice(0, 40) || null;
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha || "") ? b.fecha : null;
-  const dv = await DocumentoVenta.create({ venta_id: v.id, tipo, folio, fecha, nombre_archivo: d.nombre_archivo, mime: d.mime, datos: d.datos, creado_por: firma(req) });
+  const dv = await DocumentoVenta.create({ venta_id: v.id, tipo, folio, fecha, nombre_archivo: d.nombre_archivo, mime: d.mime, datos: d.datos, creado_por: firma(req),
+    recepcionada: ["cedible", "guia_recepcion", "recepcion"].includes(tipo), recepcion_fecha: fecha, recibido_por: String(b.recibido_por || "").trim().slice(0, 150) || null });
   await d.update({ venta_id: v.id, clase: "venta", documento_venta_id: dv.id, estado: "procesado", procesado_por: firma(req), procesado_en: new Date(), folio: folio || d.folio, leyendo: false });
   await HistorialVenta.anotar(v, "paso", `${TIPOS_RESPALDO[tipo]}${folio ? ` N° ${folio}` : ""} registrada desde Documentos`, req, null);
   res.json({ ok: true, data: { documento_venta_id: dv.id, venta_numero: v.numero } });

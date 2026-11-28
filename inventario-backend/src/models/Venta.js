@@ -37,6 +37,13 @@ const Venta = sequelize.define("Venta", {
   despacho_por: { type: DataTypes.STRING(100), allowNull: true },
   entrega_fecha: { type: DataTypes.DATEONLY, allowNull: true },
   recibido_por: { type: DataTypes.STRING(150), allowNull: true }, // quién recibió en el cliente
+  // Cómo se entrega: factura (sin guía) | guia_factura | guia (factura después). Vacío = según tenga guía o no
+  forma_entrega: { type: DataTypes.STRING(20), allowNull: true },
+  modo_salida: { type: DataTypes.STRING(10), allowNull: true }, // despacho | retiro
+  // Avisos de documentos que gerencia quitó: [{ clave, motivo, por, fecha }]
+  avisos_quitados: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  nc_total: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // notas de crédito emitidas (con IVA): rebajan lo que debe el cliente
+  cierre: { type: DataTypes.JSONB, allowNull: true }, // ficha de cierre al quedar completada
   estado_factura: { type: DataTypes.STRING(20), allowNull: false, defaultValue: "sin_factura" },
   factura_cerrada: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // Comercial dio la facturación por completa aunque el monto no calce
   monto_facturado: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },

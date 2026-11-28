@@ -11,6 +11,7 @@ router.get("/agrupar/datos", operativo, c.agruparDatos);
 router.post("/solicitud-cotizacion", operativo, c.solicitudCotizacion);
 router.post("/agrupar/excel", operativo, c.agruparExcel);
 router.post("/agrupar/ordenes", operativo, c.agruparOrdenes);
+router.get("/revision-documentos", c.revisionDocumentos);
 router.get("/:id", c.getVenta);
 router.post("/", comercial, c.crearVenta);
 router.post("/desde-cotizacion/:id", comercial, c.ventaDesdeCotizacion);
@@ -50,6 +51,10 @@ router.get("/:id/documentos/:docId", sii.descargar);
 router.delete("/:id/facturas/:facturaId", comercial, c.quitarFactura);
 router.post("/:id/despachar", operativo, c.despacharVenta);
 router.post("/:id/entregar", operativo, c.entregarVenta);
+router.post("/:id/salida", operativo, c.salidaVenta);
+router.put("/:id/forma-entrega", operativo, c.cambiarFormaEntrega);
+router.post("/:id/avisos", c.avisoVenta);
+router.put("/:id/documentos/:docId", permite("comercial", "operativo"), c.editarDocumento);
 router.post("/:id/retroceder", operativo, c.retrocederEtapa);
 
 module.exports = router;

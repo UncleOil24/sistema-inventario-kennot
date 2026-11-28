@@ -3,20 +3,27 @@ import { Estado, Cargando, motivoRechazo } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 
-const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁" };
-const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"]];
+const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝" };
+const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Alzas de precio"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"]];
 
 // Lista de lo que hay que hacer, lo urgente primero
 function QueHacer({ tareas, irA, onDescartar }) {
   const [todas, setTodas] = useState(false);
+  const [tipo, setTipo] = useState(null); // filtro por chip de resumen
   const urgentes = tareas.filter((t) => t.urgencia === 0).length;
-  const visibles = todas ? tareas : tareas.slice(0, 8);
+  const filtradas = tipo ? tareas.filter((t) => t.tipo === tipo) : tareas;
+  const visibles = todas || tipo ? filtradas : filtradas.slice(0, 8);
+  const chips = GRUPOS.filter(([g]) => tareas.some((t) => t.tipo === g));
   return (
     <div className="panel que-hacer">
       <div className="panel-titulo" style={{ fontSize: 14 }}>
-        Qué hacer hoy
+        Pendientes de hoy
         <span className="mini">{tareas.length === 0 ? "" : `${tareas.length} pendiente(s)${urgentes ? ` · ${urgentes} urgente(s)` : ""}`}</span>
       </div>
+      {chips.length > 1 && <div className="chips" style={{ marginBottom: 6 }}>
+        <button className={`chip ${!tipo ? "activo" : ""}`} onClick={() => setTipo(null)}>Todo<span className="filtro-n">{tareas.length}</span></button>
+        {chips.map(([g, n]) => <button key={g} className={`chip ${tipo === g ? "activo" : ""}`} onClick={() => setTipo(tipo === g ? null : g)}>{ICONOS[g]} {n}<span className="filtro-n">{tareas.filter((t) => t.tipo === g).length}</span></button>)}
+      </div>}
       {tareas.length === 0 ? <div className="tarea-vacia">✓ Todo al día. No hay nada pendiente.</div> : (
         <div className="tareas">
           {visibles.map((t, k) => (
@@ -33,10 +40,9 @@ function QueHacer({ tareas, irA, onDescartar }) {
               </div>
             </div>
           ))}
-          {tareas.length > 8 && <button className="link" onClick={() => setTodas((v) => !v)}>{todas ? "Ver menos" : `Ver las ${tareas.length - 8} restantes`}</button>}
+          {!tipo && tareas.length > 8 && <button className="link" onClick={() => setTodas((v) => !v)}>{todas ? "Ver menos" : `Ver las ${tareas.length - 8} restantes`}</button>}
         </div>
       )}
-      <div className="mini" style={{ marginTop: 4 }}>{GRUPOS.filter(([g]) => tareas.some((t) => t.tipo === g)).map(([g, n]) => `${ICONOS[g]} ${n}: ${tareas.filter((t) => t.tipo === g).length}`).join("   ")}</div>
     </div>
   );
 }
@@ -246,10 +252,12 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
 
       <div className="kpis">
         <Kpi label={`Ventas de ${mesLargo(m.mes)} (neto)`} valor={fmt(m.ventas)} sub={`${m.cantidad} venta(s)`} acento onClick={() => irA("ventas")} />
-        {esAdmin && <Kpi label={`Ganancia de ${mesLargo(m.mes)}`} valor={fmt(m.utilidad)} sub={`margen ${fmt(m.margen)} (${m.margen_pct}%) − gastos ${fmt(m.gastos)}`} alerta={m.utilidad < 0} />}
+        {esAdmin && <Kpi label={`Ganancia de ${mesLargo(m.mes)}`} valor={fmt(m.utilidad)} sub={`margen ${fmt(m.margen)} (${m.margen_pct}%) − gastos ${fmt(m.gastos)} netos${m.estimadas ? ` · ${m.estimadas} venta(s) con costo estimado (aún sin compra completa)` : " · costo real de compras"}`} alerta={m.utilidad < 0} />}
         <Kpi label="Nos deben (por cobrar)" valor={fmt(cxc.total)} sub={cxc.vencido > 0 ? `⚠ ${fmt(cxc.vencido)} ya vencido` : `${cxc.documentos} venta(s) por cobrar`} alerta={cxc.vencido > 0} onClick={() => irA("ventas")} />
         {esAdmin && <Kpi label="Debemos (por pagar)" valor={fmt(cxp.total)} sub={cxp.vencido > 0 ? `⚠ ${fmt(cxp.vencido)} ya vencido` : `${cxp.documentos} compra(s) por pagar`} alerta={cxp.vencido > 0} onClick={() => irA("por-pagar")} />}
       </div>
+
+      {esAdmin && data.desvios_costo?.length > 0 && <DesviosCosto lista={data.desvios_costo} irA={irA} />}
 
       {depto !== "finanzas" && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 16px" }}>
         <button className="btn btn-ghost" onClick={cambiarVerMas}>{verMas ? "▲ Ocultar números y gráficos" : "▼ Ver todos los números y gráficos"}</button>
@@ -468,4 +476,21 @@ function GraficoMeses({ serie, conCompras = true }) {
       </div>
     </div>
   );
+}
+
+// Control: ventas con material comprado donde el costo real se alejó del cotizado (más de 5% o $5.000)
+function DesviosCosto({ lista, irA }) {
+  const [abierto, setAbierto] = useState(false);
+  return <div className="panel" style={{ marginBottom: 12 }}>
+    <button className="link" onClick={() => setAbierto(!abierto)}>{abierto ? "▾" : "▸"} Cotizado vs real: {lista.length} venta(s) con diferencia de costo</button>
+    {abierto && <table className="table table-compacta" style={{ marginTop: 6 }}>
+      <thead><tr><th>Venta</th><th>Cliente</th><th>Costo cotizado</th><th>Costo real</th><th>Diferencia</th></tr></thead>
+      <tbody>{lista.map((d) => <tr key={d.id} className="clickable" onClick={() => irA("ventas", d.id)}>
+        <td className="id-cell">{d.numero}</td><td className="mini">{d.cliente || "—"}</td>
+        <td className="price-cell">{fmt(d.cotizado)}</td><td className="price-cell">{fmt(d.real)}</td>
+        <td className="price-cell" style={{ color: d.diferencia > 0 ? "var(--danger)" : "var(--success)" }}>{d.diferencia > 0 ? "▲ " : "▼ "}{fmt(Math.abs(d.diferencia))}</td>
+      </tr>)}</tbody>
+    </table>}
+    {abierto && <div className="mini" style={{ marginTop: 4 }}>Costo real = compras recibidas − notas de crédito + gastos de la venta (neto, sin IVA). Rojo: costó más que lo cotizado.</div>}
+  </div>;
 }

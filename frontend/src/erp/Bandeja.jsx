@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { encuadrarSolo } from "./Respaldo";
 import { api, fmt, authFetch, API_URL } from "./lib";
 import { DeshacerRegistro, Cargando, confirmar, GastoVenta } from "./ui";
 import FacturaCompra from "./FacturaCompra";
@@ -54,7 +55,7 @@ export default function Bandeja({ notify, puedeOperar, proveedores = [], compart
   // Las fotos pesadas del celular se achican al tiro (se ven igual, pesan ~10 veces menos)
   const agregar = async (lista) => {
     const nuevos = Array.from(lista || []);
-    const listos = await Promise.all(nuevos.map((f) => comprimirImagen(f)));
+    const listos = await Promise.all(nuevos.map(async (f) => comprimirImagen(await encuadrarSolo(f))));
     setArchivos((a) => [...a, ...listos]);
   };
   const subir = async () => {

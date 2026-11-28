@@ -23,6 +23,8 @@ router.post("/:id/repartir", operativo, c.repartir);
 router.put("/:id/factura", operativo, c.registrarFactura);
 router.post("/:id/recibir", operativo, c.recibirOrden);
 router.post("/:id/anular", operativo, c.anularOrden);
+router.post("/:id/nota-credito", operativo, c.notaCreditoCompra);
+router.delete("/:id/nota-credito/:ncId", operativo, c.quitarNotaCreditoCompra);
 router.post("/:id/pagos", soloAdmin, c.registrarPago);
 router.delete("/:id", soloAdmin, c.eliminarOrden);
 

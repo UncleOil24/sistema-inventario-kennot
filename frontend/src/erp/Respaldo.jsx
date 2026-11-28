@@ -232,6 +232,22 @@ export async function comprimirImagen(file) {
   } catch { return file; }
 }
 
+// Al subir una foto: se encuadra sola al papel (si se detecta) y se achica. Si falla, queda la original.
+export async function encuadrarSolo(file) {
+  if (!esImagen(file)) return file;
+  try {
+    const { img, url } = await cargarImagen(file);
+    const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const rect = autoRecorte(c);
+    const f = await dibujar(img, 0, rect, file.name);
+    URL.revokeObjectURL(url);
+    return f;
+  } catch { return file; }
+}
+
 // Busca el papel: recorta el borde que es parecido al color de las orillas (mesa, fondo)
 function autoRecorte(canvas) {
   const W = canvas.width, H = canvas.height, d = canvas.getContext("2d").getImageData(0, 0, W, H).data;
@@ -329,4 +345,16 @@ export function Recortador({ archivo, onClose, onListo }) {
       </div>
     </Modal>
   );
+}
+
+// Campo de archivo con encuadre automático de fotos (se recorta el fondo) y "✂ ajustar" a mano
+export function ArchivoEncuadre({ accept, archivo, onChange, disabled }) {
+  const [ajustar, setAjustar] = useState(false);
+  const [original, setOriginal] = useState(null);
+  const elegir = async (f) => { setOriginal(f || null); onChange(f ? await encuadrarSolo(f) : null); };
+  return <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+    <input type="file" accept={accept} disabled={disabled} onChange={(e) => elegir(e.target.files?.[0])} />
+    {archivo && esImagen(archivo) && <button type="button" className="link mini" title="Recortar o girar la foto a mano" onClick={() => setAjustar(true)}>✂ ajustar</button>}
+    {ajustar && <Recortador archivo={original || archivo} onClose={() => setAjustar(false)} onListo={(f) => { setAjustar(false); onChange(f); }} />}
+  </span>;
 }
