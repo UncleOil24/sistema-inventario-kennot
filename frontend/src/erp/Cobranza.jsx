@@ -96,7 +96,7 @@ export default function Cobranza({ notify, verVenta, irA }) {
                 <tr key={x.id}>
                   <td className="id-cell">{x.numero}{x.empresa === "tactics" && <div><Estado valor="tactics" /></div>}</td>
                   <td>{x.cliente || "—"}</td>
-                  <td className="mini">{x.documento ? `F ${x.documento}` : "sin factura"}{x.orden_compra_cliente && <div>OC {x.orden_compra_cliente}</div>}</td>
+                  <td className="mini">{x.documento ? `F ${x.documento}` : "sin factura"}{x.orden_compra_cliente && <div>OC {x.orden_compra_cliente}</div>}{x.apta_factoring?.length > 0 && <div><span className="estado estado-ok" title="Tiene la cedible firmada por el cliente y no está pagada">Apta para factoring</span></div>}</td>
                   <td className="mini">{fecha(x.fecha_vencimiento)}{x.provisorio && <div title="Aún no hay factura o recepción: el vencimiento puede cambiar">provisorio</div>}</td>
                   <td><Tramo t={x.tramo} />{x.dias_vencida > 0 && <div className="mini">{x.dias_vencida} días</div>}{x.dias_vencida <= 0 && x.dias_vencida != null && <div className="mini">en {-x.dias_vencida} días</div>}</td>
                   <td className="price-cell">{fmt(x.saldo)}</td>

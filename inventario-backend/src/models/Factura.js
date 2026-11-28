@@ -10,6 +10,8 @@ const Factura = sequelize.define("Factura", {
   fecha: { type: DataTypes.DATEONLY, allowNull: false, defaultValue: DataTypes.NOW },
   monto: { type: DataTypes.DECIMAL(14, 2), allowNull: false }, // total facturado, IVA incluido
   notas: { type: DataTypes.STRING(255), allowNull: true },
+  tipo: { type: DataTypes.STRING(15), allowNull: false, defaultValue: "factura" }, // factura | nota_credito (rebaja: monto en positivo)
+  referencia: { type: DataTypes.STRING(40), allowNull: true }, // nota de crédito: N° de la factura que corrige
   creado_por: { type: DataTypes.STRING(100), allowNull: true },
 }, {
   tableName: "facturas",

@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { conConfirmacion } from "./Recorrido";
+import { ArchivoEncuadre } from "./Respaldo";
 import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, cargarProductos, hoyISO, authFetch, API_URL, envaseEnFactura, TIPOS_PAGO, esGerenciaSesion } from "./lib";
 import { PreciosProducto } from "./Catalogo";
@@ -199,6 +201,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
     return (
       <Modal titulo={`// Factura registrada${resultado.orden ? ` · ${resultado.orden.numero}` : " como gasto"}`} onClose={() => { onListo?.(resultado.orden); onClose(); }} ancho={760}
         footer={<button className="btn btn-primary" onClick={() => { onListo?.(resultado.orden); onClose(); }}>Listo</button>}>
+        {resultado.ventas_completas?.length > 0 && <ConfirmarListas ventas={resultado.ventas_completas} notify={notify} />}
         {resultado.gastos?.length > 0 && <div className="mini" style={{ marginBottom: 6 }}>Gastos: {resultado.gastos.map((g) => `${g.descripcion} ${fmt(g.monto)} (IVA crédito ${fmt(g.iva)})${g.venta ? ` → ${g.venta}` : " → gasto general"}`).join(" · ")}</div>}
         {resultado.orden && <div className="mini">
           Compra <strong>{resultado.orden.numero}</strong> recibida con la factura {resultado.orden.documento} · {resultado.precios} precios al catálogo (fecha de la factura)
@@ -248,7 +251,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
           </div>
 <div className="aviso-clave" style={{ marginTop: 8 }}>⚠ Cada factura se sube <strong>una sola vez</strong> al sistema. Si sirve a varias ventas, se reparte al subirla (en "Para:" de cada línea) o después con "Repartir entre ventas" en la compra. Subirla de nuevo duplica el monto y el IVA.</div>
           {bandeja ? <div style={{ marginTop: 8 }}>Documento de la bandeja: <strong>{bandeja.nombre_archivo}</strong>{leyendo ? " · leyendo..." : ""}</div>
-            : <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xml" onChange={(e) => setArchivo(e.target.files?.[0] || null)} />}
+            : <ArchivoEncuadre accept=".pdf,.jpg,.jpeg,.png,.webp,.xml" archivo={archivo} onChange={setArchivo} />}
         </>
       ) : (
         <>
@@ -432,4 +435,20 @@ function DestinoLinea({ l, ventas, ventaActual, onChange }) {
       {d.tipo === "complemento" && <div className="mini">Se agrega a esa venta sin precio para el cliente; su costo es de esa venta.</div>}
     </div>
   );
+}
+
+// Con esta factura la venta quedó con todo el material: se confirma "productos listos" aquí mismo (desde Compras)
+function ConfirmarListas({ ventas, notify }) {
+  const [hechas, setHechas] = useState([]);
+  const confirmarUna = async (v) => {
+    try { await conConfirmacion(`/ventas/${v.id}/confirmar`); setHechas((h) => [...h, v.id]); notify(`✓ ${v.numero}: productos listos`); }
+    catch (e) { if (!e.cancelado) notify(e.message, "danger"); }
+  };
+  return <div className="panel" style={{ borderColor: "var(--success)", background: "rgba(47,158,91,0.07)", marginBottom: 8 }}>
+    {ventas.map((v) => <div key={v.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <strong style={{ color: "var(--success)" }}>✓ {v.numero}: todo el material está comprado</strong>
+      {hechas.includes(v.id) ? <span className="mini">confirmada · pasa a "Material listo"</span>
+        : <button className="btn btn-success btn-sm" onClick={() => confirmarUna(v)}>Confirmar productos listos</button>}
+    </div>)}
+  </div>;
 }

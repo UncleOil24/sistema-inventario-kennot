@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Modal } from "./ui";
 import { api, fmt, fecha, subirArchivo, descargar } from "./lib";
+import { Recortador, esImagen, encuadrarSolo } from "./Respaldo";
 
 const copiar = async (texto, notify) => {
   try { await navigator.clipboard.writeText(String(texto ?? "")); notify("✓ Copiado"); }
@@ -89,59 +90,109 @@ export function FichaSII({ venta, notify, onClose }) {
   );
 }
 
-const TIPOS = { factura: "Factura", factura_exenta: "Factura exenta", guia: "Guía de despacho", nota_credito: "Nota de crédito", otro: "Otro" };
-export function SubirSII({ venta, notify, onClose, onHecho }) {
+const TIPOS = { factura: "Factura", factura_exenta: "Factura exenta", guia: "Guía de despacho", nota_credito: "Nota de crédito", otro: "Otro", cedible: "Factura cedible", guia_recepcion: "Guía recepcionada" };
+// Subir un documento de la venta (factura, guía o nota de crédito; original o copia cedible firmada). Se lee solo,
+// pero TODO queda editable antes de guardar. Las fotos se encuadran solas y se pueden ajustar.
+// inicial: { tipo, copia, recepcionada } para cuando se sube algo específico (ej. "cedible de la 161")
+export function SubirSII({ venta, notify, onClose, onHecho, inicial = null }) {
   const [leyendo, setLeyendo] = useState(false);
   const [d, setD] = useState(null);
+  const [archivo, setArchivo] = useState(null);
+  const [recortar, setRecortar] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const leer = async (archivo) => {
-    if (!archivo) return;
+  const leer = async (f) => {
+    if (!f) return;
     setLeyendo(true);
-    try { setD(await subirArchivo(`/ventas/${venta.id}/sii/leer`, archivo)); }
-    catch (e) { notify(e.message, "danger"); }
+    try {
+      const a = esImagen(f) ? await encuadrarSolo(f) : f;
+      setArchivo(a);
+      const r = await subirArchivo(`/ventas/${venta.id}/sii/leer`, a);
+      const firmado = !!r.acuse?.firmado;
+      setD({ ...r, copia: inicial?.copia || r.copia || "original", tipo: inicial?.tipo && r.tipo !== "nota_credito" ? inicial.tipo : r.tipo,
+        recepcionada: inicial?.recepcionada ?? firmado, recibido_por: r.acuse?.nombre || "", recepcion_fecha: r.acuse?.fecha || "", recepcion_lugar: r.acuse?.recinto || "",
+        nc_efecto: "reemplaza", referencia: r.referencia_factura || "" });
+    } catch (e) { notify(e.message, "danger"); }
     finally { setLeyendo(false); }
+  };
+  // Si se ajusta la foto, se vuelve a subir la versión encuadrada (se guarda esa)
+  const reencuadrada = async (f) => {
+    setRecortar(false); setArchivo(f);
+    try { const r = await subirArchivo(`/ventas/${venta.id}/sii/leer`, f); setD((x) => ({ ...x, archivo_token: r.archivo_token, nombre_archivo: r.nombre_archivo })); }
+    catch (e) { notify(e.message, "danger"); }
   };
   const registrar = async () => {
     setGuardando(true);
     try {
-      await api(`/ventas/${venta.id}/sii/registrar`, { method: "POST", body: { tipo: d.tipo, folio: d.folio, fecha: d.fecha, monto: d.total, archivo_token: d.archivo_token } });
-      notify(`✓ ${TIPOS[d.tipo]} N° ${d.folio} registrada${d.tipo === "guia" ? ": ya se puede despachar" : ""}`);
+      await api(`/ventas/${venta.id}/sii/registrar`, { method: "POST", body: { tipo: d.tipo, folio: d.folio, fecha: d.fecha, monto: d.total, archivo_token: d.archivo_token,
+        copia: d.copia, recepcionada: d.recepcionada, recibido_por: d.recibido_por, recepcion_fecha: d.recepcion_fecha, recepcion_lugar: d.recepcion_lugar,
+        nc_efecto: d.nc_efecto, referencia: d.referencia } });
+      notify(`✓ ${TIPOS[d.tipo]} N° ${d.folio}${d.copia === "cedible" ? " (cedible)" : ""} guardada`);
       onHecho();
     } catch (e) { notify(e.message, "danger"); }
     finally { setGuardando(false); }
   };
+  const set = (c) => setD((x) => ({ ...x, ...c }));
+  const chip = (activo, txt, fn) => <button type="button" className={`empresa-btn ${activo ? "activo" : ""}`} onClick={fn}>{txt}</button>;
   return (
-    <Modal titulo={`// Subir factura / guía del SII · ${venta.numero}`} onClose={onClose} ancho={620}
+    <Modal titulo={`// Documento de la venta · ${venta.numero}`} onClose={onClose} ancho={640}
       footer={d && <>
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={guardando || !d.folio || d.tipo === "otro"} onClick={registrar}>{guardando ? "Registrando..." : "Registrar en la venta"}</button>
+        <button className="btn btn-primary" disabled={guardando || !d.folio || d.tipo === "otro"} onClick={registrar}>{guardando ? "Guardando..." : "Guardar en la venta"}</button>
       </>}>
       {!d ? (
         <div className="field">
-          <label>PDF del documento emitido en el SII (o foto)</label>
-          <input type="file" accept=".pdf,image/*" disabled={leyendo} onChange={(e) => leer(e.target.files[0])} />
+          <label>Foto o PDF del documento{inicial?.titulo ? ` · ${inicial.titulo}` : ""}</label>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <label className="btn btn-ghost btn-sm">📷 Sacar foto<input type="file" accept="image/*" capture="environment" hidden disabled={leyendo} onChange={(e) => { leer(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            <label className="btn btn-ghost btn-sm">📁 Elegir archivo<input type="file" accept=".pdf,image/*" hidden disabled={leyendo} onChange={(e) => { leer(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          </div>
           {leyendo && <div className="mini"><span className="spinner"></span> Leyendo el documento...</div>}
-          <div className="mini">Se leen el tipo, el folio, la fecha y los montos, y se comparan con la venta. Revisa antes de registrar.</div>
+          <div className="mini">Se lee qué documento es (factura o guía, original o cedible, si trae el acuse de recibo firmado), el N°, la fecha y el monto. Revisas y cambias lo que haga falta antes de guardar.</div>
         </div>
       ) : <>
         {d.avisos?.length > 0 && <div className="aviso">{d.avisos.map((a) => <div key={a}>⚠ {a}</div>)}</div>}
-        <div className="fields-row">
-          <div className="field"><label>Tipo</label>
-            <select value={d.tipo} onChange={(e) => setD({ ...d, tipo: e.target.value })}>{Object.entries(TIPOS).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
-          <div className="field"><label>Folio</label><input value={d.folio || ""} onChange={(e) => setD({ ...d, folio: e.target.value })} /></div>
-        </div>
-        <div className="fields-row">
-          <div className="field"><label>Fecha</label><input type="date" value={d.fecha || ""} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></div>
-          <div className="field"><label>Total (con IVA)</label><input type="number" value={d.total || ""} onChange={(e) => setD({ ...d, total: Number(e.target.value) })} /></div>
+        {archivo && esImagen(archivo) && <div className="mini" style={{ marginBottom: 6 }}>📷 {archivo.name} · {Math.round(archivo.size / 1024)} KB · encuadrada al papel <button className="link mini" onClick={() => setRecortar(true)}>✂ ajustar</button></div>}
+        <div className="field"><label>¿Qué documento es?</label>
+          <div className="empresa-btns" style={{ flexWrap: "wrap" }}>
+            {chip(["factura", "factura_exenta"].includes(d.tipo), "Factura", () => set({ tipo: "factura" }))}
+            {chip(d.tipo === "guia", "Guía de despacho", () => set({ tipo: "guia" }))}
+            {chip(d.tipo === "nota_credito", "Nota de crédito", () => set({ tipo: "nota_credito", copia: "original" }))}
+          </div></div>
+        {d.tipo !== "nota_credito" && <div className="field"><label>Copia</label>
+          <div className="empresa-btns">
+            {chip(d.copia === "original", "Original", () => set({ copia: "original" }))}
+            {chip(d.copia === "cedible", d.tipo === "guia" ? "Cedible (firmada por el cliente)" : "Cedible", () => set({ copia: "cedible" }))}
+          </div></div>}
+        {d.tipo !== "nota_credito" && <label className="mini" style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0 8px" }}>
+          <input type="checkbox" checked={!!d.recepcionada} onChange={(e) => set({ recepcionada: e.target.checked })} /> Trae el acuse de recibo firmado (recepcionada)</label>}
+        {d.recepcionada && d.tipo !== "nota_credito" && <div className="fields-row tres">
+          <div className="field"><label>Recibió</label><input value={d.recibido_por || ""} onChange={(e) => set({ recibido_por: e.target.value })} /></div>
+          <div className="field"><label>Fecha de recepción</label><input type="date" value={d.recepcion_fecha || ""} onChange={(e) => set({ recepcion_fecha: e.target.value })} /></div>
+          <div className="field"><label>Lugar</label><input value={d.recepcion_lugar || ""} onChange={(e) => set({ recepcion_lugar: e.target.value })} /></div>
+        </div>}
+        {d.tipo === "nota_credito" && <div className="field"><label>¿Qué hace la nota de crédito?</label>
+          <div className="empresa-btns" style={{ flexWrap: "wrap" }}>
+            {chip(d.nc_efecto === "reemplaza", "Anula o corrige una factura (se emite otra)", () => set({ nc_efecto: "reemplaza" }))}
+            {chip(d.nc_efecto === "rebaja", "Rebaja el valor (descuento, devolución)", () => set({ nc_efecto: "rebaja" }))}
+          </div>
+          <input style={{ marginTop: 6 }} placeholder="N° de la factura que corrige" value={d.referencia || ""} onChange={(e) => set({ referencia: e.target.value })} /></div>}
+        <div className="fields-row tres">
+          <div className="field"><label>N°</label><input value={d.folio || ""} onChange={(e) => set({ folio: e.target.value })} /></div>
+          <div className="field"><label>Fecha</label><input type="date" value={d.fecha || ""} onChange={(e) => set({ fecha: e.target.value })} /></div>
+          <div className="field"><label>Total (con IVA)</label><input type="number" value={d.total || ""} onChange={(e) => set({ total: Number(e.target.value) })} /></div>
         </div>
         <div className="mini">
-          Emisor: {d.razon_social_emisor || "—"} {d.rut_emisor ? `(${d.rut_emisor})` : ""} · Receptor: {d.razon_social_receptor || "—"} {d.rut_receptor ? `(${d.rut_receptor})` : ""}
-          {d.neto ? ` · Neto ${fmt(d.neto)} · IVA ${fmt(d.iva || 0)}` : ""}{d.referencia_oc ? ` · OC ${d.referencia_oc}` : ""}
+          Emisor: {d.razon_social_emisor || "—"} {d.rut_emisor ? `(${d.rut_emisor})` : ""} · Receptor: {d.razon_social_receptor || "—"}
+          {d.referencia_oc ? ` · OC ${d.referencia_oc}` : ""}
         </div>
         <div className="mini" style={{ marginTop: 6 }}>
-          {d.tipo === "guia" ? "Se anota la guía en la venta y se habilita el despacho." : d.tipo === "nota_credito" ? "Se guarda el PDF en la venta (la nota de crédito no cambia lo facturado)." : `Se registra como factura de la venta (falta facturar ${fmt(d.falta_facturar)}) y suma al IVA del mes.`} El PDF queda guardado en la venta.
+          {d.tipo === "guia" ? (d.copia === "cedible" || d.recepcionada ? "Se guarda como guía recepcionada (respaldo de la entrega)." : "Se anota el N° de guía en la venta.")
+            : d.tipo === "nota_credito" ? (d.nc_efecto === "rebaja" ? "Rebaja lo facturado, el IVA del mes y lo que debe el cliente." : "Descuenta la factura que anula; la nueva factura se registra aparte.")
+            : d.ya_registrada ? `La factura ya está registrada: se guarda como su copia ${d.copia === "cedible" ? "cedible" : "original"}.`
+            : `Se registra como factura de la venta (falta facturar ${fmt(d.falta_facturar)}) y suma al IVA del mes${d.copia === "cedible" ? "; queda también como su copia cedible" : ""}.`}
         </div>
       </>}
+      {recortar && archivo && <Recortador archivo={archivo} onClose={() => setRecortar(false)} onListo={reencuadrada} />}
     </Modal>
   );
 }

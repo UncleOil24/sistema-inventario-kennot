@@ -1,4 +1,4 @@
-const { firma } = require("../middlewares/auth");
+const { esGerencia, firma } = require("../middlewares/auth");
 const { Op } = require("sequelize");
 const sequelize = require("../../config/database");
 const Venta = require("../models/Venta");
@@ -207,9 +207,29 @@ const getVenta = handler(async (req, res) => {
   const historial = await HistorialVenta.findAll({ where: { venta_id: venta.id }, order: [["createdAt", "ASC"], ["id", "ASC"]], attributes: ["id", "tipo", "texto", "motivo", "por", "createdAt"], raw: true });
   const respaldo = (await require("../services/respaldoVenta").respaldos([venta])).get(venta.id);
   const DocumentoVenta = require("../models/DocumentoVenta");
-  const documentos = await DocumentoVenta.findAll({ where: { venta_id: venta.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "createdAt", "creado_por"], order: [["id", "ASC"]] });
+  const documentos = await DocumentoVenta.findAll({ where: { venta_id: venta.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "createdAt", "creado_por", "recepcionada", "recibido_por", "recepcion_fecha", "recepcion_lugar"], order: [["id", "ASC"]] });
+  // Ficha de cierre: se guarda una vez, cuando la venta queda completada (entregada, facturada y pagada)
+  if (respaldo?.completada && !venta.cierre) await venta.update({ cierre: await fichaCierre(venta, pagos) }).catch(() => {});
   res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs }, ...extra } });
 });
+
+// Ficha de cierre de una venta completada: vendido, comprado real, gastos, utilidad real, días y documentos
+async function fichaCierre(v, pagos) {
+  const Gasto = require("../models/Gasto");
+  const DocumentoVenta = require("../models/DocumentoVenta");
+  const tasa = Number(v.subtotal) > 0 ? Number(v.total) / Number(v.subtotal) : 1.19;
+  const vendido = Math.round(Number(v.subtotal) - Number(v.nc_total || 0) / tasa);
+  const ocs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: "recibida" }, attributes: ["id", "subtotal"] });
+  const ncs = ocs.length ? await require("../models/NotaCreditoCompra").sum("neto", { where: { orden_id: ocs.map((o) => o.id) } }) : 0;
+  const comprado = Math.round(ocs.reduce((s2, o) => s2 + Number(o.subtotal), 0) - (Number(ncs) || 0));
+  const gastos = Math.round((await Gasto.findAll({ where: { venta_id: v.id }, attributes: ["monto", "iva"] })).reduce((s2, g) => s2 + Number(g.monto) - Number(g.iva || 0), 0));
+  const utilidad = vendido - comprado - gastos;
+  const ultimoPago = (pagos || []).map((p) => p.fecha).sort().pop() || null;
+  const dias = ultimoPago ? Math.round((new Date(ultimoPago) - new Date(v.fecha)) / 86400000) : null;
+  const docs = await DocumentoVenta.findAll({ where: { venta_id: v.id }, attributes: ["tipo", "folio"], raw: true });
+  return { fecha: hoy(), vendido, comprado, gastos, utilidad, margen_pct: vendido ? Math.round((utilidad / vendido) * 1000) / 10 : 0,
+    costo_cotizado: Math.round(Number(v.costo_total)), dias_oc_pago: dias, entrega: v.entrega_fecha, pago: ultimoPago, documentos: docs.map((d) => `${d.tipo} ${d.folio || ""}`.trim()) };
+}
 
 // Lo que pidió el cliente (descripción de la cotización); si no hay, el nombre del catálogo
 const descCliente = (i) => String(i?.descripcion_cliente || "").trim() || i?.nombre || "";
@@ -328,7 +348,7 @@ const registrarCobro = handler(async (req, res) => {
     if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
     if (v.estado === "anulada") throw new ErrorNegocio("No se puede cobrar una venta anulada");
     const monto = Number(req.body.monto);
-    const saldo = Number(v.total) - Number(v.monto_pagado);
+    const saldo = Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado);
     if (!(monto > 0)) throw new ErrorNegocio("Monto inválido");
     if (monto > saldo + 0.5) throw new ErrorNegocio(`El monto supera el saldo pendiente (${Math.round(saldo)})`);
     const medio = req.body.medio || "transferencia";
@@ -346,7 +366,7 @@ const registrarCobro = handler(async (req, res) => {
       creado_por: firma(req),
     }, { transaction: t });
     const pagado = Number(v.monto_pagado) + monto;
-    await v.update({ monto_pagado: pagado, estado_pago: estadoPago(pagado, v.total) }, { transaction: t });
+    await v.update({ monto_pagado: pagado, estado_pago: estadoPago(pagado, Number(v.total) - Number(v.nc_total || 0)) }, { transaction: t });
     return { venta: verVenta(req, v), pago };
   });
   res.status(201).json({ ok: true, data: resultado });
@@ -372,7 +392,7 @@ const actualizarDatos = handler(async (req, res) => {
     const plazo = "plazo_pago_dias" in req.body ? Math.max(0, Math.round(Number(req.body.plazo_pago_dias) || 0)) : v.plazo_pago_dias;
     const base = "base_vencimiento" in req.body ? (req.body.base_vencimiento === "recepcion" ? "recepcion" : "factura") : v.base_vencimiento;
     Object.assign(cambios, { plazo_pago_dias: plazo, base_vencimiento: base });
-    const [primera] = await Factura.findAll({ where: { venta_id: v.id }, order: [["fecha", "ASC"]], limit: 1 });
+    const [primera] = await Factura.findAll({ where: { venta_id: v.id, tipo: "factura" }, order: [["fecha", "ASC"]], limit: 1 });
     const desde = base === "recepcion" ? v.entrega_fecha : primera?.fecha;
     if (desde && !("fecha_vencimiento" in req.body)) cambios.fecha_vencimiento = sumarDesde(desde, plazo);
   }
@@ -1124,6 +1144,59 @@ const entregarVenta = conVenta(async (v, req, t) => {
   }, { transaction: t });
 }, (v) => `Marcó entregada${v.recibido_por ? ` · recibió ${v.recibido_por}` : ""}`);
 
+// Forma de entrega: factura (sin guía) | guia_factura | guia (factura después). Sin definir: según tenga guía
+const FORMAS = { factura: "Factura sin guía", guia_factura: "Guía y factura", guia: "Solo guía (factura después)" };
+const formaDe = (v) => v.forma_entrega || (v.guia_despacho ? "guia_factura" : "factura");
+const tieneGuia = (g) => /\d/.test(String(g || ""));
+
+// POST /api/ventas/:id/salida  { forma, modo: despacho|retiro, fecha, guia, recibido, recibido_por, motivo_excepcion }
+// Un solo paso para que la venta salga: según la forma de entrega se exige la factura o el N° de guía. Si el cliente
+// retira o ya recibió, queda entregada de una vez. Gerencia puede avanzar igual con un motivo (queda en el historial).
+const salidaVenta = conVenta(async (v, req, t) => {
+  exigirEtapa(v, "lista");
+  const b = req.body || {};
+  const forma = FORMAS[b.forma] ? b.forma : formaDe(v);
+  const guia = forma === "factura" ? null : String(b.guia || v.guia_despacho || "").trim() || null;
+  const facturas = await Factura.count({ where: { venta_id: v.id, tipo: "factura" }, transaction: t });
+  const falta = forma === "factura" && !facturas ? "la factura (esta venta se entrega sin guía): Comercial debe emitirla primero"
+    : forma !== "factura" && !tieneGuia(guia) ? "el N° de guía de despacho (solo números o el folio del SII)" : null;
+  const motivo = String(b.motivo_excepcion || "").trim();
+  if (falta) {
+    if (!esGerencia(req)) throw new ErrorNegocio(`Para que salga falta ${falta}.`);
+    if (!motivo) throw new ErrorNegocio(`Falta ${falta}. Gerencia puede avanzar igual indicando el motivo.`, 409);
+    await HistorialVenta.anotar(v, "paso", `Avanzó sin ${falta.split(":")[0]} (gerencia)`, req, t, motivo);
+  }
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha || "") ? b.fecha : hoy();
+  const entregada = b.modo === "retiro" || !!b.recibido;
+  await v.update({
+    forma_entrega: forma, modo_salida: b.modo === "retiro" ? "retiro" : "despacho",
+    etapa: entregada ? "entregada" : "despachada", despacho_fecha: fecha, despacho_por: firma(req), guia_despacho: guia,
+    ...(entregada ? { entrega_fecha: fecha, recibido_por: String(b.recibido_por || "").trim() || null,
+      ...(v.base_vencimiento === "recepcion" && v.plazo_pago_dias != null ? { fecha_vencimiento: sumarDesde(fecha, v.plazo_pago_dias) } : {}) } : {}),
+  }, { transaction: t });
+}, (v) => `${v.etapa === "entregada" ? (v.modo_salida === "retiro" ? "Cliente retiró" : "Despachó y el cliente recibió") : "Despachó"} · ${FORMAS[v.forma_entrega]}${v.guia_despacho ? ` · guía ${v.guia_despacho}` : ""}${v.recibido_por ? ` · recibió ${v.recibido_por}` : ""}`);
+
+// PUT /api/ventas/:id/forma-entrega  { forma }
+const cambiarFormaEntrega = conVenta(async (v, req, t) => {
+  const forma = req.body?.forma;
+  if (!FORMAS[forma]) throw new ErrorNegocio("Forma de entrega inválida");
+  await v.update({ forma_entrega: forma, ...(forma === "factura" && !tieneGuia(v.guia_despacho) ? { guia_despacho: null } : {}) }, { transaction: t });
+}, (v) => `Forma de entrega: ${FORMAS[v.forma_entrega]}`);
+
+// POST /api/ventas/:id/avisos  { clave, motivo, mostrar }  (gerencia quita o vuelve a mostrar un aviso de documentos)
+const avisoVenta = conVenta(async (v, req, t) => {
+  if (!esGerencia(req)) throw new ErrorNegocio("Solo gerencia quita avisos", 403);
+  const clave = String(req.body?.clave || "").trim();
+  if (!clave) throw new ErrorNegocio("Aviso inválido");
+  const lista = (v.avisos_quitados || []).filter((a) => a.clave !== clave);
+  if (!req.body?.mostrar) {
+    const motivo = String(req.body?.motivo || "").trim();
+    if (!motivo) throw new ErrorNegocio("Indica el motivo");
+    lista.push({ clave, motivo: motivo.slice(0, 200), por: firma(req), fecha: hoy() });
+  }
+  await v.update({ avisos_quitados: lista }, { transaction: t });
+}, (v, req) => (req.body?.mostrar ? `Volvió a mostrar el aviso "${req.body?.clave}"` : `Quitó el aviso "${req.body?.clave}": ${req.body?.motivo}`));
+
 // POST /api/ventas/:id/retroceder   (gerencia: deshace el último paso si se marcó por error)
 const NOMBRE_ETAPA = { registrada: "Registrada", aceptada: "En compra", lista: "Productos listos", despachada: "Despachada", entregada: "Entregada" };
 const retrocederEtapa = conVenta(async (v, req, t) => {
@@ -1164,11 +1237,16 @@ const cerrarFacturacion = conVenta(async (v, req, t) => {
 }, (v, req) => (req.body?.abrir ? "Reabrió la facturación" : `Dio por facturada (${Math.round(Number(v.monto_facturado)).toLocaleString("es-CL")} de ${Math.round(Number(v.total)).toLocaleString("es-CL")})`), "factura");
 
 const recalcularFacturas = async (v, t) => {
-  const facturas = await Factura.findAll({ where: { venta_id: v.id }, order: [["fecha", "ASC"], ["id", "ASC"]], transaction: t });
-  const monto = facturas.reduce((s, f) => s + Number(f.monto), 0);
+  const todas = await Factura.findAll({ where: { venta_id: v.id }, order: [["fecha", "ASC"], ["id", "ASC"]], transaction: t });
+  // Notas de crédito: van con monto negativo. Las que "rebajan" bajan lo que vale la venta; las que "reemplazan"
+  // anulan una factura que se vuelve a emitir (la venta vale lo mismo)
+  const facturas = todas.filter((f) => f.tipo !== "nota_credito");
+  const rebajas = todas.filter((f) => f.tipo === "nota_credito" && /rebaja/i.test(f.notas || "")).reduce((s2, f) => s2 + Math.abs(Number(f.monto)), 0);
+  const monto = todas.reduce((s2, f) => s2 + Number(f.monto), 0);
+  const objetivo = Number(v.total) - rebajas;
   const cerrada = !!facturas.length && !!v.factura_cerrada;
-  const estado = !facturas.length ? "sin_factura" : monto >= Number(v.total) - 1 || cerrada ? "facturada" : "parcial";
-  const cambios = { factura_cerrada: cerrada, monto_facturado: monto, estado_factura: estado, documento: facturas.map((f) => f.numero).join(", ").slice(0, 255) || null };
+  const estado = !facturas.length ? "sin_factura" : monto >= objetivo - 1 || cerrada ? "facturada" : monto <= 0 ? "sin_factura" : "parcial";
+  const cambios = { factura_cerrada: cerrada, monto_facturado: monto, estado_factura: estado, nc_total: rebajas, documento: facturas.map((f) => f.numero).join(", ").slice(0, 255) || null };
   // Plazo contado desde la factura: vence a los N días de la primera factura
   if (v.base_vencimiento !== "recepcion" && v.plazo_pago_dias != null && facturas.length) cambios.fecha_vencimiento = sumarDesde(facturas[0].fecha, v.plazo_pago_dias);
   await v.update(cambios, { transaction: t });
@@ -1181,12 +1259,12 @@ const agregarFactura = conVenta(async (v, req, t) => {
   }
   const numero = String(req.body?.numero || "").trim();
   if (!numero) throw new ErrorNegocio("Indica el N° de factura");
-  const repetida = await Factura.findOne({ where: { numero }, transaction: t });
+  const repetida = await Factura.findOne({ where: { numero, tipo: "factura" }, transaction: t });
   if (repetida) {
     const otra = await Venta.findByPk(repetida.venta_id, { attributes: ["numero"], transaction: t });
     throw new ErrorNegocio(`La factura ${numero} ya está registrada${otra ? ` en la venta ${otra.numero}` : ""}`);
   }
-  const falta = Math.round(Number(v.total) - Number(v.monto_facturado));
+  const falta = Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_facturado));
   const monto = montoConIva(req.body?.monto, falta, v);
   if (!(monto > 0)) throw new ErrorNegocio(falta <= 0 ? "La venta ya está facturada completa" : "Monto inválido");
   if (monto > falta + 1) throw new ErrorNegocio(`El monto supera lo que falta por facturar ($${falta.toLocaleString("es-CL")})`);
@@ -1293,9 +1371,41 @@ const subirRespaldo = handler(async (req, res) => {
   const tipo = TIPOS_RESPALDO[req.body?.tipo] ? req.body.tipo : "otro_respaldo";
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(req.body?.fecha || "") ? req.body.fecha : null;
   const d = await require("../models/DocumentoVenta").create({ venta_id: v.id, tipo, folio: String(req.body?.folio || "").trim().slice(0, 40) || null, fecha,
+    recepcionada: ["cedible", "guia_recepcion", "recepcion"].includes(tipo), recepcion_fecha: fecha, recibido_por: String(req.body?.recibido_por || "").trim().slice(0, 150) || null,
     nombre_archivo: String(req.file.originalname || "respaldo").slice(0, 200), mime: req.file.mimetype || "application/octet-stream", datos: req.file.buffer, creado_por: firma(req) });
   await HistorialVenta.anotar(v, "paso", `${TIPOS_RESPALDO[tipo]}${d.folio ? ` N° ${d.folio}` : ""} subida`, req, null);
   res.status(201).json({ ok: true, data: { id: d.id } });
+});
+
+// GET /api/ventas/revision-documentos  — resultado de la revisión de fotos ya subidas (una vez)
+const revisionDocumentos = handler(async (req, res) => {
+  const [[p]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = 'revision_fotos_venta_v1'`);
+  let data = null; try { data = p ? JSON.parse(p.valor) : null; } catch { data = null; }
+  res.json({ ok: true, data });
+});
+
+// PUT /api/ventas/:id/documentos/:docId  { tipo, folio, recepcionada, recibido_por, recepcion_fecha, recepcion_lugar }
+// Cambiar el tipo de un documento ya subido (factura original / cedible / guía / guía recepcionada…)
+const TIPOS_DOC = ["factura", "cedible", "guia", "guia_recepcion", "nota_credito", "recepcion", "oc", "otro", "otro_respaldo"];
+const editarDocumento = handler(async (req, res) => {
+  const DocumentoVenta = require("../models/DocumentoVenta");
+  const d = await DocumentoVenta.findOne({ where: { id: req.params.docId, venta_id: req.params.id } });
+  if (!d) throw new ErrorNegocio("Documento no encontrado", 404);
+  const b = req.body || {};
+  const antes = `${d.tipo} ${d.folio || ""}`;
+  const cambios = {};
+  if (b.tipo) { if (!TIPOS_DOC.includes(b.tipo)) throw new ErrorNegocio("Tipo inválido"); cambios.tipo = b.tipo; }
+  if ("folio" in b) cambios.folio = String(b.folio || "").trim().slice(0, 40) || null;
+  if ("recepcionada" in b) {
+    cambios.recepcionada = !!b.recepcionada;
+    cambios.recibido_por = b.recepcionada ? String(b.recibido_por || "").trim().slice(0, 150) || null : null;
+    cambios.recepcion_fecha = b.recepcionada && /^\d{4}-\d{2}-\d{2}$/.test(b.recepcion_fecha || "") ? b.recepcion_fecha : null;
+    cambios.recepcion_lugar = b.recepcionada ? String(b.recepcion_lugar || "").trim().slice(0, 150) || null : null;
+  }
+  await d.update(cambios);
+  const v = await Venta.findByPk(req.params.id);
+  if (v) await HistorialVenta.anotar(v, "paso", `Documento ${antes} → ${d.tipo} ${d.folio || ""}`, req, null);
+  res.json({ ok: true, data: d });
 });
 
 // GET /api/ventas/:id/buscar-precio?indice=&q=   (cuadro de compra)
@@ -1378,5 +1488,5 @@ module.exports = {
   aceptarVenta, confirmarVenta, despacharVenta, entregarVenta, retrocederEtapa, agregarFactura, quitarFactura, listarFacturas, recalcularFacturas, montoConIva, cerrarFacturacion,
   verVenta, SIN_PROVEEDOR,
   getVentas, getVenta, crearVenta, ventaDesdeCotizacion, anularVenta, registrarCobro, actualizarDatos,
-  getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
+  revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
 };

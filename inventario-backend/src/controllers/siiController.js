@@ -81,12 +81,16 @@ const leer = handler(async (req, res) => {
   const avisos = [];
   if (d.rut_emisor && emp.rut && rutLimpio(d.rut_emisor) !== rutLimpio(emp.rut)) avisos.push(`El emisor (${d.rut_emisor}) no es ${emp.corto || v.empresa} (${emp.rut}): ¿se emitió con la otra empresa?`);
   if (d.rut_receptor && cli?.rut && rutLimpio(d.rut_receptor) !== rutLimpio(cli.rut)) avisos.push(`El receptor (${d.rut_receptor} ${d.razon_social_receptor || ""}) no coincide con el cliente de la venta (${cli.rut})`);
-  if (["factura", "factura_exenta"].includes(d.tipo)) {
+  // ¿La factura ya está registrada en esta venta? (se está subiendo su copia cedible firmada)
+  const yaRegistrada = ["factura", "factura_exenta"].includes(d.tipo) && d.folio ? await Factura.findOne({ where: { numero: String(d.folio).trim(), tipo: "factura" } }) : null;
+  if (yaRegistrada && yaRegistrada.venta_id !== v.id) avisos.push(`La factura ${d.folio} está registrada en otra venta`);
+  else if (yaRegistrada) avisos.push(`La factura ${d.folio} ya está registrada: se guarda como su copia ${d.copia === "cedible" ? "cedible" : "original"} (no se vuelve a sumar)`);
+  if (["factura", "factura_exenta"].includes(d.tipo) && !yaRegistrada) {
     if (falta <= 0) avisos.push("La venta ya está facturada completa");
     else if (Math.abs(total - falta) > 2) avisos.push(`El total del documento ($${total.toLocaleString("es-CL")}) es distinto a lo que falta facturar ($${falta.toLocaleString("es-CL")}): quedará como factura parcial o revisa el monto`);
   }
   if (d.tipo === "guia" && total && Math.abs(total - Math.round(Number(v.total))) > 2) avisos.push(`El total de la guía ($${total.toLocaleString("es-CL")}) es distinto al de la venta ($${Math.round(Number(v.total)).toLocaleString("es-CL")})`);
-  res.json({ ok: true, data: { ...d, total, falta_facturar: falta, avisos, archivo_token: guardarPendiente(req.file), nombre_archivo: req.file.originalname } });
+  res.json({ ok: true, data: { ...d, total, falta_facturar: falta, avisos, ya_registrada: !!yaRegistrada && yaRegistrada.venta_id === v.id, archivo_token: guardarPendiente(req.file), nombre_archivo: req.file.originalname } });
 });
 
 // Registra: factura -> se agrega a las facturas de la venta (y al IVA); guía -> N° de guía (habilita el despacho)
@@ -101,22 +105,40 @@ const registrar = handler(async (req, res) => {
     if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
     if (v.estado === "anulada") throw new ErrorNegocio("La venta está anulada");
     const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha || "") ? b.fecha : hoy();
+    const cedible = b.copia === "cedible";
     if (tipo === "factura" || tipo === "factura_exenta") {
-      if (await Factura.findOne({ where: { numero: folio }, transaction: t })) throw new ErrorNegocio(`La factura ${folio} ya está registrada`);
-      const falta = Math.round(Number(v.total) - Number(v.monto_facturado || 0));
+      const existe = await Factura.findOne({ where: { numero: folio, tipo: "factura" }, transaction: t });
+      if (existe && existe.venta_id !== v.id) throw new ErrorNegocio(`La factura ${folio} ya está registrada en otra venta`);
+      if (existe) { /* copia (cedible u original) de una factura ya registrada: solo se guarda el documento */ } else {
+      const falta = Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_facturado || 0));
       const monto = require("./ventasController").montoConIva(Number(b.monto) || "", falta, v);
       if (!(monto > 0)) throw new ErrorNegocio(falta <= 0 ? "La venta ya está facturada completa" : "Monto inválido");
       if (monto > falta + 2) throw new ErrorNegocio(`El monto supera lo que falta por facturar ($${falta.toLocaleString("es-CL")})`);
       await Factura.create({ venta_id: v.id, numero: folio, fecha, monto, notas: "Emitida en el portal del SII", creado_por: firma(req) }, { transaction: t });
       const { recalcularFacturas } = require("./ventasController");
       await recalcularFacturas(v, t);
+      }
     } else if (tipo === "guia") {
-      await v.update({ guia_despacho: folio }, { transaction: t });
+      if (!/\d/.test(String(v.guia_despacho || "")) || !cedible) await v.update({ guia_despacho: folio, ...(v.forma_entrega === "factura" ? { forma_entrega: "guia_factura" } : {}) }, { transaction: t });
+    } else if (tipo === "nota_credito") {
+      // Nota de crédito: rebaja (descuento, devolución: la venta vale menos) o reemplaza (anula una factura que se vuelve a emitir)
+      const monto = Math.abs(Math.round(Number(b.monto) || 0));
+      if (!(monto > 0)) throw new ErrorNegocio("Indica el monto de la nota de crédito");
+      if (await Factura.findOne({ where: { numero: folio, tipo: "nota_credito" }, transaction: t })) throw new ErrorNegocio(`La nota de crédito ${folio} ya está registrada`);
+      const efecto = b.nc_efecto === "rebaja" ? "rebaja" : "reemplaza";
+      await Factura.create({ venta_id: v.id, numero: folio, fecha, monto: -monto, tipo: "nota_credito", referencia: String(b.referencia || "").trim() || null,
+        notas: efecto === "rebaja" ? "NC rebaja el valor de la venta" : "NC anula/corrige una factura que se vuelve a emitir", creado_por: firma(req) }, { transaction: t });
+      const { recalcularFacturas } = require("./ventasController");
+      await recalcularFacturas(v, t);
     }
-    await require("../models/HistorialVenta").anotar(v, tipo === "guia" ? "paso" : "factura", `Subió ${tipo === "guia" ? "guía de despacho" : tipo === "nota_credito" ? "nota de crédito" : "factura"} del SII N° ${folio}`, req, t);
+    await require("../models/HistorialVenta").anotar(v, tipo === "guia" ? "paso" : "factura", `Subió ${tipo === "guia" ? "guía de despacho" : tipo === "nota_credito" ? "nota de crédito" : "factura"}${b.copia === "cedible" ? " (copia cedible" + (b.recepcionada ? " firmada)" : ")") : ""} N° ${folio}`, req, t);
     const archivo = b.archivo_token ? pendientes.get(b.archivo_token) : null;
     if (archivo) {
-      await DocumentoVenta.create({ venta_id: v.id, tipo: tipo.startsWith("factura") ? "factura" : tipo, folio, fecha, monto: Math.round(Number(b.monto) || 0) || null,
+      const tipoDoc = tipo.startsWith("factura") ? (cedible ? "cedible" : "factura") : tipo === "guia" ? (cedible || b.recepcionada ? "guia_recepcion" : "guia") : tipo;
+      const recep = !!b.recepcionada;
+      await DocumentoVenta.create({ venta_id: v.id, tipo: tipoDoc, folio, fecha, monto: Math.round(Number(b.monto) || 0) || null,
+        recepcionada: recep, recibido_por: recep ? String(b.recibido_por || "").trim().slice(0, 150) || null : null,
+        recepcion_fecha: recep && /^\d{4}-\d{2}-\d{2}$/.test(b.recepcion_fecha || "") ? b.recepcion_fecha : null, recepcion_lugar: recep ? String(b.recepcion_lugar || "").trim().slice(0, 150) || null : null,
         nombre_archivo: String(archivo.nombre || `${tipo}_${folio}.pdf`).slice(0, 200), mime: archivo.mime, datos: archivo.buf, creado_por: firma(req) }, { transaction: t });
       pendientes.delete(b.archivo_token);
     }

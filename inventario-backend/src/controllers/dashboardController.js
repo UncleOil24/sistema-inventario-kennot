@@ -60,7 +60,7 @@ const getDashboard = handler(async (req, res) => {
   const [ventasPeriodo, comprasPeriodo, gastosPeriodo, cotizaciones, pagosMes, porCobrar, porPagar, ventasActivas, ocsVenta, catalogo] = await Promise.all([
     ligero ? [] : Venta.findAll({ where: { estado: "emitida", fecha: { [Op.gte]: inicioSerie } }, order: [["fecha", "DESC"], ["id", "DESC"]] }),
     ligero ? [] : OrdenCompra.findAll({ where: { estado: "recibida", fecha_recepcion: { [Op.gte]: inicioSerie } }, attributes: ["fecha_recepcion", "subtotal"] }),
-    ligero ? [] : Gasto.findAll({ where: { fecha: { [Op.gte]: inicioSerie } }, attributes: ["fecha", "monto", "tipo"] }),
+    ligero ? [] : Gasto.findAll({ where: { fecha: { [Op.gte]: inicioSerie } }, attributes: ["fecha", "monto", "iva", "tipo", "venta_id"] }),
     ligero ? [] : Cotizacion.findAll({ attributes: ["estado", "total", "subtotal", "createdAt"] }),
     ligero ? [] : Pago.findAll({ where: { fecha: { [Op.gte]: inicioMes } }, attributes: ["tipo", [fn("SUM", col("monto")), "total"]], group: ["tipo"], raw: true }),
     ligero ? [] : Venta.findAll({
@@ -86,23 +86,44 @@ const getDashboard = handler(async (req, res) => {
   // --- Serie mensual: ventas, costo, margen, gastos, utilidad y compras ---
   const serie = [];
   for (let i = meses - 1; i >= 0; i--) {
-    serie.push({ mes: primerDiaMes(-i).slice(0, 7), ventas: 0, costo: 0, margen: 0, gastos: 0, utilidad: 0, compras: 0, cantidad: 0 });
+    serie.push({ mes: primerDiaMes(-i).slice(0, 7), ventas: 0, costo: 0, margen: 0, gastos: 0, utilidad: 0, compras: 0, cantidad: 0, estimadas: 0 });
   }
   const idx = new Map(serie.map((s, i) => [s.mes, i]));
+  // Costo real de las ventas con el material ya comprado (compras recibidas − notas de crédito + gastos de la venta, sin IVA);
+  // las que siguen comprando van con el costo cotizado y se marcan como estimado
+  const conMaterial = ventasPeriodo.filter((v) => ["lista", "despachada", "entregada"].includes(v.etapa)).map((v) => v.id);
+  const real = new Map();
+  if (!ligero && conMaterial.length) {
+    const [filas] = await sequelize.query(`SELECT v.id,
+        COALESCE((SELECT SUM(o.subtotal) FROM ordenes_compra o WHERE o.venta_id = v.id AND o.estado = 'recibida'), 0)::float
+        - COALESCE((SELECT SUM(n.neto) FROM notas_credito_compra n JOIN ordenes_compra o ON o.id = n.orden_id WHERE o.venta_id = v.id), 0)::float
+        + COALESCE((SELECT SUM(g.monto - COALESCE(g.iva, 0)) FROM gastos g WHERE g.venta_id = v.id), 0)::float AS costo
+      FROM ventas v WHERE v.id IN (:ids)`, { replacements: { ids: conMaterial } });
+    for (const f of filas) real.set(f.id, Number(f.costo));
+  }
+  const desvios = [];
   for (const v of ventasPeriodo) {
     const s = serie[idx.get(claveMes(v.fecha))];
     if (!s) continue;
-    s.ventas += Number(v.subtotal);
-    s.costo += Number(v.costo_total);
+    const tasa = Number(v.subtotal) > 0 ? Number(v.total) / Number(v.subtotal) : 1.19;
+    s.ventas += Number(v.subtotal) - Number(v.nc_total || 0) / tasa; // menos notas de crédito que rebajan la venta
+    const r = real.get(v.id);
+    if (r != null && r > 0) {
+      s.costo += r;
+      const dif = r - Number(v.costo_total);
+      if (Math.abs(dif) > Math.max(5000, Number(v.costo_total) * 0.05)) desvios.push({ id: v.id, numero: v.numero, cliente: v.cliente_nombre, cotizado: n(v.costo_total), real: n(r), diferencia: n(dif) });
+    } else { s.costo += Number(v.costo_total); s.estimadas = (s.estimadas || 0) + 1; }
     s.cantidad += 1;
   }
   for (const oc of comprasPeriodo) {
     const s = serie[idx.get(claveMes(oc.fecha_recepcion))];
     if (s) s.compras += Number(oc.subtotal);
   }
+  // Gastos sin IVA (el IVA de las facturas se recupera como crédito); los de una venta con costo real ya van en su costo
   for (const g of gastosPeriodo) {
+    if (g.venta_id && real.has(g.venta_id) && real.get(g.venta_id) > 0) continue;
     const s = serie[idx.get(claveMes(g.fecha))];
-    if (s) s.gastos += Number(g.monto);
+    if (s) s.gastos += Number(g.monto) - Number(g.iva || 0);
   }
   serie.forEach((s) => {
     s.margen = s.ventas - s.costo;
@@ -264,20 +285,35 @@ const getDashboard = handler(async (req, res) => {
     // OC pendiente: se sabe que viene, pero aún no llega
     const ocPend = await Venta.findAll({ where: { oc_pendiente: true, estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "cliente_nombre", "fecha", "total"], order: [["id", "ASC"]], limit: 10, raw: true });
     for (const v of ocPend) tareas.push({ tipo: "oc_pendiente", urgencia: 1, texto: `Registrar la OC de ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: `OC pendiente · vendida el ${new Date(`${v.fecha}T12:00:00`).toLocaleDateString("es-CL")} · $${n(v.total).toLocaleString("es-CL")}`, vista: "ventas", id: v.id, boton: "Registrar OC" });
-    for (const v of porFacturar.slice(0, 8)) tareas.push({ tipo: "facturar", urgencia: 0, texto: `Facturar ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: `${v.estado_factura === "parcial" ? `Falta facturar $${n(Number(v.total) - Number(v.monto_facturado)).toLocaleString("es-CL")}` : `Total $${n(v.total).toLocaleString("es-CL")}`}${oc(v)} · ${v.etapa === "lista" ? "productos listos" : v.etapa === "despachada" ? "ya despachada" : "ya entregada"}`, vista: "facturacion", id: v.id, boton: "Facturar" });
+    for (const v of porFacturar.slice(0, 8)) tareas.push({ tipo: "facturar", urgencia: 0, texto: `Facturar ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: `${v.estado_factura === "parcial" ? `Falta facturar $${n(Number(v.total) - Number(v.monto_facturado)).toLocaleString("es-CL")}` : `Total $${n(v.total).toLocaleString("es-CL")}`}${oc(v)} · ${v.etapa === "lista" ? "productos listos" : v.etapa === "despachada" ? "ya despachada" : "ya entregada"}`, vista: "ventas", id: v.id, boton: "Facturar" });
   }
   if (operativo) {
     for (const v of porAceptar.slice(0, 8)) tareas.push({ tipo: "aceptar", urgencia: 0, texto: `Aceptar la venta ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: `Registrada el ${new Date(`${v.fecha}T12:00:00`).toLocaleDateString("es-CL")}${oc(v)}: revísala y compra`, vista: "ventas", id: v.id, boton: "Ver venta" });
-    for (const v of porConfirmar.slice(0, 8)) tareas.push({ tipo: "confirmar", urgencia: 0, texto: `Confirmar ${v.numero}: llegaron todos los productos`, detalle: `${v.cliente_nombre || ""}${oc(v)} · queda lista para facturar y despachar`, vista: "ventas", id: v.id, boton: "Confirmar" });
-    for (const v of porDespachar.slice(0, 8)) tareas.push({ tipo: "despachar", urgencia: v.estado_factura === "sin_factura" ? 1 : 0, texto: `Despachar ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: v.estado_factura === "sin_factura" ? "Aún sin factura (Comercial)" : "Facturada: lista para despacho", vista: "despachos", id: v.id, boton: "Despachar" });
-    for (const v of porEntregar.slice(0, 8)) tareas.push({ tipo: "entregar", urgencia: 2, texto: `¿Recibió el cliente ${v.numero}?`, detalle: `Despachada el ${new Date(`${v.despacho_fecha}T12:00:00`).toLocaleDateString("es-CL")} · márcala entregada`, vista: "despachos", id: v.id, boton: "Ver" });
+    for (const v of porConfirmar.slice(0, 8)) tareas.push({ tipo: "confirmar", urgencia: 0, texto: `Confirmar ${v.numero}: llegaron todos los productos`, detalle: `${v.cliente_nombre || ""}${oc(v)} · se confirma en el cuadro de compra y queda lista para facturar y despachar`, vista: "ventas", id: v.id, boton: "Abrir" });
+    for (const v of porDespachar.slice(0, 8)) tareas.push({ tipo: "despachar", urgencia: v.estado_factura === "sin_factura" ? 1 : 0, texto: `Despachar ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: v.estado_factura === "sin_factura" ? "Aún sin factura (Comercial)" : "Facturada: lista para despacho", vista: "ventas", id: v.id, boton: "Despachar" });
+    for (const v of porEntregar.slice(0, 8)) tareas.push({ tipo: "entregar", urgencia: 2, texto: `¿Recibió el cliente ${v.numero}?`, detalle: `Despachada el ${new Date(`${v.despacho_fecha}T12:00:00`).toLocaleDateString("es-CL")} · márcala entregada`, vista: "ventas", id: v.id, boton: "Ver" });
     for (const v of porComprar.filter((x) => x.etapa === "aceptada").slice(0, 8)) tareas.push({ tipo: "comprar", urgencia: 0, texto: `Comprar los productos de ${v.numero}`, detalle: `${v.cliente_nombre || ""} · vendida el ${new Date(`${v.fecha}T12:00:00`).toLocaleDateString("es-CL")}`, vista: "ventas", id: v.id, boton: "Ver qué comprar" });
     for (const o of ocBorrador.filter((o) => dias(o.fecha) <= -2).slice(0, 8)) tareas.push({ tipo: "recibir", urgencia: 1, texto: `¿Llegó el pedido ${o.numero} de ${o.proveedor_nombre}?`, detalle: `Pedido ${cuando(dias(o.fecha))}: márcalo recibido cuando llegue`, vista: "compras", id: o.id, boton: "Ver pedido" });
+  }
+  // Documentos de entrega por subir (Operativo) y facturas aptas para factoring (Finanzas)
+  if ((operativo || admin) && !ligero) {
+    const salidas = await Venta.findAll({ where: { estado: "emitida", etapa: ["despachada", "entregada"], estado_pago: { [Op.ne]: "pagada" } }, limit: 200 });
+    const resp = await require("../services/respaldoVenta").respaldos(salidas);
+    for (const v of salidas) {
+      const r = resp.get(v.id);
+      if (!r) continue;
+      if (operativo && r.faltan.length) tareas.push({ tipo: "respaldo", urgencia: 2, texto: `Subir ${r.faltan.join(", ")} de ${v.numero}`, detalle: `${v.cliente_nombre || ""} · ${v.etapa === "entregada" ? `entregada el ${v.entrega_fecha ? new Date(`${v.entrega_fecha}T12:00:00`).toLocaleDateString("es-CL") : "—"}` : "despachada"} · ${r.forma_texto}`, vista: "ventas", id: v.id, boton: "Subir" });
+      if (admin && r.apta_factoring.length) tareas.push({ tipo: "factoring", urgencia: 2, texto: `${v.numero}: factura ${r.apta_factoring.join(", ")} apta para factoring`, detalle: `${v.cliente_nombre || ""} · por cobrar $${n(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado)).toLocaleString("es-CL")} · cedible firmada`, vista: "cobranza", boton: "Ver cobranza" });
+    }
+  }
+  if (operativo && !ligero) {
+    const nb = await require("../models/DocumentoBandeja").count({ where: { estado: "por_procesar", clase: "compra" } });
+    if (nb) tareas.push({ tipo: "bandeja", urgencia: 1, texto: `${nb} documento(s) de compra por procesar`, detalle: "Facturas, boletas y comprobantes subidos a Documentos", vista: "bandeja", boton: "Ver documentos" });
   }
   // Llamar a clientes
   // Las llamadas por cotizaciones enviadas ya no van como tarea: las enviadas se revisan en su propio recuadro (Aceptada / Rechazada)
   // Departamento de cada tarea (cada pestaña muestra las suyas)
-  const DEPTO = { avisar_cobro: "comercial", recordar_cobro: "comercial", moroso: "finanzas", iva: "finanzas", margen: "finanzas", oportunidad: "comercial", llamar: "comercial", facturar: "comercial", aceptar: "operativo", confirmar: "operativo", despachar: "operativo", entregar: "operativo", comprar: "operativo", recibir: "operativo", cobrar: "finanzas", pagar: "finanzas", correccion: "finanzas", alza: "finanzas" };
+  const DEPTO = { avisar_cobro: "comercial", recordar_cobro: "comercial", moroso: "finanzas", iva: "finanzas", margen: "finanzas", oportunidad: "comercial", llamar: "comercial", facturar: "comercial", aceptar: "operativo", confirmar: "operativo", despachar: "operativo", entregar: "operativo", comprar: "operativo", recibir: "operativo", respaldo: "operativo", bandeja: "operativo", factoring: "finanzas", cobrar: "finanzas", pagar: "finanzas", correccion: "finanzas", alza: "finanzas" };
   tareas.forEach((t) => { t.depto = DEPTO[t.tipo] || "comercial"; });
   tareas.sort((a, b) => a.urgencia - b.urgencia);
 
@@ -346,8 +382,10 @@ const getDashboard = handler(async (req, res) => {
       cantidad: mesActual.cantidad,
       ticket_promedio: mesActual.cantidad ? n(mesActual.ventas / mesActual.cantidad) : 0,
       compras: mesActual.compras,
+      estimadas: mesActual.estimadas || 0, // ventas aún comprando: van con el costo cotizado
     },
     serie,
+    desvios_costo: desvios.sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia)).slice(0, 10), // cotizado vs real
     top_productos: topProductos,
     catalogo: { ...catalogo, meses_antiguo: Number(params.meses_precio_antiguo) || 6 },
     licitaciones: {

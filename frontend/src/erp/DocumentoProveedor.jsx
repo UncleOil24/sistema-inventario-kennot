@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { ArchivoEncuadre } from "./Respaldo";
 import { Modal, Estado, SelectorProducto, CuadreDocumento, aplicarFactorPrecios } from "./ui";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, hoyISO } from "./lib";
 
@@ -106,7 +107,7 @@ export default function DocumentoProveedor({ notify, onClose, proveedores = [], 
       {!res ? (
         <>
           <div className="mini">Sube el PDF o la foto de la cotización o factura. Claude extrae proveedor, N°, fecha y cada línea con su precio unitario neto, y propone el producto del catálogo. Nada se guarda hasta que apruebes.</div>
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx" onChange={(e) => setArchivo(e.target.files?.[0] || null)} />
+          <ArchivoEncuadre accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx" archivo={archivo} onChange={setArchivo} />
         </>
       ) : (
         <>

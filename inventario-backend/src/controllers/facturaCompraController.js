@@ -510,7 +510,10 @@ const registrarFactura = handler(async (req, res) => {
     return { orden, resumen };
   });
   await marcarProcesado(b.bandeja_id, { orden_id: out.orden?.id || null, gasto_id: out.orden ? null : out.gastos?.[0]?.id || null }, req);
-  res.json({ ok: true, data: { orden: out.orden, ...out.resumen } });
+  // Ventas que con esta factura quedaron con todo el material: se ofrece confirmar "productos listos"
+  let listas = [];
+  try { listas = await require("../services/cuadroCompra").materialCompleto([out.orden?.venta_id, ...((out.resumen?.reparto || []).map((x) => x.venta_id))]); } catch { /* solo aviso */ }
+  res.json({ ok: true, data: { orden: out.orden, ...out.resumen, ventas_completas: listas } });
 });
 
 // GET /api/ordenes-compra/registros?orden_id=|bandeja_id=  — registro de factura vigente (para deshacerlo)

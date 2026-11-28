@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, GastoVenta } from "./ui";
 import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo } from "./lib";
 import SubirDocumentosVenta from "./SubirDocumentosVenta";
+import { conConfirmacion } from "./Recorrido";
 
 // Cuadro de compra de una venta (Operativo y gerencia): todos los materiales en una tabla, con quién comprar cada uno.
 // El sistema sugiere ("más barato" o "menos proveedores", hasta 10% más caro para juntar), tú eliges, y las órdenes
@@ -45,7 +46,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   const ejecutar = async (fn, ok) => {
     setOcupado(true);
     try { const r = await fn(); if (ok) notify(typeof ok === "function" ? ok(r) : ok); setSel(new Set()); await cargar(); }
-    catch (e) { notify(e.message, "danger"); }
+    catch (e) { if (!e.cancelado) notify(e.message, "danger"); }
     finally { setOcupado(false); }
   };
   const asignar = (asignaciones, msg) => ejecutar(() => api(`/ventas/${ventaId}/asignar`, { method: "POST", body: { asignaciones } }), msg);
@@ -129,6 +130,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     if (!(await confirmar(`¿Descartar ${borradores.length} orden(es) en borrador (${borradores.map((o) => o.numero).join(", ")})?\nSus productos vuelven a "por comprar".`, { titulo: "Descartar borradores", boton: "Descartar", peligro: true }))) return;
     ejecutar(() => api(`/ventas/${ventaId}/descartar-borradores`, { method: "POST" }), (r) => `✓ Descartadas: ${r.descartadas.join(", ")}`);
   };
+  const confirmarListos = () => ejecutar(() => conConfirmacion(`/ventas/${ventaId}/confirmar`), `✓ ${venta.numero}: productos listos`);
   const toggle = (i) => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const marcarProveedor = (prov) => setSel(new Set(porComprar.filter((l) => l.proveedor === prov).map((l) => l.indice)));
 
@@ -144,6 +146,14 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
       <div className="cuadro-imprimible">
         {venta.orden_compra_cliente && <div className="mini">OC del cliente: <strong>{venta.orden_compra_cliente}</strong></div>}
 
+        {!anulada && totales.todo_comprado && ["registrada", "aceptada"].includes(venta.etapa) && (
+          <div className="panel" style={{ borderColor: "var(--success)", background: "rgba(47,158,91,0.07)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <strong style={{ color: "var(--success)" }}>✓ Todo el material está comprado o en stock</strong>
+            <span className="mini">Confirma para que la venta pase a "Material listo" y Operativo pueda hacerla salir.</span>
+            <button className="btn btn-primary" disabled={ocupado} onClick={confirmarListos}>Confirmar productos listos</button>
+          </div>
+        )}
+
         {!anulada && porComprar.length > 0 && (
           <div className="panel">
             <div className="panel-titulo">Sugerencia para lo que falta comprar ({porComprar.length} productos)</div>
@@ -154,7 +164,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
 
         {!anulada && (
           <div className="panel barra-seleccion">
-            {sel.size ? <strong>{sel.size} marcado(s)</strong> : <strong style={{ color: "var(--warn)" }}>{AVISO_SEL} ↓</strong>}
+            {sel.size ? <strong>{sel.size} marcado(s) · {fmt(marcadas.reduce((a, l) => a + (Number(l.total_compra) || 0), 0))} neto</strong> : <strong style={{ color: "var(--warn)" }}>{AVISO_SEL} ↓</strong>}
+            {porComprar.length > 0 && <button className="btn btn-ghost btn-sm" title="Marca todos los productos que faltan comprar" onClick={() => setSel(new Set(porComprar.map((l) => l.indice)))}>☑ Marcar todo lo por comprar ({porComprar.length})</button>}
             <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={asignarMarcadas}>Asignar proveedor…</button>
             <button className="btn btn-primary btn-sm" disabled={ocupado} onClick={crearOrden} title="Una orden por cada proveedor elegido en las líneas marcadas">Crear orden(es)</button>
             <BotonesSolicitud notify={notify} lineas={() => marcadas.map((l) => ({ venta_id: ventaId, indice: l.indice }))} />

@@ -1,7 +1,7 @@
 // Acciones del recorrido de una venta (una OC = una venta):
 // Operativo acepta y confirma (productos listos) → Comercial factura (una o varias facturas) → Operativo despacha → entregada.
 import { useState } from "react";
-import { api, fmt, fecha, hoyISO } from "./lib";
+import { api, fmt, fecha, hoyISO, descargar } from "./lib";
 import { Recorrido, ETAPAS_VENTA, EstadoFactura, confirmar, pedirTexto } from "./ui";
 import { FichaSII, SubirSII, DocumentosSII } from "./SII";
 
@@ -16,61 +16,147 @@ export async function conConfirmacion(url, body = {}, method = "POST") {
   }
 }
 
-// Paso actual + el botón de lo que toca hacer ahora (según el departamento)
-// Qué área sigue cuando se confirma cada paso
-const AVISO_ETAPA = {
-  registrada: "Al aceptarla, Comercial ve que Operativo ya está comprando.",
-  aceptada: "Al confirmar que llegaron los productos, Comercial recibe el aviso para facturar.",
-  lista: "Al despachar (o marcar que retiró), Comercial y Finanzas ven que la venta salió.",
-  despachada: "Al confirmar que el cliente recibió, la venta queda entregada y Finanzas sigue con la cobranza.",
-};
+// Avance de la venta en una sola línea + la tarjeta "Siguiente paso" con lo que toca hacer ahora (y nada repetido abajo).
+// Cuando sale: un solo formulario (cómo sale, quién la lleva, guía solo si aplica, si ya recibió). Al entregar: los
+// documentos de entrega se suben ahí mismo y los avisos dicen solo lo que falta según la forma de entrega.
+const PASOS = ["Aceptada", "En compras", "Material listo", "Salió", "Entregada", "Cobrada", "Completada"];
+const FORMAS = [["factura", "Factura sin guía"], ["guia_factura", "Guía y factura"], ["guia", "Solo guía (factura después)"]];
+const NOMBRE_DOC = { factura: "original", cedible: "cedible", guia: "original", guia_recepcion: "recepcionada", nota_credito: "Nota de crédito", recepcion: "Acta de recepción", oc: "OC del cliente", otro: "Otro", otro_respaldo: "Otro respaldo" };
+const TIPOS_EDITAR = [["factura", "Factura original"], ["cedible", "Factura cedible"], ["guia", "Guía original"], ["guia_recepcion", "Guía recepcionada"], ["nota_credito", "Nota de crédito"], ["recepcion", "Acta de recepción"], ["otro", "Otro"]];
+const nf = (f) => String(f || "").replace(/\D/g, "").replace(/^0+/, "");
 
-export function AccionesVenta({ venta, puedeOperar, notify, onCambio, abrirCuadro }) {
-  const [despacho, setDespacho] = useState(null); // { fecha, guia }
-  const [entrega, setEntrega] = useState(null); // { fecha, recibido_por }
+export function pasosVenta(v) {
+  const e = v.etapa;
+  const pagada = v.estado_pago === "pagada";
+  const hecho = [e !== "registrada", ["lista", "despachada", "entregada"].includes(e), ["lista", "despachada", "entregada"].includes(e),
+    ["despachada", "entregada"].includes(e), e === "entregada", pagada, e === "entregada" && pagada && v.estado_factura === "facturada"];
+  const actual = hecho.findIndex((h) => !h);
+  return PASOS.map((nombre, i) => ({ nombre: i === 5 && !hecho[5] && e === "entregada" ? "Por cobrar" : nombre, hecho: hecho[i], actual: i === actual }));
+}
+
+export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, abrirCuadro }) {
   const [enviando, setEnviando] = useState(false);
+  const r = venta.respaldo || {};
+  const [salida, setSalida] = useState(null);
+  const [recibio, setRecibio] = useState({ fecha: hoyISO(), recibido_por: "" });
+  const [subir, setSubir] = useState(null); // { tipo, copia, recepcionada, titulo }
   if (venta.estado === "anulada") return null;
   const hacer = async (fn, ok) => {
     setEnviando(true);
-    try { await fn(); notify(ok); setDespacho(null); setEntrega(null); onCambio(); }
-    catch (e) { notify(e.message, "danger"); }
+    try { await fn(); notify(ok); setSalida(null); onCambio(); }
+    catch (e) { if (!e.cancelado) notify(e.message, "danger"); }
     finally { setEnviando(false); }
   };
   const c = venta.compras || { ordenes: 0, recibidas: 0 };
-  const faltaFactura = venta.estado_factura !== "facturada";
+  const facturas = (venta.facturas || []).filter((f) => f.tipo !== "nota_credito");
+  const forma = r.forma || venta.forma_entrega || "factura";
+  const pasos = pasosVenta(venta);
+  const s = salida || { forma, modo: "despacho", fecha: hoyISO(), guia: /\d/.test(venta.guia_despacho || "") ? venta.guia_despacho : "", recibido: false, recibido_por: "" };
+  const faltaSalida = s.forma === "factura" && !facturas.length ? "Falta la factura: esta venta se entrega sin guía, Comercial debe emitirla primero."
+    : s.forma !== "factura" && !/\d/.test(s.guia || "") ? "Anota el N° de guía de despacho." : null;
+  const confirmarSalida = async () => {
+    let motivo = "";
+    if (faltaSalida) {
+      if (!esAdmin) return notify(faltaSalida, "danger");
+      motivo = await pedirTexto(`${faltaSalida}\nComo gerencia puedes avanzar igual: ¿por qué? (queda en el historial)`, { titulo: "Avanzar igual", placeholder: "Ej.: retiro urgente, la factura se emite mañana", obligatorio: true, boton: "Avanzar igual" });
+      if (!motivo) return;
+    }
+    const entrega = s.modo === "retiro" || s.recibido;
+    hacer(() => api(`/ventas/${venta.id}/salida`, { method: "POST", body: { ...s, motivo_excepcion: motivo } }), entrega ? `✓ ${venta.numero} entregada` : `✓ ${venta.numero} despachada`);
+  };
 
-  // Cada etapa: qué pasa ahora y el botón para pasar a la siguiente (cuadro grande, bajo su paso del recorrido)
-  let texto = null; let botones = null; let progreso = null;
+  // Siguiente paso según la etapa
+  let texto = null; let cuerpo = null;
   if (venta.etapa === "registrada") {
     texto = puedeOperar ? "Venta nueva: revísala y acéptala para empezar a comprar." : "Esperando que Operativo la acepte y compre.";
-    botones = puedeOperar && <>
+    cuerpo = puedeOperar && <div className="accion-botones">
       <button className="btn btn-primary btn-grande" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/aceptar`, { method: "POST" }), `✓ ${venta.numero} aceptada`)}>✓ Aceptar venta</button>
-      {abrirCuadro && <button className="btn btn-ghost" onClick={abrirCuadro}>Ver qué comprar</button>}</>;
+      {abrirCuadro && <button className="btn btn-ghost" onClick={abrirCuadro}>Cuadro de compra</button>}</div>;
   } else if (venta.etapa === "aceptada") {
-    texto = !c.ordenes ? "Falta generar las órdenes de compra (Cuadro de compra)." : `Compras: ${c.recibidas} de ${c.ordenes} recibidas.${puedeOperar ? " Cuando llegue todo, confírmalo para que Comercial facture." : ""}`;
-    if (c.ordenes) progreso = Math.round((c.recibidas / c.ordenes) * 100);
-    botones = puedeOperar && <>
-      <button className="btn btn-success btn-grande" disabled={enviando} onClick={() => hacer(() => conConfirmacion(`/ventas/${venta.id}/confirmar`), `✓ ${venta.numero} lista: se avisó a Comercial para facturar`)}>✓ Llegaron los productos</button>
-      {abrirCuadro && <button className="btn btn-ghost" onClick={abrirCuadro}>Cuadro de compra</button>}</>;
+    texto = !c.ordenes ? "Falta generar las órdenes de compra." : `Compras recibidas: ${c.recibidas} de ${c.ordenes}. Cuando llegue todo se confirma desde Compras (cuadro de compra).`;
+    cuerpo = <>
+      {c.ordenes > 0 && <div className="accion-barra"><span style={{ width: `${Math.round((c.recibidas / c.ordenes) * 100)}%` }} /></div>}
+      {abrirCuadro && <div className="accion-botones"><button className="btn btn-primary" onClick={abrirCuadro}>Abrir cuadro de compra</button></div>}
+    </>;
   } else if (venta.etapa === "lista") {
-    texto = `Productos listos. ${faltaFactura ? "Falta la factura (Comercial)." : "Facturada."}`;
-    botones = puedeOperar && <>
-      {!despacho && <button className="btn btn-primary btn-grande" onClick={() => setDespacho({ fecha: hoyISO(), guia: "" })}>🚚 Despachar</button>}
-      {!entrega && <button className="btn btn-ghost" onClick={() => setEntrega({ fecha: hoyISO(), recibido_por: "" })}>Retiró / entregada</button>}</>;
+    texto = `Material listo. ${facturas.length ? `Facturada (${facturas.map((f) => f.numero).join(", ")}).` : "Aún sin factura (Comercial)."}`;
+    cuerpo = puedeOperar && <div className="salida-form">
+      <div className="salida-fila"><span>¿Cómo sale?</span>
+        <div className="empresa-btns">{FORMAS.map(([v, t]) => <button key={v} type="button" className={`empresa-btn ${s.forma === v ? "activo" : ""}`} onClick={() => setSalida({ ...s, forma: v })}>{t}</button>)}</div></div>
+      <div className="salida-fila"><span>¿Quién lo lleva?</span>
+        <div className="empresa-btns">{[["despacho", "Despachamos"], ["retiro", "Cliente retira"]].map(([v, t]) => <button key={v} type="button" className={`empresa-btn ${s.modo === v ? "activo" : ""}`} onClick={() => setSalida({ ...s, modo: v })}>{t}</button>)}</div></div>
+      <div className="salida-fila salida-datos">
+        <input type="date" value={s.fecha} onChange={(e) => setSalida({ ...s, fecha: e.target.value })} aria-label="Fecha de salida" />
+        {s.forma !== "factura" && <input placeholder="N° guía de despacho" inputMode="numeric" value={s.guia} onChange={(e) => setSalida({ ...s, guia: e.target.value })} />}
+        {s.modo === "despacho" && <label className="mini"><input type="checkbox" checked={s.recibido} onChange={(e) => setSalida({ ...s, recibido: e.target.checked })} /> Ya lo recibió</label>}
+        {(s.recibido || s.modo === "retiro") && <input placeholder="Quién recibió / retiró" value={s.recibido_por} onChange={(e) => setSalida({ ...s, recibido_por: e.target.value })} />}
+      </div>
+      {faltaSalida && <div className="mini" style={{ color: "var(--warn)" }}>⚠ {faltaSalida}{esAdmin ? " (gerencia puede avanzar igual con un motivo)" : ""}</div>}
+      <div className="accion-botones"><button className="btn btn-primary btn-grande" disabled={enviando || (faltaSalida && !esAdmin)} onClick={confirmarSalida}>
+        {s.modo === "retiro" || s.recibido ? "✓ Confirmar entrega" : "🚚 Confirmar salida"}</button></div>
+    </div>;
   } else if (venta.etapa === "despachada") {
-    texto = `Despachada el ${fecha(venta.despacho_fecha)}${venta.guia_despacho ? ` · guía ${venta.guia_despacho}` : ""}.`;
-    botones = puedeOperar && !entrega && <button className="btn btn-success btn-grande" onClick={() => setEntrega({ fecha: hoyISO(), recibido_por: "" })}>✓ El cliente recibió</button>;
+    texto = `Despachada el ${fecha(venta.despacho_fecha)}${/\d/.test(venta.guia_despacho || "") ? ` · guía ${venta.guia_despacho}` : ""}. ¿El cliente ya recibió?`;
+    cuerpo = puedeOperar && <div className="salida-fila salida-datos">
+      <input type="date" value={recibio.fecha} onChange={(e) => setRecibio({ ...recibio, fecha: e.target.value })} aria-label="Fecha de recepción" />
+      <input placeholder="Quién recibió (opcional)" value={recibio.recibido_por} onChange={(e) => setRecibio({ ...recibio, recibido_por: e.target.value })} />
+      <button className="btn btn-success" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/entregar`, { method: "POST", body: recibio }), `✓ ${venta.numero} entregada`)}>✓ Cliente recibió</button>
+    </div>;
   } else if (venta.etapa === "entregada") {
-    texto = `Entregada el ${fecha(venta.entrega_fecha)}${venta.recibido_por ? ` · recibió ${venta.recibido_por}` : ""}.${faltaFactura ? " ⚠ Aún falta facturar." : ""}`;
+    texto = `Entregada el ${fecha(venta.entrega_fecha)}${venta.recibido_por ? ` · recibió ${venta.recibido_por}` : ""}. ${venta.estado_pago === "pagada" ? "Pagada." : "Por cobrar (Finanzas)."}${venta.estado_factura !== "facturada" ? " ⚠ Aún falta facturar." : ""}`;
   }
-  const i = Math.max(0, ETAPAS_VENTA.findIndex(([k]) => k === venta.etapa));
+
+  // Documentos de entrega (desde que sale)
+  const docs = venta.documentos || [];
+  const docsDe = (tipo, folio) => docs.filter((d) => d.tipo === tipo && (!folio || !d.folio || nf(d.folio) === nf(folio)));
+  const abrir = (d) => descargar(`/ventas/${venta.id}/documentos/${d.id}`, d.nombre_archivo).catch((e) => notify(e.message, "danger"));
+  const cambiarTipo = async (d, tipo) => { try { await api(`/ventas/${venta.id}/documentos/${d.id}`, { method: "PUT", body: { tipo, recepcionada: ["cedible", "guia_recepcion", "recepcion"].includes(tipo) } }); notify("✓ Tipo cambiado"); onCambio(); } catch (e) { notify(e.message, "danger"); } };
+  const quitarAviso = async (clave) => {
+    const motivo = await pedirTexto(`¿Por qué se quita el aviso "${clave}"? Queda anotado en la venta.`, { titulo: "Quitar aviso", placeholder: "Ej.: pagada, no se necesita la cedible", obligatorio: true, boton: "Quitar aviso" });
+    if (motivo) hacer(() => api(`/ventas/${venta.id}/avisos`, { method: "POST", body: { clave, motivo } }), "Aviso quitado");
+  };
+  const mostrarAviso = (clave) => hacer(() => api(`/ventas/${venta.id}/avisos`, { method: "POST", body: { clave, mostrar: true } }), "Aviso visible otra vez");
+  const Doc = ({ d }) => <span className="doc-chip">
+    <button className="link" title={`${d.nombre_archivo}${d.recibido_por ? ` · recibió ${d.recibido_por}` : ""}${d.recepcion_fecha ? ` · ${fecha(d.recepcion_fecha)}` : ""}${d.recepcion_lugar ? ` · ${d.recepcion_lugar}` : ""}`} onClick={() => abrir(d)}>📎 {NOMBRE_DOC[d.tipo] || d.tipo}{d.recepcionada ? " ✓ firmada" : ""}</button>
+    {puedeOperar && <select className="doc-tipo" value={d.tipo} title="Cambiar tipo" onChange={(e) => cambiarTipo(d, e.target.value)}>{TIPOS_EDITAR.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}
+  </span>;
+  const salio = ["despachada", "entregada"].includes(venta.etapa);
+  const llevaGuia = forma !== "factura";
+  const subirBtn = (inicial) => puedeOperar && <button className="btn btn-ghost btn-sm" onClick={() => setSubir(inicial)}>📷 subir</button>;
+  const usados = new Set();
+  const filasDocs = [
+    ...facturas.map((f) => {
+      const orig = docsDe("factura", f.numero); const ced = docsDe("cedible", f.numero);
+      [...orig, ...ced].forEach((d) => usados.add(d.id));
+      return <div key={`f${f.id}`} className="doc-fila"><b>Factura {f.numero}</b>
+        <span>{orig.length ? orig.map((d) => <Doc key={d.id} d={d} />) : <span className="mini">original: en el SII</span>}</span>
+        <span>{ced.length ? ced.map((d) => <Doc key={d.id} d={d} />) : forma === "guia" ? <span className="mini">cedible: no aplica</span> : salio ? <><span className="doc-falta">cedible firmada: falta</span>{subirBtn({ tipo: "factura", copia: "cedible", recepcionada: true, titulo: `cedible factura ${f.numero}` })}</> : <span className="mini">cedible: al entregar</span>}</span></div>;
+    }),
+    ...(llevaGuia ? [(() => {
+      const g = /\d/.test(venta.guia_despacho || "") ? venta.guia_despacho : null;
+      const orig = docsDe("guia", g); const rec = docsDe("guia_recepcion", g);
+      [...orig, ...rec].forEach((d) => usados.add(d.id));
+      return <div key="guia" className="doc-fila"><b>Guía {g || "—"}</b>
+        <span>{orig.map((d) => <Doc key={d.id} d={d} />)}{!orig.length && <span className="mini">original: {g ? "en el SII" : "sin N° aún"}</span>}</span>
+        <span>{rec.length ? rec.map((d) => <Doc key={d.id} d={d} />) : salio ? <><span className="doc-falta">recepcionada: falta</span>{subirBtn({ tipo: "guia", copia: "cedible", recepcionada: true, titulo: `guía ${g || ""} recepcionada` })}</> : <span className="mini">recepcionada: al entregar</span>}</span></div>;
+    })()] : []),
+  ];
+  const otros = docs.filter((d) => !usados.has(d.id));
+  const cierre = venta.cierre;
 
   return (
-    <>
-      <Recorrido etapa={venta.etapa} />
-      <div className={`accion-etapa etapa-${venta.etapa}`} style={{ "--flecha": `${(i + 0.5) * 20}%` }}>
+    <div className="avance-venta-panel">
+      <ol className="avance-venta">
+        {pasos.map((p, i) => (
+          <li key={i} className={p.hecho ? "hecho" : p.actual ? "actual" : ""}>
+            <span className="avance-punto">{p.hecho ? "✓" : i + 1}</span>
+            <span className="avance-nombre">{p.nombre}{p.actual && <em> · aquí va</em>}</span>
+          </li>
+        ))}
+      </ol>
+      {texto && <div className={`accion-etapa etapa-${venta.etapa}`}>
         <div className="accion-cabeza">
-          <span className="accion-paso">Paso {i + 1} de {ETAPAS_VENTA.length} · {ETAPAS_VENTA[i][1]}</span>
+          <span className="accion-paso">Siguiente paso</span>
           {puedeOperar && venta.etapa !== "registrada" && <button className="link mini" disabled={enviando}
             onClick={async () => {
               const motivo = await pedirTexto("¿Por qué se deshace el último paso? Queda registrado en el historial de la venta.", { titulo: "Deshacer último paso", placeholder: "Ej.: se marcó despachada por error", obligatorio: true, boton: "Deshacer" });
@@ -78,38 +164,42 @@ export function AccionesVenta({ venta, puedeOperar, notify, onCambio, abrirCuadr
             }}>↺ deshacer último paso</button>}
         </div>
         <div className="accion-texto">{texto}</div>
-        {progreso != null && <div className="accion-barra"><span style={{ width: `${progreso}%` }} /></div>}
-        {botones && <div className="accion-botones">{botones}</div>}
-        {AVISO_ETAPA[venta.etapa] && <div className="accion-info">ℹ Confirma cada paso aquí apenas ocurra: la otra área se entera por el sistema y puede seguir. {AVISO_ETAPA[venta.etapa]}</div>}
-      </div>
-      <div className="mini" style={{ marginTop: -4, marginBottom: 12 }}>
-        {[["Registró", venta.creado_por], ["Aceptó", venta.aceptada_por], ["Confirmó productos", venta.lista_por], ["Despachó", venta.despacho_por]]
+        {cuerpo}
+      </div>}
+      {(salio || docs.length > 0) && <div className="docs-entrega">
+        <div className="docs-titulo"><b>Documentos de entrega</b>
+          <span className="mini">Forma: {puedeOperar ? <select value={forma} onChange={(e) => hacer(() => api(`/ventas/${venta.id}/forma-entrega`, { method: "PUT", body: { forma: e.target.value } }), "Forma de entrega cambiada")}>{FORMAS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select> : FORMAS.find(([v]) => v === forma)?.[1]}</span>
+          {puedeOperar && <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setSubir({})}>+ Subir documento</button>}
+        </div>
+        {filasDocs}
+        {!facturas.length && <div className="doc-fila"><b>Factura</b><span className="mini">aún sin factura (Comercial)</span></div>}
+        {otros.length > 0 && <div className="doc-fila"><b>Otros</b><span>{otros.map((d) => <Doc key={d.id} d={d} />)}</span></div>}
+        {(r.faltan || []).length > 0 && <div className="docs-avisos">{r.faltan.map((f) => <span key={f} className="estado estado-danger">Falta {f}{esAdmin && <button className="link mini aviso-x" title="Quitar este aviso (gerencia)" onClick={() => quitarAviso(f)}>✕</button>}</span>)}</div>}
+        {(r.apagados || []).length > 0 && <div className="mini" style={{ color: "var(--text3)" }}>{r.apagados.map((a) => <div key={a.clave}>Aviso "{a.clave}" quitado · {a.motivo}{a.por !== "automático" ? ` · ${a.por} ${a.fecha || ""}` : ""}{esAdmin && a.por !== "automático" && <> · <button className="link mini" onClick={() => mostrarAviso(a.clave)}>volver a mostrar</button></>}</div>)}</div>}
+        {(r.apta_factoring || []).length > 0 && <div className="mini" style={{ color: "var(--success)" }}>✓ Factura {r.apta_factoring.join(", ")} apta para factoring (cedible firmada)</div>}
+      </div>}
+      {cierre && esAdmin && <div className="cierre-venta">
+        <b>✓ Venta completada · cierre del {fecha(cierre.fecha)}</b>
+        <div className="cierre-cifras">
+          <span>Vendido <b>{fmt(cierre.vendido)}</b></span><span>Comprado <b>{fmt(cierre.comprado)}</b></span><span>Gastos <b>{fmt(cierre.gastos)}</b></span>
+          <span>Utilidad real <b style={{ color: cierre.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(cierre.utilidad)} ({String(cierre.margen_pct).replace(".", ",")}%)</b></span>
+          <span className="mini">costo cotizado {fmt(cierre.costo_cotizado)}{cierre.dias_oc_pago != null ? ` · ${cierre.dias_oc_pago} días de la venta al pago` : ""}</span>
+        </div>
+      </div>}
+      <div className="mini" style={{ marginTop: 6 }}>
+        {[["Registró", venta.creado_por], ["Aceptó", venta.aceptada_por], ["Confirmó productos", venta.lista_por], ["Salida", venta.despacho_por]]
           .filter(([, q]) => q).map(([t, q]) => `${t}: ${q}`).join(" · ")}
       </div>
-      {despacho && (
-        <div className="pago-form">
-          <input type="date" value={despacho.fecha} onChange={(e) => setDespacho({ ...despacho, fecha: e.target.value })} />
-          <input placeholder={(venta.facturas || []).length ? "N° guía de despacho (opcional, ya tiene factura)" : "N° guía de despacho (obligatoria: aún sin factura)"} value={despacho.guia} onChange={(e) => setDespacho({ ...despacho, guia: e.target.value })} />
-          <button className="btn btn-primary btn-sm" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/despachar`, { method: "POST", body: despacho }), `✓ ${venta.numero} despachada`)}>Confirmar despacho</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setDespacho(null)}>Cancelar</button>
-        </div>
-      )}
-      {entrega && (
-        <div className="pago-form">
-          <input type="date" value={entrega.fecha} onChange={(e) => setEntrega({ ...entrega, fecha: e.target.value })} />
-          <input placeholder="Quién recibió (opcional)" value={entrega.recibido_por} onChange={(e) => setEntrega({ ...entrega, recibido_por: e.target.value })} />
-          {venta.etapa === "lista" && !(venta.facturas || []).length && <input placeholder="N° guía (obligatoria: aún sin factura)" value={entrega.guia || ""} onChange={(e) => setEntrega({ ...entrega, guia: e.target.value })} />}
-          <button className="btn btn-success btn-sm" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/entregar`, { method: "POST", body: entrega }), `✓ ${venta.numero} entregada`)}>Confirmar entrega</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setEntrega(null)}>Cancelar</button>
-        </div>
-      )}
-    </>
+      {subir && <SubirSII venta={venta} notify={notify} inicial={subir} onClose={() => setSubir(null)} onHecho={() => { setSubir(null); onCambio(); }} />}
+    </div>
   );
 }
 
 // Facturas de la venta: una OC puede tener varias facturas, hasta completar el total
 export function PanelFacturas({ venta, puedeVender, notify, onCambio }) {
-  const falta = Math.max(0, Math.round(Number(venta.total) - Number(venta.monto_facturado || 0)));
+  // Las notas de crédito que rebajan la venta bajan también lo que hay que facturar
+  const objetivo = Number(venta.total) - Number(venta.nc_total || 0);
+  const falta = Math.max(0, Math.round(objetivo - Number(venta.monto_facturado || 0)));
   const [form, setForm] = useState({ numero: "", fecha: hoyISO(), monto: "" });
   const [enviando, setEnviando] = useState(false);
   const facturas = venta.facturas || [];
@@ -140,7 +230,7 @@ export function PanelFacturas({ venta, puedeVender, notify, onCambio }) {
     <div className="panel">
       <div className="panel-titulo" style={{ display: "flex", gap: 8, alignItems: "center" }}>
         Facturas <EstadoFactura valor={venta.estado_factura} />
-        <span className="mini" style={{ marginLeft: "auto" }}>Facturado {fmt(venta.monto_facturado || 0)} de {fmt(venta.total)}{falta > 0 ? ` · falta ${fmt(falta)}` : ""}</span>
+        <span className="mini" style={{ marginLeft: "auto" }}>Facturado {fmt(venta.monto_facturado || 0)} de {fmt(objetivo)}{Number(venta.nc_total) > 0 ? ` (venta ${fmt(venta.total)} − NC ${fmt(venta.nc_total)})` : ""}{falta > 0 ? ` · falta ${fmt(falta)}` : ""}</span>
       </div>
       {venta.estado !== "anulada" && (
         <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>

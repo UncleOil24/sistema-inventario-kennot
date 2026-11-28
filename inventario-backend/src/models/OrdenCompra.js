@@ -53,6 +53,13 @@ OrdenCompra.afterSave(async (o, opciones) => {
   await OrdenCompra.update({ monto_pagado: Number(o.total), estado_pago: "pagada" }, { where: { id: o.id }, transaction: t, hooks: false });
   o.setDataValue("monto_pagado", Number(o.total)); o.setDataValue("estado_pago", "pagada");
 });
+// Al crear la primera orden de una venta recién registrada, la venta pasa sola a "En compra" (aceptada)
+OrdenCompra.afterCreate(async (o, opciones) => {
+  if (!o.venta_id || o.estado === "anulada") return;
+  const Venta = require("./Venta");
+  await Venta.update({ etapa: "aceptada", aceptada_fecha: new Date(), aceptada_por: o.creado_por || "Sistema" },
+    { where: { id: o.venta_id, etapa: "registrada" }, transaction: opciones?.transaction, hooks: false });
+});
 // Quita los pagos automáticos (al pasar a crédito proveedor o al repartir la compra)
 OrdenCompra.quitarPagosAutomaticos = async (o, t) => {
   const Pago = require("./Pago");

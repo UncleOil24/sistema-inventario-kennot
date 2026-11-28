@@ -5,7 +5,13 @@ const sequelize = require("../../config/database");
 const DocumentoVenta = sequelize.define("DocumentoVenta", {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   venta_id: { type: DataTypes.INTEGER, allowNull: false },
-  tipo: { type: DataTypes.STRING(20), allowNull: false }, // factura | guia | nota_credito | otro
+  // factura (original) | cedible (copia cedible de la factura) | guia (original) | guia_recepcion (copia cedible de la guía)
+  // | nota_credito | recepcion | oc | otro | otro_respaldo
+  tipo: { type: DataTypes.STRING(20), allowNull: false },
+  recepcionada: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // trae el acuse de recibo firmado
+  recibido_por: { type: DataTypes.STRING(150), allowNull: true },
+  recepcion_fecha: { type: DataTypes.DATEONLY, allowNull: true },
+  recepcion_lugar: { type: DataTypes.STRING(150), allowNull: true },
   folio: { type: DataTypes.STRING(40), allowNull: true },
   fecha: { type: DataTypes.DATEONLY, allowNull: true },
   monto: { type: DataTypes.DECIMAL(14, 2), allowNull: true },

@@ -515,14 +515,24 @@ const HERR_SII = {
       rut_receptor: { type: "string" }, razon_social_receptor: { type: "string" },
       neto: { type: "number" }, iva: { type: "number" }, exento: { type: "number" }, total: { type: "number" },
       referencia_oc: { type: "string", description: "N° de orden de compra referenciada, si aparece" },
+      referencia_factura: { type: "string", description: "Nota de crédito: N° de la factura que corrige, si aparece" },
+      copia: { type: "string", enum: ["original", "cedible"], description: "cedible si el documento dice CEDIBLE (o 'CEDIBLE CON SU FACTURA' en guías); si no, original" },
+      acuse: {
+        type: "object",
+        description: "Acuse de recibo al pie (Nombre, RUT, Fecha, Recinto, Firma). Solo si está llenado a mano o firmado.",
+        properties: {
+          firmado: { type: "boolean", description: "true si el acuse tiene firma o datos escritos a mano" },
+          nombre: { type: "string" }, fecha: { type: "string", description: "AAAA-MM-DD" }, recinto: { type: "string" },
+        },
+      },
     },
-    required: ["tipo", "folio", "fecha", "total"],
+    required: ["tipo", "folio", "fecha", "total", "copia"],
   },
 };
 async function leerDocumentoSII(file, usuario) {
   const contenido = await contenidoArchivo(file);
   const { datos, uso } = await llamar({
-    system: "Lees documentos tributarios electrónicos chilenos emitidos en el portal del SII (factura electrónica 33, factura exenta 34, guía de despacho 52, nota de crédito 61). Extrae tipo, folio, fecha, RUT y razón social del emisor y del receptor, montos neto, IVA, exento y total, y la OC referenciada si aparece. Los montos chilenos usan punto como separador de miles ($1.392 = 1392).",
+    system: "Lees documentos tributarios electrónicos chilenos emitidos en el portal del SII (factura electrónica 33, factura exenta 34, guía de despacho 52, nota de crédito 61), en PDF o en foto. Extrae tipo, folio, fecha, RUT y razón social del emisor y del receptor, montos neto, IVA, exento y total, y la OC referenciada si aparece. Indica si es la copia CEDIBLE (dice 'CEDIBLE' abajo) u ORIGINAL, y si el acuse de recibo del pie está llenado a mano o firmado (nombre, fecha, recinto). Los montos chilenos usan punto como separador de miles ($1.392 = 1392).",
     contenido: [...contenido, { type: "text", text: "Extrae los datos de este documento." }],
     herramienta: HERR_SII,
     maxTokens: 1500,

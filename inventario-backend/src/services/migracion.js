@@ -63,6 +63,8 @@ async function migrar() {
   await pegamentoFactura159491V1();
   await codoTerminalFactura159491V1();
   await unirProveedoresV1();
+  await guiasTextoV0008V1();
+  setTimeout(() => revisionFotosVentaV1().catch((e) => console.error("revisión fotos", e.message)), 90e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
 }
@@ -461,6 +463,56 @@ async function unirProveedoresV1() {
   }
   console.log(`Proveedores unidos: ${hechos.join(" · ")}`);
   await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`, { replacements: { v: hechos.join(" · ").slice(0, 900) } });
+}
+
+// 28-nov-2026 (gerencia): el N° de guía solo puede ser un folio. Lo que se escribió como texto ("sin guia solo factura")
+// se borra y la venta queda "factura sin guía". V-0008: la N° 161 subida es la cedible firmada (Juan Ahumada, Bodega Municipal Licantén).
+async function guiasTextoV0008V1() {
+  const CLAVE = "migracion_guias_texto_v0008_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const [g] = await sequelize.query(`UPDATE ventas SET guia_despacho = NULL, forma_entrega = COALESCE(forma_entrega, 'factura')
+    WHERE guia_despacho IS NOT NULL AND guia_despacho !~ '[0-9]' RETURNING numero`);
+  const [d] = await sequelize.query(`UPDATE documentos_venta d SET tipo = 'cedible', recepcionada = true, recibido_por = 'Juan Ahumada',
+      recepcion_fecha = '2026-11-29', recepcion_lugar = 'Bodega Municipal Licantén'
+    FROM ventas v WHERE v.id = d.venta_id AND v.numero = 'V-0008' AND d.tipo = 'factura' AND regexp_replace(COALESCE(d.folio, ''), '\\D', '', 'g') = '161'
+      AND d.mime LIKE 'image/%' RETURNING d.id`);
+  const txt = `guías con texto borradas: ${g.map((x) => x.numero).join(", ") || "ninguna"} · V-0008 cedible 161: ${d.length ? "sí" : "no (no estaba como foto)"}`;
+  await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'ventas', 0, 'documentos', '', :v, 'Corrección de guías y cedible 161 (gerencia, 28-nov-2026)', NOW())`, { replacements: { v: txt } });
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`, { replacements: { v: txt } });
+  console.log(`Guías y V-0008: ${txt}`);
+}
+
+// 28-nov-2026 (gerencia): revisa las FOTOS de facturas y guías ya subidas a las ventas. Si se lee con claridad que son
+// la copia CEDIBLE (y si traen el acuse de recibo firmado), se reclasifican. Una vez, en segundo plano; deja la lista.
+async function revisionFotosVentaV1() {
+  const CLAVE = "revision_fotos_venta_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const ia = require("./ia");
+  if (!ia.iaConfigurada?.()) return;
+  const DocumentoVenta = require("../models/DocumentoVenta");
+  const [docs] = await sequelize.query(`SELECT d.id, d.tipo, d.folio, d.mime, d.nombre_archivo, v.numero AS venta FROM documentos_venta d JOIN ventas v ON v.id = d.venta_id
+    WHERE d.tipo IN ('factura', 'guia') AND d.mime LIKE 'image/%' ORDER BY d.id LIMIT 80`);
+  const norm = (f) => String(f || "").replace(/\D/g, "").replace(/^0+/, "");
+  const cambios = [];
+  for (const x of docs) {
+    try {
+      const doc = await DocumentoVenta.findByPk(x.id);
+      const r = await ia.leerDocumentoSII({ buffer: Buffer.from(doc.datos), mimetype: doc.mime, originalname: doc.nombre_archivo }, "Sistema (revisión de fotos)");
+      if (r.copia !== "cedible" || (doc.folio && r.folio && norm(r.folio) !== norm(doc.folio))) continue;
+      const tipo = doc.tipo === "guia" ? "guia_recepcion" : "cedible";
+      const firmado = !!r.acuse?.firmado;
+      await doc.update({ tipo, recepcionada: firmado, recibido_por: firmado ? String(r.acuse?.nombre || "").slice(0, 150) || null : null,
+        recepcion_fecha: firmado && /^\d{4}-\d{2}-\d{2}$/.test(r.acuse?.fecha || "") ? r.acuse.fecha : null, recepcion_lugar: firmado ? String(r.acuse?.recinto || "").slice(0, 150) || null : null });
+      cambios.push({ venta: x.venta, folio: doc.folio, antes: x.tipo === "guia" ? "guía original" : "factura original", despues: `${tipo === "cedible" ? "factura cedible" : "guía cedible"}${firmado ? " recepcionada" : " (sin acuse firmado)"}` });
+      await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'documentos_venta', :id, 'tipo', :a, :d, 'Revisión de fotos subidas (cedible / acuse de recibo)', NOW())`,
+        { replacements: { id: doc.id, a: x.tipo, d: tipo } });
+    } catch (e) { console.error("revisión foto", x.id, e.message); }
+  }
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`,
+    { replacements: { v: JSON.stringify({ fecha: new Date().toISOString(), revisadas: docs.length, cambios }) } });
+  console.log(`Revisión de fotos de ventas: ${docs.length} revisadas, ${cambios.length} reclasificadas`);
 }
 
 async function catalogoPaso7() {

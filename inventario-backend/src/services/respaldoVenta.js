@@ -1,5 +1,6 @@
-// Respaldo de una venta: en qué va y qué documentos de recepción faltan (factura cedible recepcionada por el
-// cliente y guía de despacho recepcionada). Se calcula de a muchas ventas a la vez (lista de ventas).
+// Respaldo de una venta: en qué etapa va, qué documentos de entrega faltan según su forma de entrega
+// (factura sin guía / guía y factura / solo guía) y si la factura está apta para factoring (cedible firmada).
+// Se calcula de a muchas ventas a la vez (lista de ventas).
 const { Op } = require("sequelize");
 const Factura = require("../models/Factura");
 const DocumentoVenta = require("../models/DocumentoVenta");
@@ -7,45 +8,62 @@ const OrdenCompra = require("../models/OrdenCompra");
 
 const TIPOS_RESPALDO = { cedible: "Factura cedible recepcionada", guia_recepcion: "Guía de despacho recepcionada", recepcion: "Recepción conforme / acta", otro_respaldo: "Otro respaldo" };
 const norm = (f) => String(f || "").replace(/\D/g, "").replace(/^0+/, "");
+const FORMAS = { factura: "Factura sin guía", guia_factura: "Guía y factura", guia: "Solo guía (factura después)" };
+const tieneGuia = (g) => /\d/.test(String(g || ""));
+const formaDe = (v) => v.forma_entrega || (tieneGuia(v.guia_despacho) ? "guia_factura" : "factura");
 
 async function respaldos(ventas) {
   const ids = ventas.map((v) => v.id);
   if (!ids.length) return new Map();
   const [facturas, docs, ocs] = await Promise.all([
-    Factura.findAll({ where: { venta_id: ids }, attributes: ["venta_id", "numero"], raw: true }),
+    Factura.findAll({ where: { venta_id: ids }, attributes: ["venta_id", "numero", "fecha", "tipo", "referencia", "notas"], raw: true }),
     DocumentoVenta.findAll({ where: { venta_id: ids, tipo: { [Op.in]: Object.keys(TIPOS_RESPALDO) } }, attributes: ["venta_id", "tipo", "folio"], raw: true }),
     OrdenCompra.findAll({ where: { venta_id: ids, estado: { [Op.ne]: "anulada" } }, attributes: ["venta_id", "estado"], raw: true }),
   ]);
   const out = new Map();
   for (const v of ventas) {
-    if (v.estado === "anulada") { out.set(v.id, { checks: [], faltan: [] }); continue; }
-    const fs = facturas.filter((f) => f.venta_id === v.id);
+    if (v.estado === "anulada") { out.set(v.id, { checks: [], faltan: [], apagados: [], completada: false }); continue; }
+    const forma = formaDe(v);
+    // Facturas vigentes: sin las que anuló una nota de crédito que la reemplaza
+    const reemplazadas = new Set(facturas.filter((f) => f.venta_id === v.id && f.tipo === "nota_credito" && !/rebaja/i.test(f.notas || "")).map((f) => norm(f.referencia)));
+    const fs = facturas.filter((f) => f.venta_id === v.id && f.tipo !== "nota_credito" && !reemplazadas.has(norm(f.numero)));
     const ds = docs.filter((d) => d.venta_id === v.id);
     const os = ocs.filter((o) => o.venta_id === v.id);
-    const despachada = ["despachada", "entregada"].includes(v.etapa);
+    const salio = ["despachada", "entregada"].includes(v.etapa);
     const entregada = v.etapa === "entregada";
     const recibidas = os.filter((o) => o.estado === "recibida").length;
-    const comprasOk = ["productos_listos", "despachada", "entregada"].includes(v.etapa) || (os.length > 0 && recibidas === os.length);
+    const comprasOk = ["lista", "despachada", "entregada"].includes(v.etapa);
     const facturada = v.estado_factura === "facturada";
-    const cedibles = new Set(ds.filter((d) => d.tipo === "cedible").map((d) => norm(d.folio)));
-    const sinCedible = (despachada || facturada) ? fs.filter((f) => !cedibles.has(norm(f.numero))).map((f) => f.numero) : [];
-    const guiaRecep = ds.some((d) => d.tipo === "guia_recepcion" && (!v.guia_despacho || !d.folio || norm(d.folio) === norm(v.guia_despacho)));
-    const faltaGuia = !!v.guia_despacho && despachada && !guiaRecep;
     const pagada = v.estado_pago === "pagada";
+    const cedibles = new Set(ds.filter((d) => d.tipo === "cedible").map((d) => norm(d.folio)));
+    const llevaGuia = forma !== "factura";
+    const guiaOk = !llevaGuia || ds.some((d) => d.tipo === "guia_recepcion" && (!v.guia_despacho || !d.folio || norm(d.folio) === norm(v.guia_despacho)));
+    // Qué falta (solo cuando ya salió: recién ahí se tienen las copias firmadas)
+    const sinCedible = salio && forma !== "guia" ? fs.filter((f) => !cedibles.has(norm(f.numero))).map((f) => f.numero) : [];
+    const faltasTodas = [
+      ...sinCedible.map((n) => `cedible ${n}`),
+      ...(salio && llevaGuia && tieneGuia(v.guia_despacho) && !guiaOk ? [`guía ${v.guia_despacho}`] : []),
+      ...(salio && llevaGuia && !tieneGuia(v.guia_despacho) ? ["N° de guía"] : []),
+    ];
+    // Avisos que gerencia quitó, o apagados porque la venta ya está pagada
+    const quitados = new Map((v.avisos_quitados || []).map((a) => [a.clave, a]));
+    const apagados = faltasTodas.filter((f) => quitados.has(f) || pagada).map((f) => ({ clave: f, ...(quitados.get(f) || { motivo: "venta pagada", por: "automático" }) }));
+    const faltan = faltasTodas.filter((f) => !quitados.has(f) && !pagada);
     const checks = [
       { clave: "compras", ok: comprasOk, texto: comprasOk ? "Material comprado y recepcionado" : os.length ? `Compras recepcionadas ${recibidas} de ${os.length}` : "Material por comprar" },
-      { clave: "despacho", ok: despachada, texto: despachada ? `Productos despachados${v.guia_despacho ? ` (guía ${v.guia_despacho})` : ""}` : "Por despachar" },
+      { clave: "salida", ok: salio, texto: salio ? `${v.modo_salida === "retiro" ? "Retiró" : "Despachada"}${tieneGuia(v.guia_despacho) ? ` (guía ${v.guia_despacho})` : ""}` : "Por salir" },
       { clave: "factura", ok: facturada, texto: fs.length ? `Factura${fs.length > 1 ? "s" : ""} ${fs.map((f) => f.numero).join(", ")}${facturada ? "" : " (parcial)"}` : "Sin factura" },
-      { clave: "cedible", ok: fs.length > 0 && !sinCedible.length && (despachada || facturada), texto: !fs.length ? "Cedible: falta la factura" : sinCedible.length ? `FALTA DOC CEDIBLE: factura ${sinCedible.join(", ")}` : (despachada || facturada) ? "Cedible recepcionada" : "Cedible: después del despacho" },
-      ...(v.guia_despacho ? [{ clave: "guia", ok: guiaRecep, texto: guiaRecep ? `Guía ${v.guia_despacho} recepcionada` : `FALTA GUÍA RECEPCIONADA: ${v.guia_despacho}` }] : []),
+      ...(forma !== "guia" ? [{ clave: "cedible", ok: fs.length > 0 && !sinCedible.length && salio, texto: !fs.length ? "Cedible: falta la factura" : sinCedible.length ? `FALTA DOC CEDIBLE: factura ${sinCedible.join(", ")}` : salio ? "Cedible recepcionada" : "Cedible: al entregar" }] : []),
+      ...(llevaGuia ? [{ clave: "guia", ok: guiaOk && tieneGuia(v.guia_despacho), texto: !tieneGuia(v.guia_despacho) ? (salio ? "FALTA N° DE GUÍA" : "Guía: al despachar") : guiaOk ? `Guía ${v.guia_despacho} recepcionada` : `FALTA GUÍA RECEPCIONADA: ${v.guia_despacho}` }] : []),
       { clave: "entrega", ok: entregada, texto: entregada ? "Cliente recibió" : "Por entregar" },
       { clave: "pago", ok: pagada, texto: pagada ? "Pagada" : v.estado_pago === "parcial" ? "Pago parcial" : "Por cobrar" },
-    ];
-    const faltan = [...sinCedible.map((n) => `cedible ${n}`), ...(faltaGuia ? [`guía ${v.guia_despacho}`] : [])];
-    const completada = entregada && pagada && facturada && !faltan.length;
-    out.set(v.id, { checks, faltan, completada });
+    ].map((c) => (c.texto.startsWith("FALTA") && (pagada || [...quitados.keys()].some((k) => c.texto.toLowerCase().includes(k.split(" ").pop()))) ? { ...c, apagado: true } : c));
+    // Factura apta para factoring: cedible firmada, venta sin pagar
+    const factoring = !pagada && fs.length && fs.every((f) => cedibles.has(norm(f.numero))) ? fs.map((f) => f.numero) : [];
+    const completada = entregada && pagada && facturada;
+    out.set(v.id, { forma, forma_texto: FORMAS[forma], checks, faltan, apagados, completada, apta_factoring: factoring });
   }
   return out;
 }
 
-module.exports = { respaldos, TIPOS_RESPALDO };
+module.exports = { respaldos, TIPOS_RESPALDO, FORMAS, formaDe };

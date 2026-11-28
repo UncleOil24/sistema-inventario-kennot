@@ -21,10 +21,10 @@ async function calcularPorPagar({ empresa } = {}) {
   const params = await getParametros();
   const hoy = hoyISO();
   const [filas] = await sequelize.query(`SELECT o.id, o.numero, o.empresa, o.proveedor_id, o.proveedor_nombre, o.documento, o.fecha, o.fecha_factura,
-      o.fecha_recepcion, o.fecha_vencimiento, o.estado, o.total::float AS total, o.monto_pagado::float AS pagado, o.venta_id, o.factura_grupo,
+      o.fecha_recepcion, o.fecha_vencimiento, o.estado, (o.total - COALESCE((SELECT SUM(n.total) FROM notas_credito_compra n WHERE n.orden_id = o.id), 0))::float AS total, o.monto_pagado::float AS pagado, o.venta_id, o.factura_grupo,
       v.numero AS venta_numero, v.cliente_nombre, p.plazo_pago_dias, p.descuento_pronto_pago::float AS dcto, p.dias_pronto_pago, p.contacto, p.telefono
     FROM ordenes_compra o LEFT JOIN proveedores p ON p.id = o.proveedor_id LEFT JOIN ventas v ON v.id = o.venta_id
-    WHERE o.estado <> 'anulada' AND o.total - o.monto_pagado > 0.5 AND (o.estado = 'recibida' OR o.documento IS NOT NULL)
+    WHERE o.estado <> 'anulada' AND o.total - COALESCE((SELECT SUM(n.total) FROM notas_credito_compra n WHERE n.orden_id = o.id), 0) - o.monto_pagado > 0.5 AND (o.estado = 'recibida' OR o.documento IS NOT NULL)
       ${empresa ? "AND (o.empresa = :e OR o.empresa IS NULL)" : ""}`, { replacements: { e: empresa } });
 
   const documentos = filas.map((o) => {
@@ -122,10 +122,12 @@ async function movimientosIva(empresa, desde, hasta) {
   const [cred] = await sequelize.query(`SELECT to_char(COALESCE(fecha_factura, fecha_recepcion::date, fecha), 'YYYY-MM') AS mes, SUM(iva)::float AS iva, SUM(total)::float AS total, COUNT(*)::int AS n
     FROM ordenes_compra WHERE empresa = :empresa AND estado <> 'anulada' AND documento IS NOT NULL
       AND COALESCE(fecha_factura, fecha_recepcion::date, fecha) >= :desde AND COALESCE(fecha_factura, fecha_recepcion::date, fecha) < :hasta GROUP BY 1`, { replacements: r });
+  const [ncc] = await sequelize.query(`SELECT to_char(fecha, 'YYYY-MM') AS mes, SUM(iva)::float AS iva FROM notas_credito_compra
+    WHERE empresa = :empresa AND fecha >= :desde AND fecha < :hasta GROUP BY 1`, { replacements: r });
   const [gas] = await sequelize.query(`SELECT to_char(fecha, 'YYYY-MM') AS mes, SUM(iva)::float AS iva, COUNT(*)::int AS n
     FROM gastos WHERE empresa = :empresa AND iva > 0 AND fecha >= :desde AND fecha < :hasta GROUP BY 1`, { replacements: r });
   const m = (lista) => new Map(lista.map((x) => [x.mes, x]));
-  return { deb: m(deb), cred: m(cred), gas: m(gas) };
+  return { deb: m(deb), cred: m(cred), gas: m(gas), ncc: m(ncc) };
 }
 
 async function calcularIva({ empresa, mes } = {}) {
@@ -144,13 +146,13 @@ async function calcularIva({ empresa, mes } = {}) {
 
   const resultado = {};
   for (const e of (empresa ? [empresa] : EMPRESAS)) {
-    const { deb, cred, gas } = await movimientosIva(e, desde, hasta);
+    const { deb, cred, gas, ncc } = await movimientosIva(e, desde, hasta);
     const meses = [];
     let remanente = Math.round(Number(params[`iva_remanente_${e}`]) || 0);
     for (let m = desde; m <= hasta; m = mesSiguiente(m)) {
       const ventasTotal = deb.get(m)?.total || 0;
       const debito = Math.round(ventasTotal * 19 / 119);
-      const creditoCompras = Math.round(cred.get(m)?.iva || 0);
+      const creditoCompras = Math.round((cred.get(m)?.iva || 0) - (ncc.get(m)?.iva || 0)); // menos notas de crédito de proveedores
       const creditoGastos = Math.round(gas.get(m)?.iva || 0);
       const credito = creditoCompras + creditoGastos;
       const neto = debito - credito - remanente;

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { DeshacerRegistro, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
-import { api, fmt, fecha, useProductos, descargar, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo } from "./lib";
+import { api, fmt, fecha, useProductos, descargar, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO } from "./lib";
 import DocumentoProveedor from "./DocumentoProveedor";
 import FacturaCompra from "./FacturaCompra";
 import AgruparCompras from "./AgruparCompras";
@@ -290,7 +290,8 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
     <>
       <tr className="fila-separador"><td colSpan={7}></td></tr>
       <tr className={`fila-grupo${dadaDeBaja ? " grupo-baja" : ""}`} onClick={onToggle} style={{ cursor: "pointer" }}>
-        <td colSpan={3}>{abierto ? "▾" : "▸"} {titulo}{dadaDeBaja && <span className="estado estado-neutral" style={{ marginLeft: 8 }}>{g.venta?.estado === "anulada" ? "Venta anulada" : "Órdenes anuladas"}</span>}</td>
+        <td colSpan={3}>{abierto ? "▾" : "▸"} {titulo}{dadaDeBaja && <span className="estado estado-neutral" style={{ marginLeft: 8 }}>{g.venta?.estado === "anulada" ? "Venta anulada" : "Órdenes anuladas"}</span>}
+          {g.venta?.material_completo && <span className="estado estado-ok" style={{ marginLeft: 8, cursor: abrirCuadro ? "pointer" : undefined }} title="Todo el material está comprado: confírmalo en el cuadro de compra" onClick={(e) => { if (abrirCuadro) { e.stopPropagation(); abrirCuadro(g.venta.id); } }}>✓ Material completo · confirmar</span>}</td>
         <td className="mini">{vivas.length} orden(es) · {recibidas} recibida(s){g.ordenes.length > vivas.length ? ` · ${g.ordenes.length - vivas.length} anulada(s)` : ""}</td>
         <td className="price-cell">{fmt(total)}</td>
         <td colSpan={2} className="mini">{recibidas === vivas.length && vivas.length ? "Todo recibido" : `${vivas.length - recibidas} por recibir`}{esAdmin && saldo > 0 ? ` · por pagar ${fmt(saldo)}` : ""}
@@ -526,6 +527,7 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
           {orden.documentos.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => descargar(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo).catch((e) => notify(e.message, "danger"))}>📄 Factura {d.folio} ({d.nombre_archivo})</button>)}
         </div>
       )}
+      {(orden.estado === "recibida" || (orden.notas_credito || []).length > 0) && <NotasCreditoCompra orden={orden} puede={puedeOperar} notify={notify} onCambio={() => onCambio(false)} />}
       {subir && <FacturaCompra orden={orden} notify={notify} onClose={() => setSubir(false)} onListo={() => onCambio(true)} />}
       {repartirAbierto && <RepartirCompra orden={orden} notify={notify} onClose={() => setRepartirAbierto(false)} onListo={() => { setRepartirAbierto(false); onCambio(false); }} />}
       {orden.estado !== "anulada" && puedeOperar && (
@@ -580,4 +582,39 @@ export function cuerpoOrden(orden) {
     ${its.map((i, k) => `<tr><td class="num">${k + 1}</td><td class="chk">☐</td><td>${h(i.descripcion_cliente || i.nombre)}${Number(i.pack) > 1 ? (() => { const n = Math.ceil(Number(i.cantidad) / i.pack); const sobra = n * i.pack - Number(i.cantidad); return `<div class="mini">Comprar ${n} pack${n > 1 ? "s" : ""} de ${i.pack}${sobra ? ` (sobran ${sobra})` : ""}</div>`; })() : ""}</td><td class="cen">${h(i.unidad || "")}</td><td class="num">${Number(i.cantidad)}</td><td class="num">${fmt(i.precio)}</td><td class="num">${fmt(Number(i.precio) * Number(i.cantidad))}</td></tr>`).join("")}
     </tbody></table>
     <div class="pie">Neto ${fmt(orden.subtotal)} · IVA ${fmt(orden.iva)} · <strong>Total ${fmt(orden.total)}</strong></div>`;
+}
+
+// Notas de crédito del proveedor: rebajan lo por pagar de la compra y el IVA crédito del mes
+function NotasCreditoCompra({ orden, puede, notify, onCambio }) {
+  const ncs = orden.notas_credito || [];
+  const [form, setForm] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const guardar = async () => {
+    setGuardando(true);
+    try { await api(`/ordenes-compra/${orden.id}/nota-credito`, { method: "POST", body: form }); notify(`✓ Nota de crédito ${form.folio} registrada`); setForm(null); onCambio(); }
+    catch (e) { notify(e.message, "danger"); }
+    finally { setGuardando(false); }
+  };
+  const quitar = async (nc) => {
+    if (!(await confirmar(`¿Quitar la nota de crédito ${nc.folio} (${fmt(nc.total)})?`, { titulo: "Quitar nota de crédito", boton: "Quitar", peligro: true }))) return;
+    try { await api(`/ordenes-compra/${orden.id}/nota-credito/${nc.id}`, { method: "DELETE" }); notify("Nota de crédito quitada"); onCambio(); }
+    catch (e) { notify(e.message, "danger"); }
+  };
+  const neto = Number(form?.neto) || 0;
+  return (
+    <div className="mini" style={{ margin: "6px 0" }}>
+      {ncs.map((nc) => <div key={nc.id}>🧾 Nota de crédito <b>{nc.folio}</b> · {fecha(nc.fecha)} · neto {fmt(nc.neto)} + IVA {fmt(nc.iva)} = <b>{fmt(nc.total)}</b>{nc.motivo ? ` · ${nc.motivo}` : ""} <span style={{ color: "var(--text3)" }}>(rebaja lo por pagar y el IVA crédito)</span>
+        {puede && <button className="link mini" style={{ marginLeft: 6 }} onClick={() => quitar(nc)}>quitar</button>}</div>)}
+      {puede && !form && <button className="link mini" onClick={() => setForm({ folio: "", fecha: hoyISO(), neto: "", iva: "", total: "", motivo: "" })}>+ Nota de crédito del proveedor</button>}
+      {form && <div className="salida-fila salida-datos" style={{ marginTop: 6 }}>
+        <input placeholder="N° NC" value={form.folio} onChange={(e) => setForm({ ...form, folio: e.target.value })} />
+        <input type="date" value={form.fecha} onChange={(e) => setForm({ ...form, fecha: e.target.value })} />
+        <input type="number" placeholder="Neto" value={form.neto} onChange={(e) => setForm({ ...form, neto: e.target.value, iva: "", total: "" })} />
+        <span>IVA {fmt(Math.round(neto * 0.19))} · total {fmt(Math.round(neto * 1.19))}</span>
+        <input placeholder="Motivo (devolución, descuento…)" value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })} />
+        <button className="btn btn-success btn-sm" disabled={guardando || !form.folio || !(neto > 0)} onClick={guardar}>Guardar</button>
+        <button className="link mini" onClick={() => setForm(null)}>cancelar</button>
+      </div>}
+    </div>
+  );
 }

@@ -144,5 +144,21 @@ function estadoLineas(items, ordenes) {
   });
 }
 
+// Ventas (aún no confirmadas) cuyo material ya está todo comprado o en stock: se confirman "productos listos" desde Compras
+async function materialCompleto(ventaIds) {
+  const Venta = require("../models/Venta"); const OrdenCompra = require("../models/OrdenCompra");
+  const ids = [...new Set((ventaIds || []).filter(Boolean).map(Number))];
+  if (!ids.length) return [];
+  const ventas = await Venta.findAll({ where: { id: ids, etapa: ["registrada", "aceptada"], estado: { [require("sequelize").Op.ne]: "anulada" } }, attributes: ["id", "numero", "items"] });
+  if (!ventas.length) return [];
+  const ordenes = await OrdenCompra.findAll({ where: { venta_id: ventas.map((v) => v.id) }, attributes: ["id", "venta_id", "estado", "items", "numero", "proveedor_nombre"] });
+  return ventas.filter((v) => {
+    const items = v.items || [];
+    if (!items.length) return false;
+    const est = estadoLineas(items, ordenes.filter((o) => o.venta_id === v.id));
+    return est.every((e) => e.estado === "comprado" || e.estado === "stock");
+  }).map((v) => ({ id: v.id, numero: v.numero }));
+}
+
 module.exports = {
-  opcionesInterna, opcionesPorProducto, sugerir, estadoLineas, stockDe, costoItems, TOLERANCIA, SIN };
+  materialCompleto, opcionesInterna, opcionesPorProducto, sugerir, estadoLineas, stockDe, costoItems, TOLERANCIA, SIN };
