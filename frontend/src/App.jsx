@@ -372,6 +372,17 @@ const styles = `
   .sim-tabla tr.sim-no-gana td { color: var(--text3); }
   .sim-escenarios { margin-top: 8px; } .sim-escenarios summary { cursor: pointer; font-size: 12px; font-weight: 600; }
   .fila-actual td { background: rgba(var(--accent-rgb),0.10); font-weight: 600; }
+  .sim-opciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+  .sim-opciones .sugerencia-caja { margin: 0; }
+  .sim-cifra { font-weight: 700; font-size: 13px; margin: 2px 0; }
+  .sim-bajar .activo { font-weight: 700; text-decoration: underline; }
+  .sim-meta { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; margin-top: 4px; font-size: 12px; cursor: pointer; }
+  .sim-meta:hover { border-color: var(--accent); }
+  .sim-cotizar { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: #fff7e6; border: 1px solid #f0d49a; font-size: 12px; }
+  .sim-cotizar-fila { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-top: 1px dashed #f0d49a; }
+  .sim-decidir { display: inline-flex; gap: 8px; flex-wrap: wrap; font-size: 11px; }
+  .sim-decidir label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .ref-cotizar { color: #8a5a00; }
   @media (max-width: 760px) { .sim-grid { grid-template-columns: 1fr; } .sim-provs, .sim-detalle { max-height: none; } }
   .sim-resultado { margin-top: 8px; font-size: 12px; }
   .componente-linea { font-size: 11px; color: #555; display: flex; align-items: center; gap: 5px; margin-top: 3px; flex-wrap: wrap; }

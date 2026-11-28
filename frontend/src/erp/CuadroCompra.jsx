@@ -61,13 +61,14 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     const porIndice = new Map(lineas.map((l) => [l.indice, l]));
     const cambios = lista.filter((a) => (!destino || destino.has(a.indice)) && porIndice.get(a.indice)?.proveedor !== a.proveedor);
     if (!cambios.length) return notify("Los productos ya están con esos proveedores: no hay nada que cambiar");
-    const detalle = cambios.slice(0, 15).map((a) => { const l = porIndice.get(a.indice); return `• ${l.nombre}: ${l.proveedor === "SIN PROVEEDOR" ? "—" : l.proveedor} → ${a.proveedor} (${fmt(a.precio)})`; }).join("\n");
+    const detalle = cambios.slice(0, 15).map((a) => { const l = porIndice.get(a.indice); return `• ${l.nombre}: ${l.proveedor === "SIN PROVEEDOR" ? "—" : l.proveedor} → ${a.proveedor}${a.ref ? ` (ref. ${a.ref.proveedor} ${fmt(a.ref.precio)})` : ` (${fmt(a.precio)})`}`; }).join("\n");
     if (!(await confirmar(`${destino ? `Sobre los ${destino.size} producto(s) marcados` : "Sobre todos los productos por comprar"}, cambian ${cambios.length}:\n${detalle}${cambios.length > 15 ? `\n… y ${cambios.length - 15} más` : ""}\n\nLos que no tienen precio de proveedor, los pedidos y los comprados no se tocan. Cambia el costo y el margen de la venta.`, { titulo: tituloDado || (modo === "barato" ? "Más barato por producto" : "Menos proveedores"), boton: "Aplicar" }))) return;
-    asignar(cambios.map((a) => ({ indice: a.indice, proveedor: a.proveedor, costo: a.precio })), `✓ ${cambios.length} producto(s) cambiados de proveedor`);
+    asignar(cambios.map((a) => ({ indice: a.indice, proveedor: a.proveedor, costo: a.precio, ref: a.ref || undefined })), `✓ ${cambios.length} producto(s) cambiados de proveedor`);
   };
   const cambiarLinea = async (l, valor) => {
     if (valor === "__buscar") return setBuscar(l.indice);
     if (valor === "__otro") return setElegir({ l });
+    if (valor === "COTIZAR" || valor === "OTROS") return asignar([{ indice: l.indice, proveedor: valor, costo: null }], valor === "COTIZAR" ? `${l.nombre}: queda para cotizar (con precio de referencia)` : undefined);
     const o = l.opciones.find((x) => x.proveedor === valor);
     asignar([{ indice: l.indice, proveedor: valor, costo: o ? o.precio : null }]);
   };
@@ -146,32 +147,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         {!anulada && porComprar.length > 0 && (
           <div className="panel">
             <div className="panel-titulo">Sugerencia para lo que falta comprar ({porComprar.length} productos)</div>
-            <div className="mini" style={{ marginBottom: 6 }}>Solo es una ayuda: "Aplicar" cambia lo marcado (o todo si no marcas nada) y antes te muestra qué cambia. Lo que eliges a mano en cada línea es lo que va a la orden.</div>
-            <div className="fields-row" style={{ alignItems: "stretch" }}>
-              <div className="sugerencia-caja">
-                <strong>Más barato por producto</strong>
-                <div className="mini">{fmt(sugerencias.resumen.barato.total)} neto · {sugerencias.resumen.barato.proveedores} proveedor(es)</div>
-                <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => aplicarSugerencia("barato")}>Aplicar</button>
-              </div>
-              <div className="sugerencia-caja">
-                <strong>Menos proveedores</strong> <span className="mini">(hasta {sugerencias.tolerancia}% más caro por producto)</span>
-                <div className="mini">
-                  {fmt(sugerencias.resumen.menos.total)} neto · {sugerencias.resumen.menos.proveedores} proveedor(es)
-                  {sugerencias.resumen.menos.total > sugerencias.resumen.barato.total && ` · ${fmt(sugerencias.resumen.menos.total - sugerencias.resumen.barato.total)} más, ${sugerencias.resumen.barato.proveedores - sugerencias.resumen.menos.proveedores} viaje(s) menos`}
-                </div>
-                <button className="btn btn-ghost btn-sm" disabled={ocupado} onClick={() => aplicarSugerencia("menos")}>Aplicar</button>
-              </div>
-            </div>
-            {resumen_proveedores.length > 0 && (
-              <div className="chips" style={{ marginTop: 8 }}>
-                <span className="mini" style={{ alignSelf: "center" }}>Elegido hoy:</span>
-                {resumen_proveedores.map((p) => (
-                  <button key={p.proveedor} className="chip" title={p.contacto || ""} onClick={() => marcarProveedor(p.proveedor)}>
-                    {p.proveedor} · {p.lineas} prod. · {fmt(p.total)} neto · {fmt(Math.round(p.total * 1.19))} c/IVA
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="mini" style={{ marginBottom: 6 }}>Solo es una ayuda: antes de cambiar muestra "producto: antes → después". Lo que eliges a mano en cada línea es lo que va a la orden.</div>
             <SimuladorProveedores lineas={lineas} onAplicar={(lista, titulo) => aplicarSugerencia(null, lista, titulo, true)} />
           </div>
         )}
@@ -214,7 +190,11 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                         ))}
                         <option value="__buscar">🔍 Buscar precio en el catálogo…</option>
                         <option value="__otro">Elegir otro proveedor…</option>
+                        {l.proveedor !== "COTIZAR" && <option value="COTIZAR">📋 Dejar para COTIZAR (mantiene el precio de referencia)</option>}
+                        {l.proveedor !== "OTROS" && <option value="OTROS">Otro proveedor (OTROS, con precio de referencia)</option>}
                       </select>}
+                      {!real && l.cotizar_ref && ["COTIZAR", "OTROS"].includes(l.proveedor) && <div className="mini ref-cotizar" title="Precio del proveedor que tenía, para comparar cuando llegue la cotización">
+                        ref. {l.cotizar_ref.proveedor} {fmt(l.cotizar_ref.precio)}{l.cotizar_ref.motivo ? ` · ${l.cotizar_ref.motivo}` : ""}</div>}
                       {!real && !bloqueada && <button className="link mini" style={{ display: "block" }} title="Todos los precios de este producto y de productos parecidos del catálogo" onClick={() => setBuscar(l.indice)}>🔍 buscar precio</button>}
                       {!real && (() => { const o = l.opciones.find((x) => x.proveedor === l.proveedor); if (!o) return null; const v = vigencia(o); return <div className="mini">{o.fecha ? `precio del ${o.fecha.split("-").reverse().join("-")}` : "precio cotizado"}{l.opciones.length > 1 ? ` · ${l.opciones.length} opciones` : ""}
                         {v && <div style={{ color: "var(--danger)" }} title={`Cotización válida hasta ${o.valido_hasta}`}>⚠ cotización {v}: confirmar precio</div>}
@@ -457,173 +437,259 @@ function ElegirProveedor({ proveedores, linea, lineas, onElegir, onClose }) {
 
 
 // --- Simular proveedores: cuánto cuesta comprar con menos proveedores -------------------------------------------
-// Cada producto por comprar va al más barato entre los proveedores que quedan. Se ve el total, la diferencia contra
-// lo más barato, el margen de la venta y los proveedores con pocos productos (para traspasarlos).
-const NO_PROV = new Set(["SIN PROVEEDOR"]);
-function asignarCon(pendientes, permitidos) {
-  const asign = []; const sinPrecio = [];
+// Cada producto por comprar va al más barato entre los proveedores que quedan. Si nadie más lo tiene, o si saltaría
+// mucho de precio (falta un buen segundo precio), queda POR COTIZAR con el precio de referencia: así el total no se
+// infla por falta de datos y se sabe qué recotizar.
+const NO_PROV = new Set(["SIN PROVEEDOR", "COTIZAR", "OTROS"]);
+const SALTO = 0.25; // más de 25% sobre lo más barato: se sugiere recotizar en vez de pagar la diferencia
+const opcionesDe = (l) => l.opciones.filter((o) => !o.medida_distinta && !NO_PROV.has(o.proveedor) && Number(o.precio) > 0).sort((a, b) => a.precio - b.precio);
+const pctTxt = (d, t) => `${Math.round((Math.abs(d) / (t || 1)) * 1000) / 10}%`;
+
+// decision: Map(indice → "mover" | "dejar" | "cotizar")
+function asignarCon(pendientes, permitidos, decision = new Map(), umbral = SALTO) {
+  const asign = []; const cotizar = []; const sinPrecio = [];
   for (const l of pendientes) {
-    const op = l.opciones.filter((o) => !o.medida_distinta && !NO_PROV.has(o.proveedor) && (!permitidos || permitidos.has(o.proveedor)))
-      .sort((a, b) => a.precio - b.precio)[0];
-    if (op) asign.push({ indice: l.indice, proveedor: op.proveedor, precio: op.precio, total: op.precio * l.cant });
-    else sinPrecio.push(l);
+    const ops = opcionesDe(l);
+    const mejor = ops[0];
+    const perm = ops.find((o) => !permitidos || permitidos.has(o.proveedor));
+    const dec = decision.get(l.indice);
+    const ref = mejor ? { proveedor: mejor.proveedor, precio: mejor.precio } : l.cotizar_ref || null;
+    if (dec === "cotizar") { cotizar.push({ l, ref, motivo: "marcado para cotizar" }); continue; }
+    if (dec === "dejar" && mejor) { asign.push({ indice: l.indice, proveedor: mejor.proveedor, precio: mejor.precio, total: mejor.precio * l.cant, dejado: true }); continue; }
+    if (!perm) { if (ref) cotizar.push({ l, ref, motivo: mejor ? `solo lo tenía ${mejor.proveedor}` : "sin precio" }); else sinPrecio.push(l); continue; }
+    if (mejor && perm !== mejor && perm.precio > mejor.precio * (1 + umbral) && dec !== "mover") {
+      cotizar.push({ l, ref, alt: perm, salto: true, motivo: `subiría ${pctTxt(perm.precio - mejor.precio, mejor.precio)} al sacarlo de ${mejor.proveedor}` });
+      continue;
+    }
+    asign.push({ indice: l.indice, proveedor: perm.proveedor, precio: perm.precio, total: perm.precio * l.cant });
   }
   const porProv = new Map();
   for (const a of asign) { const x = porProv.get(a.proveedor) || { proveedor: a.proveedor, lineas: 0, total: 0 }; x.lineas++; x.total += a.total; porProv.set(a.proveedor, x); }
-  return { asign, sinPrecio, total: asign.reduce((s, a) => s + a.total, 0), proveedores: [...porProv.values()].sort((a, b) => b.total - a.total) };
+  const conocido = asign.reduce((s, a) => s + a.total, 0);
+  const estimado = cotizar.reduce((s, c) => s + (c.ref?.precio || 0) * c.l.cant, 0);
+  return { asign, cotizar, sinPrecio, conocido, estimado, total: conocido + estimado, proveedores: [...porProv.values()].sort((a, b) => b.total - a.total) };
 }
 // Todos los proveedores con precio para algún producto pendiente
-const provDe = (pendientes) => new Set(pendientes.flatMap((l) => l.opciones.filter((o) => !o.medida_distinta && !NO_PROV.has(o.proveedor)).map((o) => o.proveedor)));
-// Escenarios: desde lo más barato, se saca cada vez el proveedor que menos encarece (sin dejar productos sin precio).
-// Sus productos pasan a los proveedores que siguen en la compra, así cada paso es un proveedor menos.
-function escenarios(pendientes) {
-  const base = asignarCon(pendientes, provDe(pendientes));
-  let quedan = new Set(base.proveedores.map((p) => p.proveedor));
+const provDe = (pendientes) => new Set(pendientes.flatMap((l) => opcionesDe(l).map((o) => o.proveedor)));
+// Escenarios: se saca de a un proveedor según el criterio; lo que nadie más tiene queda por cotizar (no se pierde)
+//  encarece: el que menos sube el costo (sin mandar productos a cotizar si se puede) · productos: el que tiene menos productos · monto: el que suma menos
+function escenarios(pendientes, criterio = "encarece") {
+  let quedan = new Set(asignarCon(pendientes, provDe(pendientes)).proveedores.map((p) => p.proveedor));
   const out = [];
-  let r = base;
-  for (;;) {
+  for (let paso = 0; paso < 40; paso++) {
+    const r = asignarCon(pendientes, quedan);
     const usados = new Set(r.proveedores.map((p) => p.proveedor));
-    out.push({ n: usados.size, total: r.total, sacado: out.length ? out[out.length - 1].proximo : null, quedan: new Set(quedan) });
+    quedan = usados;
+    out.push({ n: usados.size, r, quedan: new Set(usados), sacado: out.length ? out[out.length - 1].proximo : null });
     if (usados.size <= 1) break;
     let mejor = null;
-    for (const p of usados) {
-      const prueba = new Set(quedan); prueba.delete(p);
+    for (const p of r.proveedores) {
+      const prueba = new Set(usados); prueba.delete(p.proveedor);
       const x = asignarCon(pendientes, prueba);
-      if (x.sinPrecio.length > base.sinPrecio.length) continue; // dejaría productos sin precio
-      if (!mejor || x.total < mejor.r.total) mejor = { p, r: x, quedan: prueba };
+      const nuevosCot = x.cotizar.length - r.cotizar.length;
+      const puntaje = criterio === "productos" ? [p.lineas, nuevosCot, x.total]
+        : criterio === "monto" ? [p.total, nuevosCot, x.total]
+        : [nuevosCot, x.conocido + x.estimado];
+      const menor = (x2, y2) => { for (let i = 0; i < x2.length; i++) if (x2[i] !== y2[i]) return x2[i] < y2[i]; return false; };
+      if (!mejor || menor(puntaje, mejor.puntaje)) mejor = { p: p.proveedor, puntaje, prueba };
     }
     if (!mejor) break;
     out[out.length - 1].proximo = mejor.p;
-    quedan = mejor.quedan; r = mejor.r;
+    quedan = mejor.prueba;
   }
   return out;
+}
+// Menos proveedores con tolerancia: un proveedor sale si todos sus productos los tiene otro de los que quedan
+// a no más de T% sobre el precio más barato de ese producto
+function consolidar(pendientes, T) {
+  let quedan = new Set(asignarCon(pendientes, provDe(pendientes)).proveedores.map((p) => p.proveedor));
+  for (let cambio = true; cambio;) {
+    cambio = false;
+    const r = asignarCon(pendientes, quedan, new Map(), 9);
+    for (const p of [...r.proveedores].sort((a, b) => a.lineas - b.lineas || a.total - b.total)) {
+      if (quedan.size <= 1) break;
+      const resto = new Set(quedan); resto.delete(p.proveedor);
+      const suyos = r.asign.filter((a) => a.proveedor === p.proveedor).map((a) => pendientes.find((l) => l.indice === a.indice));
+      const ok = suyos.every((l) => { const ops = opcionesDe(l); const alt = ops.find((o) => resto.has(o.proveedor)); return alt && alt.precio <= ops[0].precio * (1 + T); });
+      if (ok) { quedan = resto; cambio = true; break; }
+    }
+  }
+  return quedan;
 }
 
 function SimuladorProveedores({ lineas, onAplicar }) {
   const [abierto, setAbierto] = useState(false);
   const [fuera, setFuera] = useState(new Set());
   const [sel, setSel] = useState(null); // proveedor cuyos productos se ven a la derecha
-  const [orden, setOrden] = useState("facil"); // facil: los más fáciles de sacar primero · monto: los que más venden
+  const [orden, setOrden] = useState("facil");
+  const [criterio, setCriterio] = useState("encarece");
+  const [decision, setDecision] = useState(new Map()); // indice → mover | dejar | cotizar
   const pendientes = useMemo(() => lineas.filter((l) => l.estado === "por_comprar" && !l.complemento_de).map((l) => ({ ...l, cant: Math.max(0, l.cantidad - (l.stock || 0)) })).filter((l) => l.cant > 0), [lineas]);
-  const base = useMemo(() => asignarCon(pendientes, null), [pendientes]);
   const disponibles = useMemo(() => [...provDe(pendientes)], [pendientes]);
+  const base = useMemo(() => asignarCon(pendientes, null), [pendientes]);
   const permitidos = useMemo(() => new Set(disponibles.filter((p) => !fuera.has(p))), [disponibles, fuera]);
-  const sim = useMemo(() => asignarCon(pendientes, permitidos), [pendientes, permitidos]);
-  const esc = useMemo(() => (abierto ? escenarios(pendientes) : []), [abierto, pendientes]);
-  // Cada proveedor: lo que se le compra en la simulación y cuánto cuesta sacarlo (o si tiene productos que solo él tiene)
+  const sim = useMemo(() => asignarCon(pendientes, permitidos, decision), [pendientes, permitidos, decision]);
+  // Tres opciones de arriba: más barato, hasta 10% y hasta 30% más caro por producto
+  const opciones = useMemo(() => {
+    if (!pendientes.length) return [];
+    return [["Más barato por producto", null], ["Hasta 10% más caro por producto", 0.10], ["Hasta 30% más caro por producto", 0.30]].map(([titulo, T]) => {
+      const quedan = T == null ? new Set(base.proveedores.map((p) => p.proveedor)) : consolidar(pendientes, T);
+      const r = asignarCon(pendientes, quedan, new Map(), 9);
+      return { titulo, T, quedan, r, fuera: new Set(disponibles.filter((p) => !quedan.has(p))) };
+    });
+  }, [pendientes, base, disponibles]);
+  const esc = useMemo(() => (pendientes.length ? escenarios(pendientes, criterio) : []), [pendientes, criterio]);
+  // Cada proveedor: lo que se le compra y cuánto cuesta sacarlo (o qué quedaría por cotizar)
   const filas = useMemo(() => {
     if (!abierto) return [];
     return disponibles.map((p) => {
       const x = sim.proveedores.find((y) => y.proveedor === p);
-      const cotiza = pendientes.filter((l) => l.opciones.some((o) => o.proveedor === p && !o.medida_distinta)).length;
-      if (fuera.has(p) || !x) return { proveedor: p, fuera: fuera.has(p), lineas: 0, total: 0, cotiza, extra: 0, deja: 0 };
+      const cotiza = pendientes.filter((l) => opcionesDe(l).some((o) => o.proveedor === p)).length;
+      if (fuera.has(p) || !x) return { proveedor: p, fuera: fuera.has(p), lineas: 0, total: 0, cotiza, extra: 0, aCotizar: 0 };
       const sin = new Set(permitidos); sin.delete(p);
-      const r = asignarCon(pendientes, sin);
-      return { proveedor: p, fuera: false, lineas: x.lineas, total: x.total, cotiza, extra: r.total - sim.total, deja: r.sinPrecio.length - sim.sinPrecio.length };
+      const r = asignarCon(pendientes, sin, decision);
+      return { proveedor: p, fuera: false, lineas: x.lineas, total: x.total, cotiza, extra: r.conocido - sim.conocido + (r.estimado - sim.estimado), aCotizar: r.cotizar.length - sim.cotizar.length };
     }).sort((a, b) => (a.fuera !== b.fuera ? (a.fuera ? 1 : -1)
       : orden === "monto" ? b.total - a.total
       : (a.lineas === 0) !== (b.lineas === 0) ? (a.lineas === 0 ? 1 : -1)
-      : (a.deja > 0) !== (b.deja > 0) ? (a.deja > 0 ? 1 : -1) : a.extra - b.extra || a.lineas - b.lineas));
-  }, [abierto, disponibles, sim, fuera, permitidos, pendientes, orden]);
+      : a.aCotizar - b.aCotizar || a.extra - b.extra || a.lineas - b.lineas));
+  }, [abierto, disponibles, sim, fuera, permitidos, pendientes, orden, decision]);
   if (!pendientes.length || disponibles.length < 2) return null;
-  if (!abierto) return <button className="btn btn-ghost btn-sm" style={{ marginTop: 8 }} onClick={() => setAbierto(true)}>⚖ Simular con menos proveedores</button>;
   // Margen de la venta con lo ya comprado/pedido + lo simulado
   const ventaNeta = lineas.reduce((s, l) => s + Number(l.total_venta || 0), 0);
   const fijo = lineas.filter((l) => !pendientes.some((p) => p.indice === l.indice)).reduce((s, l) => s + Number(l.total_compra || 0), 0);
   const margen = (t) => (ventaNeta ? Math.round(((ventaNeta - fijo - t) / ventaNeta) * 1000) / 10 : 0);
-  const pct = (d, t) => `${Math.round((d / (t || 1)) * 1000) / 10}%`;
-  const dif = sim.total - base.total;
-  const nuevosSinPrecio = sim.sinPrecio.filter((l) => !base.sinPrecio.some((b) => b.indice === l.indice));
+  const masQue = (t) => t - base.total;
+  const abrirCon = (f) => { setFuera(new Set(f)); setDecision(new Map()); setSel(null); setAbierto(true); setTimeout(() => document.getElementById("sim-detalle")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); };
   const toggle = (p) => setFuera((f) => { const n = new Set(f); n.has(p) ? n.delete(p) : n.add(p); return n; });
-  // Detalle del proveedor elegido: sus productos y quién sigue con su precio
+  const decidir = (indice, d) => setDecision((m) => { const n = new Map(m); if (!d) n.delete(indice); else n.set(indice, d); return n; });
+  // Lista para aplicar: cambios de proveedor + lo que queda por cotizar (con su referencia)
+  const listaDe = (r) => {
+    const actual = new Map(lineas.map((l) => [l.indice, l.proveedor]));
+    return [
+      ...r.asign.filter((a) => actual.get(a.indice) !== a.proveedor).map((a) => ({ indice: a.indice, proveedor: a.proveedor, precio: a.precio })),
+      ...r.cotizar.filter((c) => actual.get(c.l.indice) !== "COTIZAR").map((c) => ({ indice: c.l.indice, proveedor: "COTIZAR", precio: c.ref?.precio || null, ref: c.ref ? { ...c.ref, motivo: c.motivo } : null })),
+    ];
+  };
+  const aplicar = (r, titulo) => onAplicar(listaDe(r), titulo);
+  // Pasos "bajar a N proveedores"
+  const metas = [15, 12, 10, 8].filter((n) => n < base.proveedores.length);
+  const pasoPara = (n) => esc.find((e) => e.n <= n);
+  // Detalle del proveedor elegido
   const detalle = sel ? pendientes.map((l) => {
-    const op = l.opciones.find((o) => o.proveedor === sel && !o.medida_distinta);
+    const op = opcionesDe(l).find((o) => o.proveedor === sel);
     if (!op) return null;
     const asig = sim.asign.find((a) => a.indice === l.indice);
-    const otros = l.opciones.filter((o) => o.proveedor !== sel && !o.medida_distinta && !NO_PROV.has(o.proveedor) && permitidos.has(o.proveedor)).sort((a, b) => a.precio - b.precio);
-    return { l, precio: op.precio, gana: asig?.proveedor === sel, quien: asig?.proveedor, sig: otros[0] || null };
+    const cot = sim.cotizar.find((c) => c.l.indice === l.indice);
+    const otros = opcionesDe(l).filter((o) => o.proveedor !== sel && permitidos.has(o.proveedor));
+    return { l, precio: op.precio, gana: asig?.proveedor === sel, quien: cot ? "COTIZAR" : asig?.proveedor, cot, sig: otros[0] || null };
   }).filter(Boolean).sort((a, b) => (a.gana === b.gana ? b.precio * b.l.cant - a.precio * a.l.cant : a.gana ? -1 : 1)) : [];
-  const aplicar = () => {
-    const actual = new Map(lineas.map((l) => [l.indice, l.proveedor]));
-    const lista = sim.asign.filter((a) => actual.get(a.indice) !== a.proveedor).map((a) => ({ indice: a.indice, proveedor: a.proveedor, precio: a.precio }));
-    onAplicar(lista, `Comprar con ${sim.proveedores.length} proveedores`);
+  const Dif = ({ d }) => {
+    if (!d.sig) return <span className="sim-solo">solo él lo tiene{d.gana || d.cot ? " · si lo sacas queda por cotizar" : ""}</span>;
+    const du = d.sig.precio - d.precio;
+    if (du === 0) return <span className="mini">mismo precio</span>;
+    return du > 0
+      ? <span className="sim-ok">{sel} más barato: ahorra {fmt(du)} c/u · {fmt(du * d.l.cant)} ({pctTxt(du, d.sig.precio)})</span>
+      : <span className="sim-caro">{d.sig.proveedor} más barato por {fmt(-du)} c/u · {fmt(-du * d.l.cant)} ({pctTxt(du, d.precio)})</span>;
   };
-  const enEscenario = (e) => disponibles.every((p) => fuera.has(p) !== e.quedan.has(p));
+  const QueHacer = ({ l, c }) => (
+    <span className="sim-decidir">
+      {c?.salto && <label><input type="radio" checked={decision.get(l.indice) === "mover"} onChange={() => decidir(l.indice, "mover")} /> mover igual ({c.alt.proveedor} {fmt(c.alt.precio)})</label>}
+      {c && c.ref && <label><input type="radio" checked={decision.get(l.indice) === "dejar"} onChange={() => decidir(l.indice, "dejar")} /> dejar con {c.ref.proveedor}</label>}
+      <label><input type="radio" checked={!!c && (!decision.get(l.indice) || decision.get(l.indice) === "cotizar")} onChange={() => decidir(l.indice, "cotizar")} /> cotizar</label>
+      {decision.has(l.indice) && <button className="link mini" onClick={() => decidir(l.indice, null)}>deshacer</button>}
+    </span>
+  );
   return (
     <div className="simulador">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <strong>⚖ Simular proveedores</strong>
-        <span><button className="link mini" onClick={() => setFuera(new Set())}>incluir todos</button> · <button className="link mini" onClick={() => setAbierto(false)}>cerrar</button></span>
-      </div>
-      <div className="sim-resultado">
-        Quedan <strong>{sim.proveedores.length} proveedores</strong> · <strong>{fmt(sim.total)}</strong> neto · {fmt(Math.round(sim.total * 1.19))} c/IVA
-        {" · "}{dif > 0 ? <span style={{ color: "var(--danger)", fontWeight: 600 }}>▲ {fmt(dif)} más que lo más barato ({pct(dif, base.total)})</span> : <span style={{ color: "var(--success)" }}>lo más barato</span>}
-        {ventaNeta > 0 && <> · margen de la venta <strong>{margen(sim.total)}%</strong> (más barato {margen(base.total)}%)</>}
-        {nuevosSinPrecio.length > 0 && <div style={{ color: "var(--danger)" }}>⚠ Quedan sin precio ({nuevosSinPrecio.length}): {nuevosSinPrecio.slice(0, 6).map((l) => l.nombre).join(" · ")}{nuevosSinPrecio.length > 6 ? " …" : ""} (solo los tenía un proveedor que sacaste)</div>}
-      </div>
-      <div className="mini" style={{ margin: "4px 0 6px" }}>Solo lo que falta comprar ({pendientes.length} productos). Marca "sacar" para quitar un proveedor: sus productos pasan al más barato entre los que quedan. Toca el nombre para ver sus productos.</div>
-      <div className="sim-grid">
-        <div className="sim-provs">
-          <div className="sim-provs-head">
-            <span>{disponibles.length} proveedores</span>
-            <span>ordenar: <button className={`link mini ${orden === "facil" ? "activo" : ""}`} onClick={() => setOrden("facil")}>más fácil de sacar</button> · <button className={`link mini ${orden === "monto" ? "activo" : ""}`} onClick={() => setOrden("monto")}>monto</button></span>
-          </div>
-          {filas.map((f) => (
-            <div key={f.proveedor} className={`sim-prov ${sel === f.proveedor ? "sel" : ""} ${f.fuera ? "fuera" : ""}`}>
-              <label className="sim-sacar" title={f.fuera ? "Volver a incluirlo" : "Sacarlo de la compra"}>
-                <input type="checkbox" checked={f.fuera} onChange={() => toggle(f.proveedor)} /> sacar
-              </label>
-              <button className="sim-prov-nombre" onClick={() => setSel(sel === f.proveedor ? null : f.proveedor)}>
-                <b>{f.proveedor}</b>
-                <span className="mini">
-                  {f.fuera ? "sacado" : f.lineas ? `${f.lineas} prod. · ${fmt(f.total)}` : `no gana ningún producto (cotiza ${f.cotiza})`}
-                  {!f.fuera && f.lineas > 0 && (f.deja > 0
-                    ? <span className="sim-solo"> · {f.deja} solo los tiene él</span>
-                    : <span className={f.extra > 0 ? "sim-caro" : "sim-ok"}> · si lo sacas: {f.extra > 0 ? `+${fmt(f.extra)}` : "mismo costo"}</span>)}
-                </span>
-              </button>
+      {/* Tres opciones y "bajar a" */}
+      <div className="sim-opciones">
+        {opciones.map((o) => (
+          <div key={o.titulo} className="sugerencia-caja">
+            <strong>{o.titulo}</strong>
+            <div className="sim-cifra">{o.quedan.size} proveedores · {fmt(o.r.total)} neto</div>
+            <div className="mini">{masQue(o.r.total) > 0 ? <span className="sim-caro">+{fmt(masQue(o.r.total))} ({pctTxt(masQue(o.r.total), base.total)}) sobre lo más barato</span> : <span className="sim-ok">lo más barato</span>}{ventaNeta ? ` · margen ${margen(o.r.total)}%` : ""}</div>
+            {o.r.cotizar.length > 0 && <div className="mini sim-solo">{o.r.cotizar.length} por cotizar (sin otro precio)</div>}
+            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => abrirCon(o.fuera)}>Ver detalle</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => aplicar(o.r, o.titulo)}>Aplicar</button>
             </div>
-          ))}
+          </div>
+        ))}
+        {metas.length > 0 && <div className="sugerencia-caja sim-bajar">
+          <strong>Bajar a pocos proveedores</strong>
+          <div className="mini">criterio: {[["encarece", "lo que menos encarece"], ["productos", "menos productos"], ["monto", "menos compra ($)"]].map(([v, t], k) => <span key={v}>{k ? " · " : ""}<button className={`link mini ${criterio === v ? "activo" : ""}`} onClick={() => setCriterio(v)}>{t}</button></span>)}</div>
+          {metas.map((n) => { const e = pasoPara(n); if (!e) return null; const d = masQue(e.r.total); return (
+            <button key={n} className="sim-meta" onClick={() => abrirCon(disponibles.filter((p) => !e.quedan.has(p)))}>
+              <b>{e.n}</b> proveedores · {d > 0 ? <span className="sim-caro">+{fmt(d)} ({pctTxt(d, base.total)})</span> : "mismo costo"}{ventaNeta ? ` · margen ${margen(e.r.total)}%` : ""}{e.r.cotizar.length ? <span className="sim-solo"> · {e.r.cotizar.length} por cotizar</span> : ""}
+            </button>); })}
+        </div>}
+      </div>
+      {!abierto ? <button className="btn btn-ghost btn-sm" style={{ marginTop: 8 }} onClick={() => setAbierto(true)}>⚖ Elegir proveedores uno por uno</button> : <div id="sim-detalle" style={{ marginTop: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <strong>⚖ Elegir proveedores</strong>
+          <span><button className="link mini" onClick={() => { setFuera(new Set()); setDecision(new Map()); }}>incluir todos</button> · <button className="link mini" onClick={() => setAbierto(false)}>cerrar</button></span>
         </div>
-        <div className="sim-detalle">
-          {!sel ? <div className="mini" style={{ padding: 10 }}>← Toca un proveedor para ver qué productos tiene y quién es el siguiente con su diferencia de precio.</div> : <>
-            <div className="sim-detalle-titulo"><b>{sel}</b>{fuera.has(sel) ? " (sacado)" : ""} <button className="link mini" onClick={() => toggle(sel)}>{fuera.has(sel) ? "volver a incluir" : "sacar"}</button></div>
-            {!detalle.length ? <div className="mini">No cotiza productos de los que faltan comprar.</div> : (
-              <table className="table table-compacta sim-tabla">
-                <thead><tr><th>Producto</th><th>Cant.</th><th>Precio {sel}</th><th>Siguiente</th><th>Diferencia</th></tr></thead>
-                <tbody>{detalle.map((d) => {
-                  const du = d.sig ? d.sig.precio - d.precio : 0;
-                  return (
+        <div className="sim-resultado">
+          Quedan <strong>{sim.proveedores.length} proveedores</strong> · <strong>{fmt(sim.conocido)}</strong> neto con precio conocido
+          {sim.cotizar.length > 0 && <> + <strong>{fmt(sim.estimado)}</strong> estimado de {sim.cotizar.length} por cotizar (a precio de referencia)</>}
+          {" · "}{masQue(sim.total) > 0 ? <span className="sim-caro">▲ {fmt(masQue(sim.total))} más que lo más barato ({pctTxt(masQue(sim.total), base.total)})</span> : <span className="sim-ok">lo más barato</span>}
+          {ventaNeta > 0 && <> · margen <strong>{margen(sim.total)}%</strong> (más barato {margen(base.total)}%)</>}
+        </div>
+        {sim.cotizar.length > 0 && <div className="sim-cotizar">
+          <b>Por cotizar ({sim.cotizar.length}):</b> se mantiene el precio de referencia; quedan en el cuadro como COTIZAR para pedir precio.
+          {sim.cotizar.map((c) => <div key={c.l.indice} className="sim-cotizar-fila">
+            <span>{c.l.nombre} <span className="mini">· {c.l.cant} · ref. {c.ref ? `${c.ref.proveedor} ${fmt(c.ref.precio)}` : "sin precio"} · {c.motivo}</span></span>
+            <QueHacer l={c.l} c={c} />
+          </div>)}
+        </div>}
+        <div className="mini" style={{ margin: "4px 0 6px" }}>Solo lo que falta comprar ({pendientes.length} productos). Marca "sacar" para quitar un proveedor: sus productos pasan al más barato entre los que quedan; si nadie más lo tiene o subiría más de {Math.round(SALTO * 100)}%, queda por cotizar. Toca el nombre para ver sus productos.</div>
+        <div className="sim-grid">
+          <div className="sim-provs">
+            <div className="sim-provs-head">
+              <span>{disponibles.length} proveedores</span>
+              <span>ordenar: <button className={`link mini ${orden === "facil" ? "activo" : ""}`} onClick={() => setOrden("facil")}>más fácil de sacar</button> · <button className={`link mini ${orden === "monto" ? "activo" : ""}`} onClick={() => setOrden("monto")}>monto</button></span>
+            </div>
+            {filas.map((f) => (
+              <div key={f.proveedor} className={`sim-prov ${sel === f.proveedor ? "sel" : ""} ${f.fuera ? "fuera" : ""}`}>
+                <label className="sim-sacar" title={f.fuera ? "Volver a incluirlo" : "Sacarlo de la compra"}>
+                  <input type="checkbox" checked={f.fuera} onChange={() => toggle(f.proveedor)} /> sacar
+                </label>
+                <button className="sim-prov-nombre" onClick={() => setSel(sel === f.proveedor ? null : f.proveedor)}>
+                  <b>{f.proveedor}</b>
+                  <span className="mini">
+                    {f.fuera ? "sacado" : f.lineas ? `${f.lineas} prod. · ${fmt(f.total)}` : `no gana ningún producto (cotiza ${f.cotiza})`}
+                    {!f.fuera && f.lineas > 0 && <> · {f.extra > 0 ? <>sacarlo cuesta <b>{fmt(f.extra)}</b> más</> : "sacarlo no cambia el costo"}{f.aCotizar > 0 && <span className="sim-solo"> · {f.aCotizar} quedarían por cotizar</span>}</>}
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="sim-detalle">
+            {!sel ? <div className="mini" style={{ padding: 10 }}>← Toca un proveedor para ver qué productos tiene, quién es el siguiente y la diferencia de precio.</div> : <>
+              <div className="sim-detalle-titulo"><b>{sel}</b>{fuera.has(sel) ? " (sacado)" : ""} <button className="link mini" onClick={() => toggle(sel)}>{fuera.has(sel) ? "volver a incluir" : "sacar"}</button></div>
+              {!detalle.length ? <div className="mini">No cotiza productos de los que faltan comprar.</div> : (
+                <table className="table table-compacta sim-tabla">
+                  <thead><tr><th>Producto</th><th>Cant.</th><th>Precio {sel}</th><th>Siguiente</th><th>Diferencia</th><th>Qué hacer</th></tr></thead>
+                  <tbody>{detalle.map((d) => (
                     <tr key={d.l.indice} className={d.gana ? "" : "sim-no-gana"}>
-                      <td>{d.l.nombre}{!d.gana && d.quien && <div className="mini">hoy va con {d.quien}</div>}</td>
+                      <td>{d.l.nombre}{!d.gana && d.quien && <div className="mini">hoy va {d.quien === "COTIZAR" ? "por cotizar" : `con ${d.quien}`}</div>}</td>
                       <td>{d.l.cant}</td>
                       <td>{fmt(d.precio)}</td>
-                      <td>{d.sig ? <>{d.sig.proveedor} {fmt(d.sig.precio)}</> : <span className="sim-solo">solo él lo tiene</span>}</td>
-                      <td>{d.sig ? <span className={du > 0 ? "sim-caro" : "sim-ok"}>{du > 0 ? "+" : ""}{fmt(du)} c/u · {du > 0 ? "+" : ""}{fmt(du * d.l.cant)} ({du > 0 ? "+" : ""}{pct(du, d.precio)})</span> : "—"}</td>
-                    </tr>);
-                })}</tbody>
-              </table>)}
-            <div className="mini">Arriba los que hoy se le compran; abajo (en gris) los que cotiza pero otro tiene más barato. "Siguiente" es el más barato entre los que quedan.</div>
-          </>}
+                      <td>{d.sig ? <>{d.sig.proveedor} {fmt(d.sig.precio)}</> : "—"}</td>
+                      <td><Dif d={d} /></td>
+                      <td>{d.cot ? <QueHacer l={d.l} c={d.cot} /> : decision.get(d.l.indice) === "cotizar" ? <button className="link mini" onClick={() => decidir(d.l.indice, null)}>no cotizar</button> : <button className="link mini" title="Dejarlo para cotizar (mantiene este precio como referencia)" onClick={() => decidir(d.l.indice, "cotizar")}>cotizar</button>}</td>
+                    </tr>))}</tbody>
+                </table>)}
+              <div className="mini">Arriba los que hoy se le compran; abajo (en gris) los que cotiza pero otro tiene más barato. Verde: {sel} es más barato · rojo: otro es más barato.</div>
+            </>}
+          </div>
         </div>
-      </div>
-      {esc.length > 1 && <details className="sim-escenarios">
-        <summary>Sugerencias: sacar de a un proveedor, del que menos encarece al que más ({esc.length} pasos)</summary>
-        <table className="table table-compacta" style={{ marginTop: 6 }}>
-          <thead><tr><th>Quedan</th><th>Total neto</th><th>Más caro que lo más barato</th><th>Margen venta</th><th>Se saca</th><th>Proveedores que quedan</th><th></th></tr></thead>
-          <tbody>{esc.map((e) => (
-            <tr key={e.n} className={enEscenario(e) ? "fila-actual" : ""}>
-              <td>{e.n}</td><td>{fmt(e.total)}</td><td>{e.total - base.total > 0 ? `+${fmt(e.total - base.total)} (${pct(e.total - base.total, base.total)})` : "—"}</td>
-              <td>{ventaNeta ? `${margen(e.total)}%` : "—"}</td><td className="mini">{e.sacado ? `sin ${e.sacado}` : "—"}</td>
-              <td className="mini" title={[...e.quedan].join(", ")}>{[...e.quedan].slice(0, 6).join(", ")}{e.quedan.size > 6 ? ` y ${e.quedan.size - 6} más` : ""}</td>
-              <td><button className="link mini" onClick={() => setFuera(new Set(disponibles.filter((p) => !e.quedan.has(p))))}>usar</button></td>
-            </tr>))}</tbody>
-        </table>
-      </details>}
-      <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button className="btn btn-primary btn-sm" disabled={!fuera.size && !sim.asign.some((a) => lineas.find((l) => l.indice === a.indice)?.proveedor !== a.proveedor)} onClick={aplicar}>Aplicar esta selección</button>
-        <span className="mini">Antes de cambiar muestra la lista "producto: antes → después". Lo pedido, lo comprado y el stock no se tocan.</span>
-      </div>
+        <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button className="btn btn-primary btn-sm" disabled={!listaDe(sim).length} onClick={() => aplicar(sim, `Comprar con ${sim.proveedores.length} proveedores`)}>Aplicar esta selección</button>
+          <span className="mini">Antes de cambiar muestra la lista "producto: antes → después". Lo pedido, lo comprado y el stock no se tocan.</span>
+        </div>
+      </div>}
     </div>
   );
 }
