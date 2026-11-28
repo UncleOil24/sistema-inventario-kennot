@@ -62,6 +62,8 @@ async function migrar() {
   await preciosConDocumentoV1();
   await pegamentoFactura159491V1();
   await codoTerminalFactura159491V1();
+  await unirProveedoresV1();
+  await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
 }
 
@@ -417,6 +419,48 @@ async function codoTerminalFactura159491V1() {
       await nota(`hecha: codo 90° y terminal HI (2 c/u, ${neto} neto + ${iva} IVA) pasan de ${o13.numero} (V-0013) a ${o07.numero} (V-0007)${cambiadas.length ? `; líneas de V-0007 conectadas: ${cambiadas.join(", ")}` : ""}`, t);
     });
   } catch (e) { console.error("codo/terminal 159491", e.message); }
+}
+
+// 28-nov-2026 (gerencia): FERRECOM es MADESUR (Inversiones y Comercial Ferrecom SpA, Chilemat / Madesur Talca) y
+// ELECT. TALCA es ELECTRICIDAD TALCA. Se juntan: precios, productos, compras, ventas, cotizaciones, lo aprendido de
+// sus facturas y la bandeja pasan al nombre que queda; el otro nombre queda como alias (se reconoce solo). Una vez.
+async function unirProveedoresV1() {
+  const CLAVE = "migracion_unir_proveedores_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const Proveedor = require("../models/Proveedor");
+  const { propagarNombre, recalcularDeProveedor } = require("../controllers/proveedoresController");
+  const CAMPOS = ["razon_social", "rut", "contacto", "telefono", "email", "direccion", "comuna", "rubro", "notas", "plazo_pago_dias", "descuento_pronto_pago", "dias_pronto_pago"];
+  const pares = [
+    { viejos: ["FERRECOM", "FERRECOM SPA", "FERRECOM SPA."], nuevo: "MADESUR", completar: { rut: "77.235.104-6", razon_social: "INVERSIONES Y COMERCIAL FERRECOM SPA" } },
+    { viejos: ["ELECT. TALCA", "ELECT TALCA", "ELECT.TALCA"], nuevo: "ELECTRICIDAD TALCA", completar: {} },
+  ];
+  const hechos = [];
+  for (const par of pares) {
+    try {
+      await sequelize.transaction(async (t) => {
+        const up = sequelize.fn("upper", sequelize.fn("trim", sequelize.col("nombre")));
+        let destino = await Proveedor.findOne({ where: sequelize.where(up, par.nuevo), transaction: t });
+        const viejas = await Proveedor.findAll({ where: sequelize.where(up, { [require("sequelize").Op.in]: par.viejos }), transaction: t });
+        if (!destino && viejas.length) { destino = viejas.shift(); await destino.update({ nombre: par.nuevo }, { transaction: t }); }
+        if (!destino) destino = await Proveedor.create({ nombre: par.nuevo }, { transaction: t });
+        const completar = {};
+        for (const v of viejas) for (const c of CAMPOS) if (!destino[c] && v[c] && completar[c] == null) completar[c] = v[c];
+        for (const [c, v] of Object.entries(par.completar)) if (!destino[c] && completar[c] == null) completar[c] = v;
+        completar.alias = [...new Set([...(destino.alias || []), ...par.viejos, ...viejas.flatMap((v) => v.alias || [])].map((x) => String(x).toUpperCase()).filter((x) => x !== par.nuevo))];
+        await destino.update(completar, { transaction: t });
+        for (const v of par.viejos) await propagarNombre(v, par.nuevo, { proveedorId: destino.id, t });
+        for (const v of viejas) await v.destroy({ transaction: t });
+        await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'proveedores', :id, 'unido', :a, :n, 'Mismo proveedor (gerencia, 28-nov-2026)', NOW())`,
+          { replacements: { id: destino.id, a: par.viejos.join(", "), n: par.nuevo }, transaction: t });
+      });
+      await require("./precios").cargarAlias();
+      const n = await recalcularDeProveedor(par.nuevo, "Sistema", `${par.viejos[0]} unido a ${par.nuevo}`).catch(() => 0);
+      hechos.push(`${par.viejos[0]} → ${par.nuevo} (${n} productos)`);
+    } catch (e) { console.error("unir proveedores", par.nuevo, e.message); hechos.push(`${par.nuevo}: error ${e.message}`); }
+  }
+  console.log(`Proveedores unidos: ${hechos.join(" · ")}`);
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`, { replacements: { v: hechos.join(" · ").slice(0, 900) } });
 }
 
 async function catalogoPaso7() {

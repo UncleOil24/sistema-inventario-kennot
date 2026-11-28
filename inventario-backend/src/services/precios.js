@@ -16,7 +16,16 @@ const IVA = 1.19;
 // Mercado Libre es un solo proveedor ("MERC. LIBRE", "MERCADO LIBRE (ATHE3198923)"…); el vendedor va como nota del precio
 const ML = /^(MERC(ADO)?\.?\s*LIBRE|MERCADOLIBRE)\b/;
 const vendedorML = (s) => { const t = String(s || "").trim().toUpperCase(); if (!ML.test(t)) return null; const m = t.match(/\(([^)]+)\)/) || t.replace(ML, "").match(/[-·:\s]+(.+)/); return m ? m[1].trim() : null; };
-const normProv = (s) => { const t = String(s || "").trim().toUpperCase(); return ML.test(t) ? "MERCADO LIBRE" : t; };
+// Otros nombres de un mismo proveedor (al unir proveedores): FERRECOM → MADESUR. Se cargan al iniciar y al unir.
+const ALIAS = new Map();
+const normProv = (s) => { const t = String(s || "").trim().toUpperCase(); return ML.test(t) ? "MERCADO LIBRE" : ALIAS.get(t) || t; };
+async function cargarAlias() {
+  const P = require("../models/Proveedor");
+  const filas = await P.findAll({ attributes: ["nombre", "alias"] }).catch(() => []);
+  ALIAS.clear();
+  for (const p of filas) for (const a of p.alias || []) { const k = String(a || "").trim().toUpperCase(); if (k && k !== p.nombre) ALIAS.set(k, String(p.nombre).toUpperCase()); }
+  return ALIAS.size;
+}
 // Nombres de relleno que se escriben mientras no se sabe el proveedor: sirven en la línea, pero no son proveedores
 // (no se guardan como proveedor, ni precios con ellos, ni se crean órdenes a ellos)
 const GENERICOS_PROV = ["OTRO", "OTROS", "COTIZAR", "POR COTIZAR", "A COTIZAR", "VARIOS", "PENDIENTE", "POR DEFINIR", "SIN PROVEEDOR", "SIN IDENTIFICAR", "SISTEMA", "?", "-", "X"];
@@ -153,4 +162,4 @@ const origenDe = async (nombreProveedor, t) => {
 // Qué cuenta como aviso real en REVISAR (el resto del texto es solo el origen del precio, ej. "WEB SODIMAC")
 const SQL_AVISO = `(NOT confirmado AND precio_compra > 0 AND revisar ~* '(revis|verific|m[aá]s barat|m[aá]s car|antes \\$|pendiente)')`;
 
-module.exports = { conDocumento, vendedorML, GENERICOS_PROV, esGenerico, REFERENCIA, SQL_AVISO, recalcular, calcularPrecio, precioNetoUnitario, vigentesPorProveedor, normProv, origenDe, registrar, IVA };
+module.exports = { cargarAlias, conDocumento, vendedorML, GENERICOS_PROV, esGenerico, REFERENCIA, SQL_AVISO, recalcular, calcularPrecio, precioNetoUnitario, vigentesPorProveedor, normProv, origenDe, registrar, IVA };

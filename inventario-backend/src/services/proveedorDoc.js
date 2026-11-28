@@ -20,8 +20,10 @@ async function proveedorDeDocumento(enc = {}) {
   }
   const razon = String(enc.razon_social || enc.proveedor || "").toUpperCase();
   if (razon.length >= 4) {
-    const todos = await Proveedor.findAll({ attributes: ["id", "nombre", "rut"] });
-    const cand = todos.filter((x) => String(x.nombre).length >= 4 && new RegExp(`\\b${String(x.nombre).toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(razon))
+    const todos = await Proveedor.findAll({ attributes: ["id", "nombre", "rut", "alias"] });
+    const nombres = (x) => [x.nombre, ...(x.alias || [])].map((n) => String(n || "").toUpperCase()).filter((n) => n.length >= 4);
+    const esta = (n) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(razon);
+    const cand = todos.filter((x) => nombres(x).some(esta))
       .sort((a, b) => b.nombre.length - a.nombre.length);
     if (cand.length) return cand[0];
   }
