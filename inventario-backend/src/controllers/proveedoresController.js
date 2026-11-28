@@ -28,6 +28,8 @@ async function propagarNombre(viejo, nuevo, { proveedorId = null, t } = {}) {
   for (const c of ["proveedor", "opcion2_proveedor", "opcion3_proveedor"]) await q(`UPDATE productos SET ${c} = :n WHERE UPPER(TRIM(${c})) = :v`);
   await q(`UPDATE ordenes_compra SET proveedor_nombre = :n${proveedorId ? ", proveedor_id = :id" : ""} WHERE UPPER(TRIM(proveedor_nombre)) = :v`);
   await q(`UPDATE documentos_cargados SET proveedor = :n WHERE UPPER(TRIM(proveedor)) = :v`);
+  await q(`UPDATE equivalencias_proveedor SET proveedor = :n WHERE UPPER(TRIM(proveedor)) = :v`);
+  await q(`UPDATE documentos_bandeja SET proveedor = :n WHERE UPPER(TRIM(proveedor)) = :v`);
   for (const tabla of ["ventas", "cotizaciones"]) {
     await q(`UPDATE ${tabla} SET items = (SELECT jsonb_agg(CASE WHEN UPPER(TRIM(x->>'proveedor')) = :v THEN jsonb_set(x, '{proveedor}', to_jsonb(:n::text)) ELSE x END ORDER BY o)
       FROM jsonb_array_elements(items) WITH ORDINALITY e(x, o)) WHERE jsonb_typeof(items) = 'array' AND jsonb_array_length(items) > 0 AND UPPER(items::text) LIKE '%' || :v || '%'`);
@@ -80,15 +82,17 @@ const actualizarProveedor = handler(async (req, res) => {
         // Se juntan: queda el que ya existía, completando los datos que le falten
         const completar = {};
         for (const c of CAMPOS) if (c !== "nombre" && !otro[c] && (datos[c] ?? prov[c])) completar[c] = datos[c] ?? prov[c];
+        completar.alias = [...new Set([...(otro.alias || []), viejo, ...(prov.alias || [])].map((x) => String(x).toUpperCase()).filter((x) => x && x !== otro.nombre))];
         await otro.update(completar, { transaction: t });
         await propagarNombre(viejo, otro.nombre, { proveedorId: otro.id, t });
         await prov.destroy({ transaction: t });
       } else {
-        await prov.update(datos, { transaction: t });
+        await prov.update({ ...datos, alias: [...new Set([...(prov.alias || []), viejo].map((x) => String(x).toUpperCase()).filter((x) => x !== datos.nombre))] }, { transaction: t });
         await propagarNombre(viejo, prov.nombre, { t });
       }
     });
     if (otro) prov = otro;
+    await require("../services/precios").cargarAlias();
     const n = await recalcularDeProveedor(prov.nombre, firma(req), `Proveedor ${viejo} renombrado a ${prov.nombre}`);
     return res.json({ ok: true, data: prov, juntado: !!otro, productos: n, message: otro ? `${viejo} se juntó con ${prov.nombre} (${n} productos)` : `${viejo} ahora es ${prov.nombre} (${n} productos)` });
   }
@@ -96,6 +100,21 @@ const actualizarProveedor = handler(async (req, res) => {
   // Excluir o volver a incluir un proveedor (M7) cambia el precio vigente de sus productos
   if (antes !== prov.excluido) await recalcularDeProveedor(prov.nombre, firma(req), prov.excluido ? `Proveedor ${prov.nombre} excluido` : `Proveedor ${prov.nombre} vuelve a competir`);
   res.json({ ok: true, data: prov });
+});
+
+// GET /api/proveedores/:id/uso — cuánto se mueve al unirlo con otro proveedor
+const usoProveedor = handler(async (req, res) => {
+  const prov = await Proveedor.findByPk(req.params.id);
+  if (!prov) throw new ErrorNegocio("Proveedor no encontrado", 404);
+  const r = { v: prov.nombre.trim().toUpperCase() };
+  const c = async (sql) => Number((await sequelize.query(sql, { replacements: r, type: sequelize.QueryTypes.SELECT }))[0]?.n || 0);
+  res.json({ ok: true, data: {
+    precios: await c(`SELECT COUNT(*) n FROM precios_proveedor WHERE UPPER(TRIM(proveedor)) = :v`),
+    productos: await c(`SELECT COUNT(*) n FROM productos WHERE UPPER(TRIM(proveedor)) = :v OR UPPER(TRIM(opcion2_proveedor)) = :v OR UPPER(TRIM(opcion3_proveedor)) = :v`),
+    compras: await c(`SELECT COUNT(*) n FROM ordenes_compra WHERE UPPER(TRIM(proveedor_nombre)) = :v`),
+    ventas: await c(`SELECT COUNT(*) n FROM ventas WHERE UPPER(items::text) LIKE '%' || :v || '%'`),
+    cotizaciones: await c(`SELECT COUNT(*) n FROM cotizaciones WHERE UPPER(items::text) LIKE '%' || :v || '%'`),
+  } });
 });
 
 // DELETE /api/proveedores/:id
@@ -107,5 +126,5 @@ const eliminarProveedor = handler(async (req, res) => {
   res.json({ ok: true, message: "Proveedor eliminado" });
 });
 
-module.exports = {
+module.exports = { usoProveedor,
   recalcularDeProveedor, propagarNombre, getProveedores, crearProveedor, actualizarProveedor, eliminarProveedor };

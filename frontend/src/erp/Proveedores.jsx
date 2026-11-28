@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Modal, Estado, confirmar } from "./ui";
 import { api } from "./lib";
 
@@ -8,6 +8,7 @@ const correoDe = (t) => (String(t || "").match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || 
 const VACIO = { nombre: "", razon_social: "", rut: "", contacto: "", telefono: "", email: "", direccion: "", comuna: "", rubro: "", tipo: "proveedor", notas: "", excluido: false, motivo_exclusion: "" };
 
 export default function Proveedores({ esAdmin, proveedores, loading, recargar, notify }) {
+  const [unir, setUnir] = useState(null); // proveedor que se une con otro
   const [form, setForm] = useState(null); // null | objeto en edición
   const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState("");
@@ -68,7 +69,7 @@ export default function Proveedores({ esAdmin, proveedores, loading, recargar, n
               : lista.length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin proveedores</td></tr>
               : lista.map((p) => (
                 <tr key={p.id}>
-                  <td style={{ fontWeight: 500 }}>{p.nombre}{p.rubro && <div className="mini">{p.rubro}</div>}{p.plazo_pago_dias > 0 && <div className="mini">paga a {p.plazo_pago_dias} días{Number(p.descuento_pronto_pago) > 0 ? ` · ${Number(p.descuento_pronto_pago)}% pronto pago` : ""}</div>}
+                  <td style={{ fontWeight: 500 }}>{p.nombre}{p.alias?.length > 0 && <div className="mini" title="Otros nombres: se reconocen como este proveedor">también: {p.alias.slice(0, 3).join(", ")}</div>}{p.rubro && <div className="mini">{p.rubro}</div>}{p.plazo_pago_dias > 0 && <div className="mini">paga a {p.plazo_pago_dias} días{Number(p.descuento_pronto_pago) > 0 ? ` · ${Number(p.descuento_pronto_pago)}% pronto pago` : ""}</div>}
                     {p.excluido && <div><span className="estado estado-warn" title={p.motivo_exclusion || ""}>Excluido del precio vigente</span></div>}</td>
                   <td className="mini">{p.razon_social || "—"}{p.rut ? ` · ${p.rut}` : ""}</td>
                   <td><Estado valor={p.tipo || "proveedor"} /></td>
@@ -78,6 +79,7 @@ export default function Proveedores({ esAdmin, proveedores, loading, recargar, n
                   <td>
                     <div className="actions">
                       <button className="btn btn-ghost btn-sm" onClick={() => setForm({ ...p })}>Editar</button>
+                      {esAdmin && <button className="btn btn-ghost btn-sm" title="Es el mismo proveedor que otro (ej. FERRECOM = MADESUR): se juntan" onClick={() => setUnir(p)}>Unir con…</button>}
                       {esAdmin && <button className="btn btn-danger btn-sm" onClick={() => eliminar(p)}>✕</button>}
                     </div>
                   </td>
@@ -125,6 +127,39 @@ export default function Proveedores({ esAdmin, proveedores, loading, recargar, n
           {campo("notas", "Notas", "Condiciones de pago, vendedor, etc.")}
         </Modal>
       )}
+      {unir && <UnirProveedor origen={unir} proveedores={proveedores} notify={notify} onClose={() => setUnir(null)} onHecho={() => { setUnir(null); recargar?.(); }} />}
     </>
+  );
+}
+
+// Unir dos proveedores que son el mismo: todo lo del que sale pasa al que queda; el nombre que sale queda como alias
+function UnirProveedor({ origen, proveedores, notify, onClose, onHecho }) {
+  const [destino, setDestino] = useState("");
+  const [uso, setUso] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => { api(`/proveedores/${origen.id}/uso`).then(setUso).catch(() => setUso({})); }, [origen.id]);
+  const dest = proveedores.find((p) => String(p.id) === String(destino));
+  const hacer = async () => {
+    if (!dest) return;
+    setEnviando(true);
+    try {
+      await api(`/proveedores/${origen.id}`, { method: "PUT", body: { nombre: dest.nombre } });
+      notify(`✓ ${origen.nombre} se unió con ${dest.nombre}: queda como otro nombre del mismo proveedor`, "success");
+      onHecho();
+    } catch (e) { notify(e.message, "danger"); } finally { setEnviando(false); }
+  };
+  return (
+    <Modal titulo={`Unir ${origen.nombre} con otro proveedor`} onClose={onClose} ancho={520}
+      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className="btn btn-primary" disabled={!dest || enviando} onClick={hacer}>{enviando ? "Uniendo..." : dest ? `Unir con ${dest.nombre}` : "Unir"}</button></>}>
+      <div className="field"><label>¿Con cuál proveedor es el mismo? (queda este nombre)</label>
+        <select value={destino} onChange={(e) => setDestino(e.target.value)}>
+          <option value="">— Elige el proveedor que queda —</option>
+          {proveedores.filter((p) => p.id !== origen.id).map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.razon_social ? ` · ${p.razon_social}` : ""}</option>)}
+        </select></div>
+      {uso && uso.precios != null && <div className="mini" style={{ marginBottom: 8 }}>
+        Pasan a {dest ? dest.nombre : "el que elijas"}: <b>{uso.precios}</b> precios del catálogo · <b>{uso.productos}</b> productos · <b>{uso.compras}</b> compras · <b>{uso.ventas}</b> ventas · <b>{uso.cotizaciones}</b> cotizaciones, y lo aprendido de sus facturas.
+      </div>}
+      <div className="mini">«{origen.nombre}» queda como otro nombre de {dest ? dest.nombre : "ese proveedor"}: si vuelve a aparecer en una factura o planilla, se reconoce solo. Los datos que le falten (RUT, razón social, contacto) se completan con los de {origen.nombre}. Queda en el registro de cambios.</div>
+    </Modal>
   );
 }
