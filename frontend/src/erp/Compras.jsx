@@ -293,7 +293,8 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
   const dadaDeBaja = g.venta?.estado === "anulada" || (g.ordenes.length > 0 && vivas.length === 0);
   const est = g.venta ? estadoCompras(g.venta, { ordenes: vivas.length, recibidas, material_completo: g.venta.material_completo }) : null;
   const sub = g.venta ? [g.venta.orden_compra_cliente && `OC cliente ${g.venta.orden_compra_cliente}`, g.venta.id_solicitud && `ID ${g.venta.id_solicitud}`, g.venta.empresa === "tactics" ? "Tactics" : "Kenott"].filter(Boolean).join(" · ") : "";
-  const accion = est && abrirCuadro && g.venta.estado !== "anulada" && est.accion !== "Ver";
+  const accion = est && abrirCuadro && g.venta.estado !== "anulada" && est.accion !== "Ver"; // hay algo que hacer: botón destacado
+  const puedeCuadro = est && abrirCuadro && g.venta.estado !== "anulada";
   return (
     <>
       <tr className="fila-separador"><td colSpan={7}></td></tr>
@@ -307,8 +308,10 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
         <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
         <td className="price-cell">{fmt(total)}{esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
-        <td>{accion ? <button className={`btn btn-sm ${est.clase === "ok-claro" ? "btn-success" : "btn-primary"}`} title={est.accion} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Gestionar</button>
-          : <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver detalle"}</button>}</td>
+        <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}>
+          {puedeCuadro && <button className={`btn btn-sm ${accion ? (est.clase === "ok-claro" ? "btn-success" : "btn-primary") : "btn-ghost"}`} title={accion ? est.accion : "Abrir el cuadro de compra"} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Gestionar</button>}
+          <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver detalle"}</button>
+        </div></td>
       </tr>
       {abierto && g.venta && <tr className="fila-resumen"><td colSpan={7}>
         <div className="resumen-compras">
