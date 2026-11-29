@@ -68,29 +68,49 @@ const ficha = handler(async (req, res) => {
   } });
 });
 
+// Compara lo leído con la venta: avisos de RUT, montos y si la factura ya está registrada (no guarda nada)
+async function analizar(v, d) {
+  const [cli, params] = await Promise.all([v.cliente_id ? Cliente.findByPk(v.cliente_id) : null, getParametros()]);
+  const emp = datosEmpresa(v.empresa, params);
+  const total = Math.round(Number(d.total) || 0);
+  const falta = Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_facturado || 0));
+  const avisos = [];
+  if (d.rut_emisor && emp.rut && rutLimpio(d.rut_emisor) !== rutLimpio(emp.rut)) avisos.push(`El emisor (${d.rut_emisor}) no es ${emp.corto || v.empresa} (${emp.rut}): ¿se emitió con la otra empresa?`);
+  if (d.rut_receptor && cli?.rut && rutLimpio(d.rut_receptor) !== rutLimpio(cli.rut)) avisos.push(`El RUT del receptor (${d.rut_receptor} ${d.razon_social_receptor || ""}) no corresponde al cliente de la venta (${cli.rut})`);
+  // ¿La factura ya está registrada? (se está subiendo su copia cedible firmada)
+  const yaRegistrada = ["factura", "factura_exenta"].includes(d.tipo) && d.folio ? await Factura.findOne({ where: { numero: String(d.folio).trim(), tipo: "factura" } }) : null;
+  if (yaRegistrada && yaRegistrada.venta_id !== v.id) avisos.push(`La factura ${d.folio} está registrada en otra venta`);
+  else if (yaRegistrada) avisos.push(`La factura ${d.folio} ya está registrada: se guarda como su copia ${d.copia === "cedible" ? "cedible" : "original"} (no se vuelve a sumar)`);
+  if (["factura", "factura_exenta"].includes(d.tipo) && !yaRegistrada) {
+    if (falta <= 0) avisos.push("La venta ya está facturada completa");
+    else if (Math.abs(total - falta) > 2) avisos.push(`Esta factura es por $${total.toLocaleString("es-CL")} y lo que falta facturar de la venta es $${falta.toLocaleString("es-CL")}: quedará como factura parcial o revisa el monto`);
+  }
+  if (d.tipo === "guia" && total && Math.abs(total - Math.round(Number(v.total))) > 2) avisos.push(`La guía es por $${total.toLocaleString("es-CL")} y la venta por $${Math.round(Number(v.total)).toLocaleString("es-CL")}`);
+  if (d.tipo === "guia" && /\d/.test(v.guia_despacho || "") && d.folio && String(v.guia_despacho).replace(/\D/g, "") !== String(d.folio).replace(/\D/g, "")) avisos.push(`La venta ya tiene la guía ${v.guia_despacho}: esta (${d.folio}) la reemplaza`);
+  return { ...d, total, falta_facturar: falta, avisos, ya_registrada: !!yaRegistrada && yaRegistrada.venta_id === v.id };
+}
+
 // Lee el PDF y compara con la venta (no guarda nada todavía)
 const leer = handler(async (req, res) => {
   const v = await Venta.findByPk(req.params.id);
   if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
   if (!req.file) throw new ErrorNegocio("Adjunta el PDF de la factura o guía emitida en el SII");
   const d = await ia.leerDocumentoSII(req.file, firma(req));
-  const [cli, params] = await Promise.all([v.cliente_id ? Cliente.findByPk(v.cliente_id) : null, getParametros()]);
-  const emp = datosEmpresa(v.empresa, params);
-  const total = Math.round(Number(d.total) || 0);
-  const falta = Math.round(Number(v.total) - Number(v.monto_facturado || 0));
-  const avisos = [];
-  if (d.rut_emisor && emp.rut && rutLimpio(d.rut_emisor) !== rutLimpio(emp.rut)) avisos.push(`El emisor (${d.rut_emisor}) no es ${emp.corto || v.empresa} (${emp.rut}): ¿se emitió con la otra empresa?`);
-  if (d.rut_receptor && cli?.rut && rutLimpio(d.rut_receptor) !== rutLimpio(cli.rut)) avisos.push(`El receptor (${d.rut_receptor} ${d.razon_social_receptor || ""}) no coincide con el cliente de la venta (${cli.rut})`);
-  // ¿La factura ya está registrada en esta venta? (se está subiendo su copia cedible firmada)
-  const yaRegistrada = ["factura", "factura_exenta"].includes(d.tipo) && d.folio ? await Factura.findOne({ where: { numero: String(d.folio).trim(), tipo: "factura" } }) : null;
-  if (yaRegistrada && yaRegistrada.venta_id !== v.id) avisos.push(`La factura ${d.folio} está registrada en otra venta`);
-  else if (yaRegistrada) avisos.push(`La factura ${d.folio} ya está registrada: se guarda como su copia ${d.copia === "cedible" ? "cedible" : "original"} (no se vuelve a sumar)`);
-  if (["factura", "factura_exenta"].includes(d.tipo) && !yaRegistrada) {
-    if (falta <= 0) avisos.push("La venta ya está facturada completa");
-    else if (Math.abs(total - falta) > 2) avisos.push(`El total del documento ($${total.toLocaleString("es-CL")}) es distinto a lo que falta facturar ($${falta.toLocaleString("es-CL")}): quedará como factura parcial o revisa el monto`);
-  }
-  if (d.tipo === "guia" && total && Math.abs(total - Math.round(Number(v.total))) > 2) avisos.push(`El total de la guía ($${total.toLocaleString("es-CL")}) es distinto al de la venta ($${Math.round(Number(v.total)).toLocaleString("es-CL")})`);
-  res.json({ ok: true, data: { ...d, total, falta_facturar: falta, avisos, ya_registrada: !!yaRegistrada && yaRegistrada.venta_id === v.id, archivo_token: guardarPendiente(req.file), nombre_archivo: req.file.originalname } });
+  res.json({ ok: true, data: { ...(await analizar(v, d)), archivo_token: guardarPendiente(req.file), nombre_archivo: req.file.originalname } });
+});
+
+// POST /api/ventas/:id/sii/leer-bandeja { bandeja_id } — el documento subido por 📥 Documentos: se usa su lectura (o se lee ahora)
+const leerBandeja = handler(async (req, res) => {
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const DocumentoBandeja = require("../models/DocumentoBandeja");
+  const doc = await DocumentoBandeja.findByPk(Number(req.body?.bandeja_id) || 0);
+  if (!doc) throw new ErrorNegocio("Documento no encontrado", 404);
+  if (doc.documento_venta_id) throw new ErrorNegocio("Este documento ya se registró en una venta");
+  const file = { buffer: Buffer.from(doc.datos), originalname: doc.nombre_archivo, mimetype: doc.mime };
+  let d = doc.lectura?.sii;
+  if (!d) { d = await ia.leerDocumentoSII(file, firma(req)); await doc.update({ lectura: { ...(doc.lectura || {}), sii: d } }); }
+  res.json({ ok: true, data: { ...(await analizar(v, d)), archivo_token: guardarPendiente(file), nombre_archivo: doc.nombre_archivo, bandeja_id: doc.id } });
 });
 
 // Registra: factura -> se agrega a las facturas de la venta (y al IVA); guía -> N° de guía (habilita el despacho)
@@ -141,10 +161,20 @@ const registrar = handler(async (req, res) => {
         recepcion_fecha: recep && /^\d{4}-\d{2}-\d{2}$/.test(b.recepcion_fecha || "") ? b.recepcion_fecha : null, recepcion_lugar: recep ? String(b.recepcion_lugar || "").trim().slice(0, 150) || null : null,
         nombre_archivo: String(archivo.nombre || `${tipo}_${folio}.pdf`).slice(0, 200), mime: archivo.mime, datos: archivo.buf, creado_por: firma(req) }, { transaction: t });
       pendientes.delete(b.archivo_token);
+      // Subido por 📥 Documentos: queda procesado y enlazado a la venta
+      if (b.bandeja_id) {
+        const DocumentoBandeja = require("../models/DocumentoBandeja");
+        const bd = await DocumentoBandeja.findByPk(Number(b.bandeja_id), { transaction: t });
+        const dv = await DocumentoVenta.findOne({ where: { venta_id: v.id, folio }, order: [["id", "DESC"]], attributes: ["id"], transaction: t });
+        if (bd) await bd.update({ venta_id: v.id, clase: "venta", documento_venta_id: dv?.id || null, estado: "procesado", procesado_por: firma(req), procesado_en: new Date(), folio, leyendo: false }, { transaction: t });
+      }
     }
     return v;
   });
-  res.json({ ok: true, data: { id: venta.id, numero: venta.numero, estado_factura: venta.estado_factura, guia: venta.guia_despacho } });
+  // Cedible o guía con el acuse firmado y la venta despachada: se ofrece marcar "Cliente recibió" con los datos del acuse
+  const ofrecer = b.recepcionada && venta.etapa === "despachada" && tipo !== "nota_credito"
+    ? { fecha: /^\d{4}-\d{2}-\d{2}$/.test(b.recepcion_fecha || "") ? b.recepcion_fecha : hoy(), recibido_por: String(b.recibido_por || "").trim() } : null;
+  res.json({ ok: true, data: { id: venta.id, numero: venta.numero, estado_factura: venta.estado_factura, guia: venta.guia_despacho, ofrecer_entrega: ofrecer } });
 });
 
 // POST /api/ventas/:id/oc   (PDF o foto de la OC del cliente) -> lee sus líneas y las guarda para facturar según la OC
@@ -189,4 +219,4 @@ const descargar = async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "No se pudo descargar" }); }
 };
 
-module.exports = { ficha, leer, registrar, descargar, cargarOC, guardarModo };
+module.exports = { ficha, leer, leerBandeja, analizar, registrar, descargar, cargarOC, guardarModo };

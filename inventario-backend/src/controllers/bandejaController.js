@@ -89,9 +89,11 @@ const subir = handler(async (req, res) => {
       if (igual) { out.push({ nombre: p.nombre, repetido: true, id: igual.id, mensaje: `Ya estaba en la bandeja (subido por ${igual.subido_por || "—"})` }); continue; }
       const doc = await DocumentoBandeja.create({
         nombre_archivo: p.nombre, mime: p.lectura ? "application/xml" : f.mimetype || "application/octet-stream", tipo: p.lectura ? "xml" : tipoDe(f),
-        tamano: p.buf.length, hash, datos: p.buf, venta_id: ventaId, nota, subido_por: usuario, leyendo: clase === "compra" && !p.lectura, clase,
+        tamano: p.buf.length, hash, datos: p.buf, venta_id: ventaId, nota, subido_por: usuario, leyendo: clase !== "cotizacion" && !p.lectura, clase,
       });
-      if (clase !== "compra") { /* respaldo de venta o cotización: se procesa a mano (la cotización con su propio lector) */ }
+      // Documento de venta (factura / guía / NC emitida en el SII, original o cedible): se lee y se sugiere la venta
+      if (clase === "venta") require("../services/documentoVentaBandeja").leerEnFondo(doc.id, usuario);
+      else if (clase !== "compra") { /* cotización: se procesa con su propio lector */ }
       else if (p.lectura) await completar(doc, p.lectura); else leerEnFondo(doc.id, usuario);
       out.push({ nombre: p.nombre, id: doc.id });
     }
@@ -108,11 +110,15 @@ const listar = handler(async (req, res) => {
   const ventas = ventaIds.length ? await Venta.findAll({ where: { id: ventaIds }, attributes: ["id", "numero", "cliente_nombre", "empresa"] }) : [];
   const ordenIds = [...new Set(docs.map((d) => d.orden_id).filter(Boolean))];
   const ordenes = ordenIds.length ? await OrdenCompra.findAll({ where: { id: ordenIds }, attributes: ["id", "numero"] }) : [];
+  // Lectura de los documentos de venta (qué es, N°, copia, acuse) para mostrarla en la lista
+  const idsVenta = docs.filter((d) => d.clase === "venta").map((d) => d.id);
+  const siiDe = new Map((idsVenta.length ? await DocumentoBandeja.findAll({ where: { id: idsVenta }, attributes: ["id", "lectura"] }) : [])
+    .filter((x) => x.lectura?.sii).map((x) => { const r = x.lectura.sii; return [x.id, { tipo: r.tipo, folio: r.folio, fecha: r.fecha, total: Math.round(Number(r.total) || 0), copia: r.copia, firmado: !!r.acuse?.firmado, receptor: r.razon_social_receptor || null, oc: r.referencia_oc || null }]; }));
   // Compras abiertas de cada venta, para elegir a cuál pertenece el documento
   const abiertas = ventaIds.length ? await OrdenCompra.findAll({ where: { venta_id: ventaIds, estado: { [Op.notIn]: ["anulada", "recibida"] } }, attributes: ["id", "numero", "venta_id", "proveedor_nombre", "total"], order: [["id", "DESC"]] }) : [];
   const conteo = await DocumentoBandeja.count({ group: ["estado"] });
   res.json({ ok: true, data: {
-    documentos: docs.map((d) => ({ ...d.toJSON(), venta: ventas.find((v) => v.id === d.venta_id) || null, orden_numero: ordenes.find((o) => o.id === d.orden_id)?.numero || null,
+    documentos: docs.map((d) => ({ ...d.toJSON(), sii: siiDe.get(d.id) || null, venta: ventas.find((v) => v.id === d.venta_id) || null, orden_numero: ordenes.find((o) => o.id === d.orden_id)?.numero || null,
       compras_venta: abiertas.filter((o) => o.venta_id === d.venta_id).map((o) => ({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, total: Number(o.total) })) })),
     conteo: Object.fromEntries(conteo.map((c) => [c.estado, Number(c.count)])),
   } });
@@ -147,6 +153,9 @@ const actualizar = handler(async (req, res) => {
   const cambios = {};
   if ("venta_id" in b) cambios.venta_id = Number(b.venta_id) || null;
   if ("nota" in b) cambios.nota = String(b.nota || "").trim().slice(0, 500) || null;
+  // "Es documento de venta": se cambia de clase y se lee como factura / guía emitida
+  let leerVenta = false;
+  if (b.clase === "venta" && d.clase !== "venta" && d.estado === "por_procesar") { Object.assign(cambios, { clase: "venta", leyendo: true, error_lectura: null, sugerencia: null }); leerVenta = true; }
   if (b.estado === "descartado" || b.estado === "por_procesar") {
     if (d.estado === "procesado") throw new ErrorNegocio("Ya está procesado (tiene su compra registrada)");
     cambios.estado = b.estado;
@@ -167,11 +176,12 @@ const actualizar = handler(async (req, res) => {
       cambios.sugerencia = { orden_id: o.id, orden_numero: o.numero, venta_id: o.venta_id, venta_numero: v?.numero || null, cliente: v?.cliente_nombre || null, elegida: true };
       if (o.venta_id) cambios.venta_id = o.venta_id;
     } else cambios.sugerencia = { orden_id: null, venta_id: cambios.venta_id ?? d.venta_id, elegida: true };
-  } else if ("venta_id" in cambios && cambios.venta_id !== d.venta_id) {
+  } else if ("venta_id" in cambios && cambios.venta_id !== d.venta_id && d.clase !== "venta" && !leerVenta) {
     d.venta_id = cambios.venta_id;
     cambios.sugerencia = await sugerir(d, d.proveedor, Number(d.total) ? Number(d.total) / 1.19 : 0);
   }
   await d.update(cambios);
+  if (leerVenta) require("../services/documentoVentaBandeja").leerEnFondo(d.id, firma(req));
   res.json({ ok: true, data: d });
 });
 
@@ -180,7 +190,8 @@ const releer = handler(async (req, res) => {
   const d = await DocumentoBandeja.findByPk(req.params.id, { attributes: SIN_DATOS });
   if (!d) throw new ErrorNegocio("Documento no encontrado", 404);
   await d.update({ leyendo: true, error_lectura: null });
-  leerEnFondo(d.id, firma(req));
+  if (d.clase === "venta") require("../services/documentoVentaBandeja").leerEnFondo(d.id, firma(req));
+  else leerEnFondo(d.id, firma(req));
   res.json({ ok: true });
 });
 

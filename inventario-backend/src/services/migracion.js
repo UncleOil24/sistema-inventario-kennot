@@ -65,6 +65,7 @@ async function migrar() {
   await unirProveedoresV1();
   await guiasTextoV0008V1();
   setTimeout(() => revisionFotosVentaV1().catch((e) => console.error("revisión fotos", e.message)), 90e3);
+  setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
 }
@@ -727,6 +728,74 @@ async function protegerTablas(q) {
   } catch (e) {
     console.warn("⚠ No se pudo activar RLS:", e.message);
   }
+}
+
+// 29-nov-2026 (gerencia): las facturas y guías de venta que se subieron como foto (por 📥 Documentos o como respaldo) y no
+// quedaron registradas se leen y se registran: factura -> se agrega a la venta (N°, fecha, monto); guía -> N° de guía.
+// Estricto: la factura solo se registra si su total cabe en lo que falta facturar y el RUT del receptor no contradice al cliente.
+async function documentosVentaAlDiaV1() {
+  const CLAVE = "documentos_venta_al_dia_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const ia = require("./ia");
+  if (!ia.iaConfigurada?.()) return;
+  const DocumentoVenta = require("../models/DocumentoVenta");
+  const Venta = require("../models/Venta");
+  const Factura = require("../models/Factura");
+  const Cliente = require("../models/Cliente");
+  const [docs] = await sequelize.query(`SELECT d.id FROM documentos_venta d JOIN ventas v ON v.id = d.venta_id
+    WHERE v.estado <> 'anulada' AND (d.mime LIKE 'image/%' OR d.mime = 'application/pdf') AND (
+      (d.tipo IN ('factura', 'cedible') AND NOT EXISTS (SELECT 1 FROM facturas f WHERE f.venta_id = d.venta_id AND f.tipo = 'factura'
+        AND regexp_replace(f.numero, '\\D', '', 'g') <> '' AND ltrim(regexp_replace(f.numero, '\\D', '', 'g'), '0') = ltrim(regexp_replace(COALESCE(d.folio, ''), '\\D', '', 'g'), '0')))
+      OR (d.tipo IN ('guia', 'guia_recepcion') AND COALESCE(v.guia_despacho, '') !~ '[0-9]')
+      OR d.tipo IN ('otro', 'otro_respaldo'))
+    ORDER BY d.id LIMIT 120`);
+  const norm = (f) => String(f || "").replace(/\D/g, "").replace(/^0+/, "");
+  const rut = (r) => String(r || "").replace(/[^0-9kK]/g, "").toUpperCase();
+  const cambios = [];
+  const anotar = (tabla, id, campo, antes, despues, motivo) => sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', :tabla, :id, :campo, :antes, :despues, :motivo, NOW())`,
+    { replacements: { tabla, id, campo, antes: antes ?? null, despues: despues ?? null, motivo } });
+  for (const { id } of docs) {
+    try {
+      const doc = await DocumentoVenta.findByPk(id);
+      const r = await ia.leerDocumentoSII({ buffer: Buffer.from(doc.datos), mimetype: doc.mime, originalname: doc.nombre_archivo }, "Sistema (documentos de venta al día)");
+      const folio = String(r.folio || "").trim();
+      if (!folio || !["factura", "factura_exenta", "guia"].includes(r.tipo)) continue;
+      await sequelize.transaction(async (t) => {
+        const v = await Venta.findByPk(doc.venta_id, { transaction: t, lock: t.LOCK.UPDATE });
+        const cedible = r.copia === "cedible";
+        const firmado = !!r.acuse?.firmado;
+        const fecha = /^\d{4}-\d{2}-\d{2}$/.test(r.fecha || "") ? r.fecha : null;
+        const tipoDoc = r.tipo === "guia" ? (cedible || firmado ? "guia_recepcion" : "guia") : cedible ? "cedible" : "factura";
+        if (r.tipo !== "guia") {
+          const cli = v.cliente_id ? await Cliente.findByPk(v.cliente_id, { transaction: t }) : null;
+          if (r.rut_receptor && cli?.rut && rut(r.rut_receptor) !== rut(cli.rut)) { cambios.push({ venta: v.numero, folio, antes: "foto", despues: "no registrada: el RUT no es del cliente" }); return; }
+          const existe = await Factura.findOne({ where: { numero: folio, tipo: "factura" }, transaction: t });
+          if (existe && existe.venta_id !== v.id) { cambios.push({ venta: v.numero, folio, antes: "foto", despues: "no registrada: la factura está en otra venta" }); return; }
+          if (!existe) {
+            const falta = Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_facturado || 0));
+            const total = Math.round(Number(r.total) || 0);
+            if (!(total > 0) || total > falta + 2) { cambios.push({ venta: v.numero, folio, antes: "foto", despues: `no registrada: total $${total} y falta facturar $${falta}` }); return; }
+            const f = await Factura.create({ venta_id: v.id, numero: folio, fecha: fecha || new Date().toISOString().slice(0, 10), monto: total, notas: "Registrada desde la foto subida (puesta al día)", creado_por: "Sistema" }, { transaction: t });
+            await require("../controllers/ventasController").recalcularFacturas(v, t);
+            await anotar("facturas", f.id, "numero", null, folio, `${v.numero}: factura registrada desde la foto subida (${cedible ? "cedible" : "original"})`);
+            cambios.push({ venta: v.numero, folio, antes: "solo foto", despues: `factura registrada $${total.toLocaleString("es-CL")}` });
+          }
+        } else if (!/\d/.test(v.guia_despacho || "")) {
+          await v.update({ guia_despacho: folio, ...(v.forma_entrega === "factura" || !v.forma_entrega ? { forma_entrega: "guia_factura" } : {}) }, { transaction: t });
+          await anotar("ventas", v.id, "guia_despacho", null, folio, `${v.numero}: N° de guía desde la foto subida`);
+          cambios.push({ venta: v.numero, folio, antes: "solo foto", despues: "N° de guía registrado" });
+        }
+        await doc.update({ tipo: tipoDoc, folio, fecha: doc.fecha || fecha, recepcionada: firmado || doc.recepcionada,
+          recibido_por: firmado ? String(r.acuse?.nombre || "").slice(0, 150) || doc.recibido_por : doc.recibido_por,
+          recepcion_fecha: firmado && /^\d{4}-\d{2}-\d{2}$/.test(r.acuse?.fecha || "") ? r.acuse.fecha : doc.recepcion_fecha,
+          recepcion_lugar: firmado ? String(r.acuse?.recinto || "").slice(0, 150) || doc.recepcion_lugar : doc.recepcion_lugar }, { transaction: t });
+      });
+    } catch (e) { console.error("documento de venta al día", id, e.message); }
+  }
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`,
+    { replacements: { v: JSON.stringify({ fecha: new Date().toISOString(), revisadas: docs.length, cambios }) } });
+  console.log(`Documentos de venta al día: ${docs.length} revisados, ${cambios.length} con cambios`);
 }
 
 module.exports = { migrar };

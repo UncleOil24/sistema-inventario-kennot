@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, imprimirSolicitud } from "./ui";
-import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo } from "./lib";
+import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes } from "./ui";
+import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo, estadoCompras } from "./lib";
 import CuadroCompra, { imprimirCuadro } from "./CuadroCompra";
 import { cuerpoOrden } from "./Compras";
 import { AccionesVenta, PanelFacturas, HistorialVenta, conConfirmacion } from "./Recorrido";
@@ -28,6 +28,7 @@ const FILTROS = {
   entregadas: ["Entregadas", (v) => !anul(v) && v.etapa === "entregada"],
   por_aceptar: ["Por aceptar", (v) => !anul(v) && v.etapa === "registrada"],
   por_facturar: ["Por facturar", (v) => !anul(v) && v.estado_factura !== "facturada"],
+  por_revisar: ["Por revisar (gerencia)", (v) => !anul(v) && v.respaldo?.gerencia && !v.respaldo.gerencia.cerrada],
 };
 const FILTROS_MODO = {
   comercial: ["todas", "por_facturar", "por_ejecutar", "en_compra", "listas", "despachadas", "entregadas"],
@@ -86,21 +87,22 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
   const activas = ventas.filter((v) => v.estado !== "anulada");
   const porCobrar = activas.reduce((s, v) => s + Number(v.total) - Number(v.monto_pagado), 0);
   const cuenta = (...e) => activas.filter((v) => e.includes(v.etapa)).length;
-  const filtros = FILTROS_MODO[modo] || FILTROS_MODO.comercial;
+  const filtros = [...(FILTROS_MODO[modo] || FILTROS_MODO.comercial), ...(esAdmin ? ["por_revisar"] : [])];
   const conFaltantes = activas.filter((v) => v.respaldo?.faltan?.length).length;
   const listadas = ventas.filter(FILTROS[filtro][1]).filter((v) => !soloFaltan || v.respaldo?.faltan?.length);
+  const listActivas = listadas.filter((v) => v.estado !== "anulada");
 
   return (
     <>
       <div className="stats">
-        <div className="stat-card"><div className="stat-label">Ventas listadas</div><div className="stat-value">{activas.length}</div></div>
-        <div className="stat-card"><div className="stat-label">Total (con IVA)</div><div className="stat-value accent">{fmt(activas.reduce((s, v) => s + Number(v.total), 0))}</div></div>
+        <div className="stat-card"><div className="stat-label">Ventas{filtro !== "todas" ? ` · ${FILTROS[filtro][0].toLowerCase()}` : ""}</div><div className="stat-value">{listActivas.length}</div></div>
+        <div className="stat-card"><div className="stat-label">Total (con IVA){filtro !== "todas" ? " del filtro" : ""}</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.total), 0))}</div></div>
         {esAdmin && modo === "finanzas"
-          ? <div className="stat-card"><div className="stat-label">Margen neto</div><div className="stat-value accent">{fmt(activas.reduce((s, v) => s + Number(v.subtotal) - Number(v.costo_total), 0))}</div></div>
-          : <div className="stat-card"><div className="stat-label">{modo === "operativo" ? "Por aceptar" : "En proceso (compra)"}</div><div className="stat-value">{modo === "operativo" ? cuenta("registrada") : cuenta("registrada", "aceptada")}</div></div>}
+          ? <div className="stat-card"><div className="stat-label">Margen neto</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.subtotal) - Number(v.costo_total), 0))}</div></div>
+          : <button type="button" className={`stat-card stat-clic ${filtro === "por_aceptar" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "por_aceptar" ? "todas" : "por_aceptar")}><div className="stat-label">Por aceptar</div><div className="stat-value">{cuenta("registrada")}</div></button>}
         {modo === "finanzas"
           ? <div className="stat-card"><div className="stat-label">Por cobrar</div><div className="stat-value" style={{ color: porCobrar > 0 ? "var(--danger)" : "var(--success)", fontSize: 16 }}>{fmt(porCobrar)}</div></div>
-          : <div className="stat-card"><div className="stat-label">{modo === "operativo" ? "En compra" : "Sin factura (listas)"}</div><div className="stat-value">{modo === "operativo" ? cuenta("aceptada") : activas.filter((v) => ["lista", "despachada", "entregada"].includes(v.etapa) && v.estado_factura !== "facturada").length}</div></div>}
+          : <button type="button" className={`stat-card stat-clic ${filtro === "en_compra" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "en_compra" ? "todas" : "en_compra")}><div className="stat-label">En compra</div><div className="stat-value">{cuenta("aceptada")}</div></button>}
       </div>
 
       <div className="toolbar">
@@ -134,34 +136,28 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>OC / ID</th><th>Etapa</th>{modo !== "operativo" && <th>Factura</th>}<th>Total</th>{modo === "finanzas" && <th>Saldo</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
+          <thead><tr><th>Venta y cliente</th><th>OC / ID</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th>Saldo</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
           <tbody>
-            {loading ? <tr className="empty-row"><td colSpan={11}><span className="spinner"></span>Cargando...</td></tr>
-              : listadas.length === 0 ? <tr className="empty-row"><td colSpan={11}>// sin ventas en este filtro</td></tr>
+            {loading ? <tr className="empty-row"><td colSpan={10}><span className="spinner"></span>Cargando...</td></tr>
+              : listadas.length === 0 ? <tr className="empty-row"><td colSpan={10}>// sin ventas en este filtro</td></tr>
               : listadas.map((v) => {
                 const saldo = Number(v.total) - Number(v.monto_pagado);
                 const vencida = v.estado !== "anulada" && saldo > 0 && v.fecha_vencimiento && v.fecha_vencimiento < new Date().toLocaleDateString("sv-SE");
                 return (
                   <tr key={v.id} className={v.estado === "anulada" ? "fila-anulada" : ""}>
-                    <td className="id-cell">{v.numero}{v.empresa === "tactics" && <div><Estado valor="tactics" /></div>}</td>
-                    <td className="mini">{fecha(v.fecha)}</td>
-                    <td>{v.cliente_nombre || <span className="mini">Sin cliente</span>}</td>
+                    <td className="td-titulo"><div className="venta-titulo" style={{ fontSize: 14 }}><span className={v.estado === "anulada" ? "tachado" : ""}>{v.numero} · {v.cliente_nombre || "Sin cliente"}</span></div>
+                      <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div></td>
                     <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
-                    <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <Etapa valor={v.etapa} />}{v.estado !== "anulada" && <div style={{ marginTop: 3, display: "flex", gap: 3, flexWrap: "wrap" }}>
-                      {modo === "operativo" && ["lista", "despachada", "entregada"].includes(v.etapa) && <EstadoFactura valor={v.estado_factura} />}
-                      {v.estado_pago === "pagada" && !v.respaldo?.completada && <span className="estado estado-ok">Pagada</span>}
-                      <BadgeRespaldo respaldo={v.respaldo} /></div>}</td>
-                    {modo !== "operativo" && <td className="mini"><EstadoFactura valor={v.estado_factura} />{v.documento && <div>{v.documento}</div>}</td>}
+                    <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <EstadoVenta v={v} />}</td>
                     <td className="price-cell">{fmt(v.total)}</td>
                     {modo === "finanzas" && <td className="price-cell" style={{ color: saldo > 0.5 ? "var(--text)" : "var(--text3)" }}>{fmt(saldo)}</td>}
                     {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}</td>}
                     {modo === "finanzas" && <td><Estado valor={v.estado === "anulada" ? "anulada" : v.estado_pago} /></td>}
-                    {modo === "operativo" && <td className="mini">{!v.compras?.ordenes ? <span style={{ color: "var(--warn)" }}>por comprar</span> : `${v.compras.recibidas}/${v.compras.ordenes} recibidas`}</td>}
+                    {modo === "operativo" && <td>{["despachada", "entregada"].includes(v.etapa) ? <span className="mini" style={{ color: "var(--text3)" }}>✓ compras completas</span>
+                      : (() => { const e = estadoCompras(v, v.compras); return <span className={`estado-compras ec-${e.clase}`} style={{ minWidth: 0 }}>{e.texto}{e.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(e.avance * 100)}%` }} /></span>}</span>; })()}</td>}
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>
                       {(() => { const acc = modo === "operativo" && v.estado !== "anulada" ? ACCION_FILA[v.etapa] : modo === "comercial" && v.estado !== "anulada" && v.etapa !== "registrada" && v.estado_factura !== "facturada" ? "Facturar" : null;
                         return <button className={`btn btn-sm ${acc ? "btn-primary" : "btn-ghost"}`} onClick={() => verDetalle(v.id)}>{acc || "Ver"}</button>; })()}
-                      {modo === "operativo" && v.estado !== "anulada" && (v.items || []).length > 0 && <button className="btn btn-ghost btn-sm" title="Imprimir compra cot.: detalle de materiales (solicitud de cotización sencilla)"
-                        onClick={() => imprimirSolicitud(v.items.map((_, k) => ({ venta_id: v.id, indice: k }))).catch((e) => notify(e.message, "danger"))}>🖨</button>}
                     </div></td>
                   </tr>
                 );
@@ -381,11 +377,14 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
     <Modal titulo={`// Venta ${venta.numero}`} onClose={onClose} ancho={780}
       footer={<>
         {esAdmin && venta.estado !== "anulada" && <button className="btn btn-danger" onClick={anular}>Anular venta</button>}
+        {!esAdmin && (puedeOperar || puedeVender) && venta.estado !== "anulada" && <button className="btn btn-ghost" style={{ color: "var(--danger)" }}
+          onClick={() => solicitarGerencia({ accion: "anular_venta", texto: `Anular la venta ${venta.numero} (${venta.cliente_nombre || ""}).`, venta_id: venta.id, notify, onHecho: onCambio })}>Solicitar anulación</button>}
         {anulando && <AnularVenta venta={venta} notify={notify} onClose={() => setAnulando(false)} onHecho={() => { setAnulando(false); onCambio(); }} />}
         <ImprimirVenta venta={venta} esAdmin={esAdmin} verCompras={verCompras} notify={notify} />
         {verCompras && venta.estado !== "anulada" && <button className="btn btn-primary" onClick={() => setCuadro(true)}>Cuadro de compra</button>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
+      <SolicitudesPendientes venta_id={venta.id} esGerencia={esAdmin} notify={notify} onCambio={onCambio} />
       {venta.estado === "anulada" && venta.motivo_anulacion && <div className="aviso">Anulada{venta.anulada_por ? ` por ${venta.anulada_por}` : ""}{venta.anulada_fecha ? ` el ${fecha(venta.anulada_fecha)}` : ""}: {venta.motivo_anulacion}</div>}
       <div className="hist-meta">
         <span>{fecha(venta.fecha)}</span>
@@ -438,7 +437,7 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
         </div>
       )}
       <HistorialVenta venta={venta} />
-      {(modo !== "operativo" || venta.facturas?.length > 0) && <PanelFacturas venta={venta} puedeVender={editaDatos || (puedeVender && modo === "finanzas" && esAdmin)} notify={notify} onCambio={onCambio} />}
+      {(modo !== "operativo" || venta.facturas?.length > 0) && <PanelFacturas venta={venta} esAdmin={esAdmin} puedeVender={editaDatos || (puedeVender && modo === "finanzas" && esAdmin)} notify={notify} onCambio={onCambio} />}
       <div className="table-wrap">
         <table className="table table-compacta">
           <thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th>{verCompras && <th>Costo</th>}{verCompras && <th>Proveedor</th>}<th>Total</th>{puedeCambiar && <th></th>}</tr></thead>
@@ -581,5 +580,20 @@ function RevisionDocumentos({ revision }) {
       {revision.cambios.map((c, i) => <li key={i}><b>{c.venta}</b> · N° {c.folio}: {c.antes} → <b>{c.despues}</b></li>)}
     </ul>}
     {abierto && <div className="mini" style={{ marginTop: 4 }}>Recuerda: tanto la factura como la guía tienen copia original y cedible; la cedible firmada (con acuse de recibo) es la que respalda la entrega. Si alguna quedó mal, ábrela en la venta y usa "cambiar tipo".</div>}
+  </div>;
+}
+
+// Estado de la venta en una sola fila: ENTREGADA · FACTURADA · COMPLETADA · GERENCIA, y qué falta para completar
+function EstadoVenta({ v }) {
+  const r = v.respaldo || {};
+  return <div className="etapa-chips">
+    <Etapa valor={v.etapa} />
+    {v.etapa !== "registrada" && <EstadoFactura valor={v.estado_factura} />}
+    {v.estado_pago === "pagada" && !r.completada && <span className="estado estado-ok">Pagada</span>}
+    {r.completada ? <span className="estado estado-ok">✓ Completada</span> : r.faltan?.length ? <BadgeRespaldo respaldo={r} /> : null}
+    {r.gerencia && (r.gerencia.cerrada
+      ? <span className="estado estado-ok" style={{ background: "#2f7d4f", color: "#fff" }} title={`${r.gerencia.por} · ${fecha(r.gerencia.fecha)}${r.gerencia.nota ? ` · ${r.gerencia.nota}` : ""}`}>✓ Cerrada por gerencia</span>
+      : <span className="estado estado-warn">Gerencia: pendiente</span>)}
+    {r.para_completar?.length > 0 && <span className="falta-completar">Falta: {r.para_completar.join(", ")}</span>}
   </div>;
 }

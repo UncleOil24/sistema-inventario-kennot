@@ -14,6 +14,7 @@ import Licitaciones from "./erp/Licitaciones";
 import Cobranza from "./erp/Cobranza";
 import PorPagar from "./erp/PorPagar";
 import Iva from "./erp/Iva";
+import LibroDocumentos from "./erp/LibroDocumentos";
 import Produccion from "./erp/Produccion";
 import { setRolSesion, api, getToken, setToken, invalidarProductos, lineaDesdeProducto } from "./erp/lib";
 import Login from "./erp/Login";
@@ -495,6 +496,8 @@ const styles = `
     .table:not(.tabla-documento):not(.no-tarjetas) td[data-vacio="1"]:not([colspan]) { display: none !important; }
     .main .table:not(.tabla-documento):not(.no-tarjetas) td[data-label=""] { justify-content: flex-end; }
     .main .table:not(.tabla-documento):not(.no-tarjetas) td:first-child { font-weight: 600; }
+    .main .table:not(.tabla-documento):not(.no-tarjetas) td.td-titulo { display: block; text-align: left; }
+    .main .table:not(.tabla-documento):not(.no-tarjetas) td.td-titulo::before { display: none; }
     .main .table:not(.tabla-documento):not(.no-tarjetas) td > * { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
     .table:not(.tabla-documento):not(.no-tarjetas) td { overflow-wrap: anywhere; }
     .main .table:not(.tabla-documento):not(.no-tarjetas) td .actions, .main .table:not(.tabla-documento):not(.no-tarjetas) td > div[style*="nowrap"] { flex-wrap: wrap !important; justify-content: flex-end; }
@@ -524,6 +527,31 @@ const styles = `
   .avance-punto { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #e6eaee; color: #6b7680; font-weight: 700; margin-bottom: 4px; border: 2px solid #d5dbe0; }
   .avance-venta li.hecho .avance-punto { background: #e3f4e8; color: #1e7b3c; border-color: #2f9e5b; }
   .avance-venta li.hecho { color: #1e7b3c; }
+  .stat-clic { cursor: pointer; text-align: left; font: inherit; }
+  .stat-clic:hover, .stat-clic.activo { border-color: var(--accent); }
+  .venta-titulo { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.3; }
+  .venta-sub { font-size: 11.5px; color: var(--text3); margin-top: 2px; padding-left: 14px; }
+  .tachado { text-decoration: line-through; color: var(--text3); }
+  .estado-compras { display: inline-flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: 12.5px; border: 1px solid transparent; min-width: 150px; }
+  .ec-warn { background: rgba(214,158,46,.16); color: #8a5a00; border-color: rgba(214,158,46,.5); }
+  .ec-info { background: rgba(49,130,206,.13); color: #1f5f99; border-color: rgba(49,130,206,.45); }
+  .ec-ok-claro { background: rgba(47,158,91,.12); color: #217a45; border-color: rgba(47,158,91,.55); }
+  .ec-ok { background: rgba(47,158,91,.22); color: #1b6b3b; border-color: rgba(47,158,91,.6); }
+  .ec-ok-oscuro { background: #2f7d4f; color: #fff; }
+  .ec-neutral { background: var(--surface2); color: var(--text3); border-color: var(--border); }
+  .ec-barra { display: block; height: 4px; background: rgba(0,0,0,.1); border-radius: 3px; overflow: hidden; }
+  .ec-barra span { display: block; height: 100%; background: currentColor; }
+  .fila-resumen td { background: var(--surface2); border-top: none; padding-top: 2px; }
+  .resumen-compras { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--text2); }
+  .sub-encabezado td { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); background: var(--surface); padding-top: 6px; padding-bottom: 6px; }
+  .etapa-chips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .falta-completar { font-size: 11px; color: var(--warn); font-weight: 600; }
+  .para-completar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; padding: 8px 12px; border: 1px dashed var(--border2); border-radius: 10px; margin: 0 0 12px; }
+  .pc-ok { color: var(--success); font-weight: 600; } .pc-falta { color: var(--danger); font-weight: 600; }
+  .gerencia-cierre { padding: 10px 12px; border-radius: 10px; margin: 0 0 12px; border: 2px solid var(--warn); background: rgba(214,158,46,.08); font-size: 13px; }
+  .gerencia-cierre.hecha { border-color: #2f7d4f; background: rgba(47,125,79,.08); }
+  .aviso-sistema { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2000; background: var(--surface, #fff); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 14px; box-shadow: 0 4px 18px rgba(0,0,0,.18); font-size: 13px; display: flex; gap: 10px; align-items: center; }
+  .aviso-sistema button { margin-left: 8px; }
   .salida-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
   .salida-fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .salida-fila > span:first-child { min-width: 110px; font-size: 13px; color: var(--text2); }
@@ -581,6 +609,7 @@ export default function Root() {
   return (
     <>
       <style>{styles}</style>
+      <AvisosSistema />
       {verificando ? (
         <div className="login-wrap"><span className="spinner"></span></div>
       ) : usuario ? (
@@ -600,9 +629,9 @@ const DEPTOS = [
   { id: "comercial", nombre: "Comercial", area: "Área Comercial", roles: ["comercial", "usuario"], secciones: [
     ["inicio", "Inicio"], ["licitaciones", "Merc. Público"], ["cotizaciones", "Cotizaciones"], ["ventas", "Ventas"], ["bandeja", "📥 Documentos"], ["clientes", "Clientes"], ["catalogo", "Catálogo"]] },
   { id: "operativo", nombre: "Operativo", area: "Área Operativa", roles: ["operativo"], secciones: [
-    ["inicio", "Inicio"], ["ventas", "Ventas por ejecutar"], ["compras", "Compras"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
+    ["inicio", "Inicio"], ["ventas", "Ventas"], ["compras", "Compras"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
   { id: "finanzas", nombre: "Finanzas y Control", area: "Área Finanzas y Control", roles: [], secciones: [
-    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
+    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["libro", "Documentos emitidos"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
 ];
 const ROL_TEXTO = { admin: "administrador", gerencia: "gerencia", comercial: "comercial", operativo: "operativo", usuario: "usuario" };
 
@@ -802,13 +831,14 @@ function App({ usuario: usuarioInicial, onLogout }) {
             <Compras notify={showNotif} esAdmin={esGerencia} puedeOperar={puedeOperar} proveedores={proveedores} onPreciosCambio={invalidarProductos}
               abrirOrdenId={ordenAbrir} onAbierta={() => setOrdenAbrir(null)} />
           )}
-          {v === "bandeja" && <Bandeja notify={showNotif} puedeOperar={puedeOperar} proveedores={proveedores} compartidos={compartidos} onCompartidosUsados={() => setCompartidos(null)} />}
+          {v === "bandeja" && <Bandeja notify={showNotif} puedeOperar={puedeOperar} esGerencia={esGerencia} proveedores={proveedores} compartidos={compartidos} onCompartidosUsados={() => setCompartidos(null)} />}
           {v === "proveedores" && (
             <Proveedores esAdmin={esGerencia} proveedores={proveedores} loading={loadingProveedores} recargar={fetchProveedores} notify={showNotif} />
           )}
           {v === "produccion" && esGerencia && <Produccion notify={showNotif} irA={irA} />}
           {v === "por-pagar" && esGerencia && <PorPagar notify={showNotif} />}
           {v === "iva" && esGerencia && <Iva notify={showNotif} />}
+          {v === "libro" && esGerencia && <LibroDocumentos notify={showNotif} verVenta={verVenta} />}
           {v === "cobranza" && esGerencia && <Cobranza notify={showNotif} verVenta={(id) => { setVentaAbrir(id); setView("ventas"); }} irA={irA} />}
           {v === "gastos" && esGerencia && <Gastos notify={showNotif} />}
           {v === "reportes" && esGerencia && <Reportes notify={showNotif} />}
@@ -883,4 +913,31 @@ function App({ usuario: usuarioInicial, onLogout }) {
       )}
     </>
   );
+}
+
+/* global __VERSION__ */
+// Avisos del sistema: "Conectando con el servidor…" cuando tarda, y "Hay una versión nueva · Actualizar" al publicar cambios
+function AvisosSistema() {
+  const [lento, setLento] = useState(false);
+  const [nueva, setNueva] = useState(false);
+  useEffect(() => {
+    const f = (e) => setLento(!!e.detail);
+    window.addEventListener("conexion-lenta", f);
+    return () => window.removeEventListener("conexion-lenta", f);
+  }, []);
+  useEffect(() => {
+    if (!import.meta.env.PROD) return undefined;
+    const revisar = () => fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json())
+      .then((j) => { if (j?.version && j.version !== __VERSION__) setNueva(true); }).catch(() => {});
+    const id = setInterval(revisar, 3 * 60e3);
+    const alVolver = () => { if (document.visibilityState === "visible") revisar(); };
+    document.addEventListener("visibilitychange", alVolver);
+    revisar();
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", alVolver); };
+  }, []);
+  if (!lento && !nueva) return null;
+  return <div className="aviso-sistema">
+    {nueva && <span>Hay una versión nueva del sistema <button className="btn btn-primary btn-sm" onClick={() => window.location.reload()}>Actualizar</button></span>}
+    {lento && !nueva && <span><span className="spinner"></span> Conectando con el servidor…</span>}
+  </div>;
 }

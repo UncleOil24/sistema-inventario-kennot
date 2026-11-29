@@ -44,6 +44,7 @@ const Venta = sequelize.define("Venta", {
   avisos_quitados: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
   nc_total: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // notas de crédito emitidas (con IVA): rebajan lo que debe el cliente
   cierre: { type: DataTypes.JSONB, allowNull: true }, // ficha de cierre al quedar completada
+  cierre_gerencia: { type: DataTypes.JSONB, allowNull: true }, // { por, fecha, nota } revisión final de gerencia (venta terminada)
   estado_factura: { type: DataTypes.STRING(20), allowNull: false, defaultValue: "sin_factura" },
   factura_cerrada: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // Comercial dio la facturación por completa aunque el monto no calce
   monto_facturado: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { DeshacerRegistro, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
-import { api, fmt, fecha, useProductos, descargar, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO } from "./lib";
+import { DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
+import { api, fmt, fecha, useProductos, descargar, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras } from "./lib";
 import DocumentoProveedor from "./DocumentoProveedor";
 import FacturaCompra from "./FacturaCompra";
 import AgruparCompras from "./AgruparCompras";
@@ -93,7 +93,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>N°</th><th>Fecha</th><th>Proveedor</th><th>Factura</th><th>Total</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th colSpan={3}>Venta y cliente</th><th>Órdenes de compra</th><th>Total compras</th><th>Estado de compras</th><th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={7}><span className="spinner"></span>Cargando...</td></tr>
               : ordenes.length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin órdenes de compra</td></tr>
@@ -277,28 +277,45 @@ function RevisarCostoCotizado({ cotizacionId, notify, onClose }) {
 }
 
 function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, revisarCostos }) {
+  const [verAnuladas, setVerAnuladas] = useState(false);
   const vivas = g.ordenes.filter((o) => o.estado !== "anulada");
+  const anuladas = g.ordenes.length - vivas.length;
   const total = vivas.reduce((s, o) => s + Number(o.total), 0);
   const recibidas = vivas.filter((o) => o.estado === "recibida").length;
   const saldo = vivas.filter((o) => o.estado === "recibida").reduce((s, o) => s + Number(o.total) - Number(o.monto_pagado), 0);
   // Venta anulada, o todas sus órdenes anuladas: la fila se ve en gris
   const dadaDeBaja = g.venta?.estado === "anulada" || (g.ordenes.length > 0 && vivas.length === 0);
-  const titulo = g.venta
-    ? <>Venta <strong>{g.venta.numero}</strong> · {g.venta.cliente_nombre || "Sin cliente"}{g.venta.orden_compra_cliente ? ` · OC cliente ${g.venta.orden_compra_cliente}` : ""}{g.venta.id_solicitud ? ` · ID ${g.venta.id_solicitud}` : ""}{g.venta.empresa === "tactics" ? " · Tactics" : ""}</>
-    : <>Compras sueltas (sin venta)</>;
+  const est = g.venta ? estadoCompras(g.venta, { ordenes: vivas.length, recibidas, material_completo: g.venta.material_completo }) : null;
+  const sub = g.venta ? [g.venta.orden_compra_cliente && `OC cliente ${g.venta.orden_compra_cliente}`, g.venta.id_solicitud && `ID ${g.venta.id_solicitud}`, g.venta.empresa === "tactics" ? "Tactics" : "Kenott"].filter(Boolean).join(" · ") : "";
+  const accion = est && abrirCuadro && g.venta.estado !== "anulada" && est.accion !== "Ver";
   return (
     <>
       <tr className="fila-separador"><td colSpan={7}></td></tr>
       <tr className={`fila-grupo${dadaDeBaja ? " grupo-baja" : ""}`} onClick={onToggle} style={{ cursor: "pointer" }}>
-        <td colSpan={3}>{abierto ? "▾" : "▸"} {titulo}{dadaDeBaja && <span className="estado estado-neutral" style={{ marginLeft: 8 }}>{g.venta?.estado === "anulada" ? "Venta anulada" : "Órdenes anuladas"}</span>}
-          {g.venta?.material_completo && <span className="estado estado-ok" style={{ marginLeft: 8, cursor: abrirCuadro ? "pointer" : undefined }} title="Todo el material está comprado: confírmalo en el cuadro de compra" onClick={(e) => { if (abrirCuadro) { e.stopPropagation(); abrirCuadro(g.venta.id); } }}>✓ Material completo · confirmar</span>}</td>
-        <td className="mini">{vivas.length} orden(es) · {recibidas} recibida(s){g.ordenes.length > vivas.length ? ` · ${g.ordenes.length - vivas.length} anulada(s)` : ""}</td>
-        <td className="price-cell">{fmt(total)}</td>
-        <td colSpan={2} className="mini">{recibidas === vivas.length && vivas.length ? "Todo recibido" : `${vivas.length - recibidas} por recibir`}{esAdmin && saldo > 0 ? ` · por pagar ${fmt(saldo)}` : ""}
-          {abrirCuadro && g.venta && g.venta.estado !== "anulada" && <button className="btn btn-ghost btn-sm" style={{ marginLeft: 8 }} title="Cuadro de compra de esta venta: elegir proveedores, crear órdenes, subir facturas" onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Ejecutar acciones de compras</button>}</td>
+        <td colSpan={3} className="td-titulo">
+          {g.venta ? <>
+            <div className="venta-titulo">{abierto ? "▾" : "▸"} <span className={g.venta.estado === "anulada" ? "tachado" : ""}>{g.venta.numero} · {g.venta.cliente_nombre || "Sin cliente"}</span></div>
+            <div className="venta-sub">{sub}</div>
+          </> : <div className="venta-titulo">{abierto ? "▾" : "▸"} Compras sin venta</div>}
+        </td>
+        <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
+        <td className="price-cell">{fmt(total)}{esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
+        <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
+        <td>{accion ? <button className={`btn btn-sm ${est.clase === "ok-claro" ? "btn-success" : "btn-primary"}`} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>{est.accion}</button>
+          : <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver"}</button>}</td>
       </tr>
+      {abierto && g.venta && <tr className="fila-resumen"><td colSpan={7}>
+        <div className="resumen-compras">
+          <span><b>{vivas.length}</b> órdenes activas</span><span><b>{recibidas}</b> recibidas</span><span><b>{vivas.length - recibidas}</b> por recibir</span>
+          {anuladas > 0 && <span style={{ color: "var(--text3)" }}><b>{anuladas}</b> anuladas</span>}
+          <span>Total compras <b>{fmt(total)}</b></span>
+        </div>
+      </td></tr>}
       {abierto && esAdmin && g.venta && vivas.length > 0 && <MargenCompra venta={g.venta} vivas={vivas} revisar={g.venta.cotizacion_id ? () => revisarCostos(g.venta.cotizacion_id) : null} />}
-      {abierto && g.ordenes.map((o) => <FilaOrden key={o.id} o={o} verDetalle={verDetalle} sangria />)}
+      {abierto && g.ordenes.length > 0 && <tr className="sub-encabezado"><td style={{ paddingLeft: 28 }}>N° compra</td><td>Fecha</td><td>Proveedor</td><td>N° factura proveedor</td><td>Total (con IVA)</td><td>Estado</td><td></td></tr>}
+      {abierto && vivas.map((o) => <FilaOrden key={o.id} o={o} verDetalle={verDetalle} sangria />)}
+      {abierto && anuladas > 0 && <tr><td colSpan={7} className="mini" style={{ paddingLeft: 28 }}><button className="link mini" onClick={() => setVerAnuladas(!verAnuladas)}>{verAnuladas ? "▾" : "▸"} {anuladas} anulada{anuladas === 1 ? "" : "s"} {verAnuladas ? "· ocultar" : "· ver"}</button></td></tr>}
+      {abierto && verAnuladas && g.ordenes.filter((o) => o.estado === "anulada").map((o) => <FilaOrden key={o.id} o={o} verDetalle={verDetalle} sangria />)}
     </>
   );
 }
@@ -473,7 +490,9 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
 
   const imprimir = () => imprimirHTML(nombreArchivo("Orden de compra", orden.numero, orden.proveedor_nombre, orden.venta?.numero || orden.venta_numero, orden.venta?.cliente_nombre || orden.venta_cliente), cuerpoOrden(orden));
   // Un solo botón: un borrador se descarta (gerencia lo elimina; si no, queda anulado); una compra enviada o recibida se anula
-  const quitar = () => (orden.estado === "borrador" && esAdmin ? eliminar() : anular());
+  const quitar = () => (orden.estado === "borrador" && esAdmin ? eliminar() : orden.estado !== "borrador" && !esAdmin
+    ? solicitarGerencia({ accion: "anular_compra", texto: `Anular la compra ${orden.numero} (${orden.proveedor_nombre}).`, orden_id: orden.id, notify, onHecho: () => onCambio?.(false) })
+    : anular());
 
   return (
     <Modal titulo={`// Compra ${orden.numero}`} onClose={onClose} ancho={960}
@@ -481,12 +500,13 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
         <button className="btn btn-ghost" onClick={imprimir}>🖨 Imprimir</button>
         {orden.estado === "borrador" && puedeOperar && <button className="btn btn-ghost" onClick={onEditar}>Editar</button>}
         {orden.estado === "recibida" && puedeOperar && !(Number(orden.monto_pagado) > 0) && <button className="btn btn-ghost" title="Si esta compra cubre productos de varias ventas, o se cargó a la venta equivocada" onClick={() => setRepartirAbierto(true)}>Repartir entre ventas</button>}
-        {puedeOperar && orden.estado !== "anulada" && <button className="btn btn-ghost" style={{ color: "var(--danger)" }} onClick={quitar}>{orden.estado === "borrador" ? "Descartar" : "Anular"}</button>}
+        {puedeOperar && orden.estado !== "anulada" && <button className="btn btn-ghost" style={{ color: "var(--danger)" }} onClick={quitar}>{orden.estado === "borrador" ? "Descartar" : esAdmin ? "Anular" : "Solicitar anulación"}</button>}
         {orden.estado === "borrador" && puedeOperar && <button className="btn btn-success" onClick={recibir}>✓ Marcar recibida</button>}
         {orden.estado !== "anulada" && puedeOperar && !(orden.documentos || []).length && <button className="btn btn-primary" onClick={() => setSubir(true)}>⇪ Subir factura</button>}
-        {orden.estado === "recibida" && puedeOperar && <DeshacerRegistro orden_id={orden.id} notify={notify} onHecho={() => { onCambio?.(); onClose(); }} />}
+        {orden.estado === "recibida" && puedeOperar && <DeshacerRegistro orden_id={orden.id} esGerencia={esAdmin} notify={notify} onHecho={() => { onCambio?.(); if (esAdmin) onClose(); }} />}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
+      <SolicitudesPendientes orden_id={orden.id} esGerencia={esAdmin} notify={notify} onCambio={() => onCambio?.(false)} />
       <div className="hist-meta">
         <span>{fecha(orden.fecha)}</span>
         <span>{orden.proveedor_nombre}</span>
@@ -495,8 +515,10 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
         {orden.grupo?.length > 1 && <span className="estado estado-info" title="Misma factura repartida entre ventas: se paga junta">Factura repartida: {orden.grupo.map((g) => `${g.numero}${g.venta_numero ? ` (${g.venta_numero})` : " (sin venta)"}`).join(" + ")}</span>}
         {orden.empresa && <span>{orden.empresa === "kenott" ? "Kenott" : "Tactics"}</span>}
         <span title="Tipo de pago">{nombreTipoPago(orden.tipo_pago)}</span>
-        {orden.fecha_recepcion && <span>Recibida {fecha(orden.fecha_recepcion)}</span>}
-        {orden.fecha_vencimiento && <span>Vence {fecha(orden.fecha_vencimiento)}</span>}
+        {orden.fecha_recepcion && <span title="Fecha en que se registró en el sistema">Registrada {fecha(orden.fecha_recepcion)}</span>}
+        {/* Contado o tarjeta/línea de la empresa: al proveedor queda pagada; solo el crédito del proveedor tiene vencimiento */}
+        {orden.tipo_pago === "credito_proveedor" ? orden.fecha_vencimiento && <span>Vence {fecha(orden.fecha_vencimiento)}{orden.fecha_factura ? " (desde la fecha de la factura)" : ""}</span>
+          : orden.estado === "recibida" && <span style={{ color: "var(--success)" }}>Pagada al comprar</span>}
         {orden.creado_por && <span>Por {orden.creado_por}</span>}
         <Estado valor={orden.estado} />
       </div>
@@ -527,7 +549,7 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
           {orden.documentos.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => descargar(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo).catch((e) => notify(e.message, "danger"))}>📄 Factura {d.folio} ({d.nombre_archivo})</button>)}
         </div>
       )}
-      {(orden.estado === "recibida" || (orden.notas_credito || []).length > 0) && <NotasCreditoCompra orden={orden} puede={puedeOperar} notify={notify} onCambio={() => onCambio(false)} />}
+      {(orden.estado === "recibida" || (orden.notas_credito || []).length > 0) && <NotasCreditoCompra orden={orden} puede={puedeOperar} esAdmin={esAdmin} notify={notify} onCambio={() => onCambio(false)} />}
       {subir && <FacturaCompra orden={orden} notify={notify} onClose={() => setSubir(false)} onListo={() => onCambio(true)} />}
       {repartirAbierto && <RepartirCompra orden={orden} notify={notify} onClose={() => setRepartirAbierto(false)} onListo={() => { setRepartirAbierto(false); onCambio(false); }} />}
       {orden.estado !== "anulada" && puedeOperar && (
@@ -585,7 +607,7 @@ export function cuerpoOrden(orden) {
 }
 
 // Notas de crédito del proveedor: rebajan lo por pagar de la compra y el IVA crédito del mes
-function NotasCreditoCompra({ orden, puede, notify, onCambio }) {
+function NotasCreditoCompra({ orden, puede, esAdmin, notify, onCambio }) {
   const ncs = orden.notas_credito || [];
   const [form, setForm] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -596,6 +618,7 @@ function NotasCreditoCompra({ orden, puede, notify, onCambio }) {
     finally { setGuardando(false); }
   };
   const quitar = async (nc) => {
+    if (!esAdmin) return solicitarGerencia({ accion: "quitar_nc_compra", texto: `Quitar la nota de crédito ${nc.folio} de ${orden.numero}.`, orden_id: orden.id, datos: { nc_id: nc.id }, referencia: `${orden.numero} · NC ${nc.folio}`, notify, onHecho: onCambio });
     if (!(await confirmar(`¿Quitar la nota de crédito ${nc.folio} (${fmt(nc.total)})?`, { titulo: "Quitar nota de crédito", boton: "Quitar", peligro: true }))) return;
     try { await api(`/ordenes-compra/${orden.id}/nota-credito/${nc.id}`, { method: "DELETE" }); notify("Nota de crédito quitada"); onCambio(); }
     catch (e) { notify(e.message, "danger"); }

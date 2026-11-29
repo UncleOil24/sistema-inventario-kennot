@@ -23,7 +23,12 @@ export const setToken = (t) => {
 export async function authFetch(url, opciones = {}) {
   const token = getToken();
   const headers = { ...(opciones.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-  const res = await fetch(url, { ...opciones, headers });
+  // Si el servidor tarda (estaba dormido o la red está lenta) se avisa "Conectando con el servidor…"
+  const lento = setTimeout(() => window.dispatchEvent(new CustomEvent("conexion-lenta", { detail: true })), 5000);
+  let res;
+  try { res = await fetch(url, { ...opciones, headers }); }
+  catch { throw new Error("No hay conexión con el servidor. Revisa internet y reintenta en unos segundos."); }
+  finally { clearTimeout(lento); window.dispatchEvent(new CustomEvent("conexion-lenta", { detail: false })); }
   if (res.status === 401 && !url.includes("/api/auth/login")) {
     let msg = "Tu sesión expiró";
     try { msg = (await res.clone().json()).error || msg; } catch { /* sin cuerpo */ }
@@ -251,3 +256,18 @@ export function textoCompra(estado, ordenes = []) {
 }
 // Etiqueta corta de la empresa (para marcar cuando se juntan ventas de Kenott y Tactics)
 export const EMP_CORTA = { kenott: "Kenott", tactics: "Tactics" };
+
+// Estado de compras de una venta, igual en Compras, Ventas e Inicio: { texto, clase, accion, avance (0-1) }
+export function estadoCompras(venta, compras = {}) {
+  const ordenes = Number(compras.ordenes) || 0; const recibidas = Number(compras.recibidas) || 0;
+  if (!venta || venta.estado === "anulada") return { texto: "Venta anulada", clase: "neutral", accion: "Ver" };
+  if (["registrada", "aceptada"].includes(venta.etapa)) {
+    if (compras.material_completo || venta.material_completo) return { texto: "Material completo · confirmar", clase: "ok-claro", accion: "Confirmar productos listos" };
+    if (!ordenes) return { texto: "Sin órdenes", clase: "warn", accion: "Crear órdenes" };
+    return { texto: `En compra · ${recibidas} de ${ordenes} recibida${ordenes === 1 ? "" : "s"}`, clase: "info", accion: "Abrir cuadro de compra", avance: recibidas / ordenes };
+  }
+  if (venta.etapa === "lista") return { texto: "Material listo", clase: "ok", accion: "Ver" };
+  if (venta.etapa === "despachada") return { texto: "Despachada", clase: "ok-oscuro", accion: "Ver" };
+  if (venta.etapa === "entregada") return { texto: "Entregada", clase: "ok-oscuro", accion: "Ver" };
+  return { texto: venta.etapa || "—", clase: "neutral", accion: "Ver" };
+}

@@ -163,8 +163,9 @@ const getVentas = handler(async (req, res) => {
     compras.set(o.venta_id, c);
   }
   const resp = await require("../services/respaldoVenta").respaldos(data);
+  const completas = new Set((await require("../services/cuadroCompra").materialCompleto(data.filter((v) => ["registrada", "aceptada"].includes(v.etapa) && compras.has(v.id)).map((v) => v.id)).catch(() => [])).map((x) => x.id));
   res.json({ ok: true, data: data.map((v) => {
-    const c = compras.get(v.id) || { ordenes: 0, recibidas: 0 };
+    const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id) };
     return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null };
   }) });
 });
@@ -1377,6 +1378,79 @@ const subirRespaldo = handler(async (req, res) => {
   res.status(201).json({ ok: true, data: { id: d.id } });
 });
 
+// POST /api/ventas/:id/cierre-gerencia { nota, reabrir } — revisión final de gerencia de una venta completada
+const cierreGerencia = handler(async (req, res) => {
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const b = req.body || {};
+  if (b.reabrir) {
+    const motivo = String(b.nota || "").trim();
+    if (!motivo) throw new ErrorNegocio("Indica por qué se reabre");
+    await v.update({ cierre_gerencia: null });
+    await HistorialVenta.anotar(v, "paso", "Gerencia reabrió la revisión final", req, null, motivo);
+    return res.json({ ok: true, data: null });
+  }
+  const r = (await require("../services/respaldoVenta").respaldos([v])).get(v.id);
+  if (!r?.completada) throw new ErrorNegocio(`La venta aún no está completada (falta: ${(r?.para_completar || []).join(", ") || "entregar, facturar y cobrar"})`);
+  const cierre = { por: firma(req), fecha: new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }), nota: String(b.nota || "").trim().slice(0, 500) || null };
+  await v.update({ cierre_gerencia: cierre });
+  await HistorialVenta.anotar(v, "paso", "✓ Cerrada por gerencia (revisión final)", req, null, cierre.nota);
+  res.json({ ok: true, data: cierre });
+});
+
+// GET /api/ventas/libro-documentos?empresa=kenott|tactics — facturas, guías y notas de crédito emitidas, con avisos de folios
+const libroDocumentos = handler(async (req, res) => {
+  const ventas = await Venta.findAll({ where: { estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "cliente_nombre", "empresa", "total", "nc_total", "monto_pagado", "estado_pago", "guia_despacho", "forma_entrega", "despacho_fecha", "fecha", "etapa"], raw: true });
+  const vmap = new Map(ventas.map((v) => [v.id, v]));
+  const [facturas, docs] = await Promise.all([
+    require("../models/Factura").findAll({ attributes: ["id", "venta_id", "numero", "fecha", "monto", "tipo", "referencia", "notas"], raw: true }),
+    require("../models/DocumentoVenta").findAll({ attributes: ["venta_id", "tipo", "folio", "recepcionada"], raw: true }),
+  ]);
+  const nf = (x) => String(x || "").replace(/\D/g, "").replace(/^0+/, "");
+  const fotos = (vid, folio, tipos) => docs.filter((d) => d.venta_id === vid && tipos.includes(d.tipo) && (!d.folio || nf(d.folio) === nf(folio))).map((d) => d.tipo);
+  const filas = [];
+  for (const f of facturas) {
+    const v = vmap.get(f.venta_id); if (!v) continue;
+    const nc = f.tipo === "nota_credito";
+    const ft = fotos(v.id, f.numero, nc ? ["nota_credito"] : ["factura", "cedible"]);
+    filas.push({ tipo: nc ? "nota_credito" : "factura", folio: f.numero, fecha: f.fecha, empresa: v.empresa || "kenott", venta_id: v.id, venta: v.numero, cliente: v.cliente_nombre,
+      monto: Math.round(Number(f.monto)), referencia: f.referencia || null, estado: nc ? (/rebaja/i.test(f.notas || "") ? "rebaja la venta" : "anula/corrige factura") : v.estado_pago === "pagada" ? "cobrada" : v.estado_pago === "parcial" ? "pago parcial" : "por cobrar",
+      original: ft.includes("factura") || ft.includes("nota_credito"), cedible: ft.includes("cedible") });
+  }
+  const hoyS = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+  for (const v of ventas) {
+    if (!/\d/.test(v.guia_despacho || "")) continue;
+    const ft = fotos(v.id, v.guia_despacho, ["guia", "guia_recepcion"]);
+    const facturada = facturas.some((f) => f.venta_id === v.id && f.tipo !== "nota_credito");
+    const fechaG = v.despacho_fecha || v.fecha;
+    // Factura de una guía: a más tardar el día 10 del mes siguiente
+    const limite = (() => { const d = new Date(`${String(fechaG).slice(0, 10)}T12:00:00`); d.setMonth(d.getMonth() + 1, 10); return d.toISOString().slice(0, 10); })();
+    filas.push({ tipo: "guia", folio: v.guia_despacho, fecha: fechaG, empresa: v.empresa || "kenott", venta_id: v.id, venta: v.numero, cliente: v.cliente_nombre, monto: Math.round(Number(v.total)),
+      estado: facturada ? "facturada" : hoyS > limite ? "sin factura (atrasada)" : `sin factura (hasta ${limite})`, original: ft.includes("guia"), cedible: ft.includes("guia_recepcion"), factura_limite: facturada ? null : limite });
+  }
+  const empresa = ["kenott", "tactics"].includes(req.query.empresa) ? req.query.empresa : null;
+  const lista = filas.filter((x) => !empresa || x.empresa === empresa).sort((a, b) => (a.tipo + a.empresa).localeCompare(b.tipo + b.empresa) || Number(nf(b.folio)) - Number(nf(a.folio)));
+  // Avisos: folios repetidos y saltos de numeración (por empresa y tipo)
+  const avisos = [];
+  const grupos = new Map();
+  for (const x of lista) { const k = `${x.empresa}|${x.tipo}`; grupos.set(k, [...(grupos.get(k) || []), x]); }
+  const NOMBRE = { factura: "Factura", guia: "Guía", nota_credito: "Nota de crédito" };
+  for (const [k, xs] of grupos) {
+    const [emp, tipo] = k.split("|");
+    const quien = `${NOMBRE[tipo]}s ${emp === "tactics" ? "Tactics" : "Kenott"}`;
+    const nums = xs.map((x) => Number(nf(x.folio))).filter((n) => n > 0);
+    const vistos = new Map();
+    for (const x of xs) { const n = nf(x.folio); vistos.set(n, [...(vistos.get(n) || []), x.venta]); }
+    for (const [n, vs] of vistos) if (vs.length > 1) avisos.push({ tipo: "repetido", texto: `${quien}: el N° ${n} está ${vs.length} veces (${vs.join(", ")})` });
+    const orden = [...new Set(nums)].sort((a, b) => a - b);
+    const faltan = [];
+    for (let i = 1; i < orden.length; i++) if (orden[i] - orden[i - 1] > 1 && orden[i] - orden[i - 1] <= 30) for (let n = orden[i - 1] + 1; n < orden[i]; n++) faltan.push(n);
+    if (faltan.length) avisos.push({ tipo: "salto", texto: `${quien}: no están en el sistema los N° ${faltan.slice(0, 15).join(", ")}${faltan.length > 15 ? "…" : ""} (¿anulados, de otra venta o falta registrarlos?)` });
+  }
+  for (const x of lista.filter((x) => x.tipo === "guia" && x.estado === "sin factura (atrasada)")) avisos.push({ tipo: "guia", texto: `Guía ${x.folio} (${x.venta}) sin factura: debía facturarse hasta el ${x.factura_limite}` });
+  res.json({ ok: true, data: { documentos: lista, avisos } });
+});
+
 // GET /api/ventas/revision-documentos  — resultado de la revisión de fotos ya subidas (una vez)
 const revisionDocumentos = handler(async (req, res) => {
   const [[p]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = 'revision_fotos_venta_v1'`);
@@ -1488,5 +1562,5 @@ module.exports = {
   aceptarVenta, confirmarVenta, despacharVenta, entregarVenta, retrocederEtapa, agregarFactura, quitarFactura, listarFacturas, recalcularFacturas, montoConIva, cerrarFacturacion,
   verVenta, SIN_PROVEEDOR,
   getVentas, getVenta, crearVenta, ventaDesdeCotizacion, anularVenta, registrarCobro, actualizarDatos,
-  revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
+  libroDocumentos, cierreGerencia, revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
 };

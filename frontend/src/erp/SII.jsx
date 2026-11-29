@@ -1,7 +1,7 @@
 // Facturas y guías emitidas en el portal gratuito del SII: ficha para copiar los datos y lectura del PDF emitido.
 // El sistema no se conecta al SII ni guarda la clave ni la firma electrónica.
 import { useState, useEffect } from "react";
-import { Modal } from "./ui";
+import { Modal, confirmar } from "./ui";
 import { api, fmt, fecha, subirArchivo, descargar } from "./lib";
 import { Recortador, esImagen, encuadrarSolo } from "./Respaldo";
 
@@ -94,9 +94,22 @@ const TIPOS = { factura: "Factura", factura_exenta: "Factura exenta", guia: "Gu�
 // Subir un documento de la venta (factura, guía o nota de crédito; original o copia cedible firmada). Se lee solo,
 // pero TODO queda editable antes de guardar. Las fotos se encuadran solas y se pueden ajustar.
 // inicial: { tipo, copia, recepcionada } para cuando se sube algo específico (ej. "cedible de la 161")
-export function SubirSII({ venta, notify, onClose, onHecho, inicial = null }) {
+export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, bandeja = null }) {
   const [leyendo, setLeyendo] = useState(false);
   const [d, setD] = useState(null);
+  const conLectura = (r) => {
+    const firmado = !!r.acuse?.firmado;
+    setD({ ...r, copia: inicial?.copia || r.copia || "original", tipo: inicial?.tipo && r.tipo !== "nota_credito" ? inicial.tipo : r.tipo,
+      recepcionada: inicial?.recepcionada ?? firmado, recibido_por: r.acuse?.nombre || "", recepcion_fecha: r.acuse?.fecha || "", recepcion_lugar: r.acuse?.recinto || "",
+      nc_efecto: "reemplaza", referencia: r.referencia_factura || "" });
+  };
+  // Documento subido por 📥 Documentos: se usa su lectura (ya hecha al subirlo)
+  useEffect(() => {
+    if (!bandeja) return;
+    setLeyendo(true);
+    api(`/ventas/${venta.id}/sii/leer-bandeja`, { method: "POST", body: { bandeja_id: bandeja.id } }).then(conLectura)
+      .catch((e) => notify(e.message, "danger")).finally(() => setLeyendo(false));
+  }, [bandeja?.id, venta.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [archivo, setArchivo] = useState(null);
   const [recortar, setRecortar] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -106,11 +119,7 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null }) {
     try {
       const a = esImagen(f) ? await encuadrarSolo(f) : f;
       setArchivo(a);
-      const r = await subirArchivo(`/ventas/${venta.id}/sii/leer`, a);
-      const firmado = !!r.acuse?.firmado;
-      setD({ ...r, copia: inicial?.copia || r.copia || "original", tipo: inicial?.tipo && r.tipo !== "nota_credito" ? inicial.tipo : r.tipo,
-        recepcionada: inicial?.recepcionada ?? firmado, recibido_por: r.acuse?.nombre || "", recepcion_fecha: r.acuse?.fecha || "", recepcion_lugar: r.acuse?.recinto || "",
-        nc_efecto: "reemplaza", referencia: r.referencia_factura || "" });
+      conLectura(await subirArchivo(`/ventas/${venta.id}/sii/leer`, a));
     } catch (e) { notify(e.message, "danger"); }
     finally { setLeyendo(false); }
   };
@@ -123,10 +132,15 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null }) {
   const registrar = async () => {
     setGuardando(true);
     try {
-      await api(`/ventas/${venta.id}/sii/registrar`, { method: "POST", body: { tipo: d.tipo, folio: d.folio, fecha: d.fecha, monto: d.total, archivo_token: d.archivo_token,
+      const r = await api(`/ventas/${venta.id}/sii/registrar`, { method: "POST", body: { tipo: d.tipo, folio: d.folio, fecha: d.fecha, monto: d.total, archivo_token: d.archivo_token,
         copia: d.copia, recepcionada: d.recepcionada, recibido_por: d.recibido_por, recepcion_fecha: d.recepcion_fecha, recepcion_lugar: d.recepcion_lugar,
-        nc_efecto: d.nc_efecto, referencia: d.referencia } });
-      notify(`✓ ${TIPOS[d.tipo]} N° ${d.folio}${d.copia === "cedible" ? " (cedible)" : ""} guardada`);
+        nc_efecto: d.nc_efecto, referencia: d.referencia, bandeja_id: bandeja?.id || d.bandeja_id || null } });
+      notify(`✓ ${TIPOS[d.tipo]} N° ${d.folio}${d.copia === "cedible" ? " (cedible)" : ""} registrada en ${venta.numero}`);
+      // Acuse firmado y venta despachada: ¿se marca "Cliente recibió" con los datos del acuse?
+      if (r?.ofrecer_entrega && await confirmar(`El documento trae el acuse de recibo firmado${r.ofrecer_entrega.recibido_por ? ` por ${r.ofrecer_entrega.recibido_por}` : ""} el ${fecha(r.ofrecer_entrega.fecha)}.\n¿Marcar ${venta.numero} como entregada (cliente recibió)?`, { titulo: "Cliente recibió", boton: "Sí, marcar entregada" })) {
+        try { await api(`/ventas/${venta.id}/entregar`, { method: "POST", body: r.ofrecer_entrega }); notify(`✓ ${venta.numero} entregada`); }
+        catch (e) { notify(e.message, "danger"); }
+      }
       onHecho();
     } catch (e) { notify(e.message, "danger"); }
     finally { setGuardando(false); }
@@ -139,7 +153,8 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null }) {
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
         <button className="btn btn-primary" disabled={guardando || !d.folio || d.tipo === "otro"} onClick={registrar}>{guardando ? "Guardando..." : "Guardar en la venta"}</button>
       </>}>
-      {!d ? (
+      {!d && bandeja ? <div className="mini"><span className="spinner"></span> {leyendo ? "Leyendo el documento subido..." : "No se pudo leer el documento"}</div>
+      : !d ? (
         <div className="field">
           <label>Foto o PDF del documento{inicial?.titulo ? ` · ${inicial.titulo}` : ""}</label>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
