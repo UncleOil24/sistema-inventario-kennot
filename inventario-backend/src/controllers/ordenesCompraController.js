@@ -358,7 +358,76 @@ const quitarNotaCreditoCompra = handler(async (req, res) => {
   res.json({ ok: true });
 });
 
-module.exports = { notaCreditoCompra, quitarNotaCreditoCompra,
+// POST /api/ordenes-compra/:id/linea/:k  { accion: "modificar" | "no_vino" | "quitar", cantidad, factor, precio, no_vino, motivo }
+// Corrige un solo producto de una compra ya registrada (también compras antiguas): cantidad de la factura, presentación
+// ("1 de la factura = N"), precio; lo que no vino vuelve a "por comprar"; quitar un producto que no corresponde.
+// Recalcula la compra (neto, IVA, total, pagos automáticos), el costo de la venta y el precio de ese proveedor en el catálogo.
+const modificarLinea = handler(async (req, res) => {
+  const b = req.body || {};
+  const k = Number(req.params.k);
+  const motivo = String(b.motivo || "").trim();
+  const firma_ = require("../middlewares/auth").firma(req);
+  const out = await sequelize.transaction(async (t) => {
+    const o = await OrdenCompra.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!o) throw new ErrorNegocio("Compra no encontrada", 404);
+    if (o.estado === "anulada") throw new ErrorNegocio("La compra está anulada");
+    const items = [...(o.items || [])];
+    const it = items[k];
+    if (!it) throw new ErrorNegocio("Producto no encontrado en la compra");
+    const antesNeto = Number(it.cantidad) * Number(it.precio);
+    let nuevo = null; let noVino = null; let texto = "";
+    if (b.accion === "quitar") {
+      texto = `quitó ${it.nombre} (${it.cantidad} × $${Math.round(Number(it.precio))})`;
+    } else if (b.accion === "no_vino") {
+      const n = Number(b.no_vino);
+      if (!(n > 0) || n > Number(it.cantidad)) throw new ErrorNegocio(`Indica cuántos no vinieron (máximo ${it.cantidad})`);
+      nuevo = { ...it, cantidad: Number(it.cantidad) - n };
+      noVino = { producto_id: it.producto_id, nombre: it.nombre, cantidad: n, pedido: Number(it.cantidad) };
+      texto = `${it.nombre}: no vinieron ${n} (queda ${nuevo.cantidad})`;
+    } else {
+      const cant = Number(b.cantidad); const factor = Number(b.factor) > 0 ? Number(b.factor) : 1; const precio = Number(b.precio);
+      if (!(cant > 0) || !(precio >= 0)) throw new ErrorNegocio("Indica la cantidad y el precio de la factura");
+      nuevo = { ...it, cantidad: Math.round(cant * factor * 1000) / 1000, precio: Math.round(precio / factor * 100) / 100,
+        ...(factor !== 1 ? { presentacion: `${cant} × ${factor} ${it.unidad || ""} a $${Math.round(precio).toLocaleString("es-CL")}`.trim() } : {}) };
+      texto = `${it.nombre}: ${it.cantidad} × $${Math.round(Number(it.precio))} → ${factor !== 1 ? `${cant} × ${factor} = ` : ""}${nuevo.cantidad} × $${nuevo.precio}`;
+    }
+    const nuevos = nuevo && nuevo.cantidad > 0 ? items.map((x, n) => (n === k ? nuevo : x)) : items.filter((_, n) => n !== k);
+    const delta = Math.round(antesNeto - (nuevo ? nuevo.cantidad * nuevo.precio : 0));
+    const ivaD = Number(o.subtotal) > 0 ? Math.round(delta * Number(o.iva) / Number(o.subtotal)) : Math.round(delta * 0.19);
+    const antes = { subtotal: Math.round(Number(o.subtotal)), total: Math.round(Number(o.total)) };
+    if (delta) await OrdenCompra.quitarPagosAutomaticos(o, t);
+    await o.reload({ transaction: t });
+    const cambios = { items: nuevos, ...(delta ? { subtotal: Number(o.subtotal) - delta, iva: Number(o.iva) - ivaD, total: Number(o.total) - delta - ivaD } : {}) };
+    if (noVino) cambios.no_vinieron = [...(o.no_vinieron || []).filter((x) => Number(x.producto_id) !== Number(it.producto_id)), noVino];
+    await o.update(cambios, { transaction: t, hooks: !!delta }); // con cambio de monto: contado / crédito empresa vuelve a quedar pagada por el total
+    await o.reload({ transaction: t });
+    if (Number(o.monto_pagado) > Number(o.total)) await OrdenCompra.update({ monto_pagado: Number(o.total), estado_pago: "pagada" }, { where: { id: o.id }, transaction: t, hooks: false });
+    // Costo de la línea en la venta y precio de este proveedor en el catálogo
+    if (nuevo && b.accion === "modificar" && it.producto_id) {
+      if (o.venta_id) {
+        const v = await Venta.findByPk(o.venta_id, { transaction: t, lock: t.LOCK.UPDATE });
+        if (v) {
+          const vi = (v.items || []).map((x) => (Number(x.producto_id) === Number(it.producto_id) ? { ...x, costo: nuevo.precio } : x));
+          await v.update({ items: vi, costo_total: Math.round(require("../services/cuadroCompra").costoItems(vi)) }, { transaction: t });
+        }
+      }
+      if (o.documento) await sequelize.query(`UPDATE precios_proveedor SET precio = :p WHERE producto_id = :pid AND upper(trim(proveedor)) = upper(trim(:prov)) AND documento ILIKE :doc`,
+        { replacements: { p: nuevo.precio, pid: it.producto_id, prov: o.proveedor_nombre || "", doc: `%${String(o.documento).replace(/[%_]/g, "")}%` }, transaction: t });
+      if (Number(b.factor) > 1) await require("../services/presentaciones").aprender({ proveedor: o.proveedor_nombre, codigo_proveedor: it.codigo_proveedor || null, descripcion: it.descripcion_proveedor || it.nombre, producto_id: it.producto_id, factor: Number(b.factor), usuario: firma_ }, t).catch(() => {});
+    }
+    await require("../services/precios").registrar({ usuario: firma_, tabla: "ordenes_compra", registro_id: o.id, campo: "items", antes: `${antes.subtotal} neto / ${antes.total} total`, despues: `${Math.round(Number(o.subtotal))} neto / ${Math.round(Number(o.total))} total`, motivo: `${o.numero}: ${texto}${motivo ? ` · ${motivo}` : ""}`.slice(0, 480) }, t);
+    if (o.venta_id) { const v = await Venta.findByPk(o.venta_id, { transaction: t }); if (v) await require("../models/HistorialVenta").anotar(v, "paso", `Corrigió ${o.numero}: ${texto}`, req, t, motivo || null); }
+    return { orden: o, texto, antes, despues: { subtotal: Math.round(Number(o.subtotal)), total: Math.round(Number(o.total)) } };
+  });
+  if (b.accion === "modificar") {
+    const it = (out.orden.items || [])[k];
+    const prod = it?.producto_id ? await require("../models/Producto").findByPk(it.producto_id) : null;
+    if (prod) await require("../services/precios").recalcular(prod, { usuario: firma_, motivo: `Corrección de ${out.orden.numero}` }).catch(() => {});
+  }
+  res.json({ ok: true, data: { texto: out.texto, antes: out.antes, despues: out.despues } });
+});
+
+module.exports = { modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };

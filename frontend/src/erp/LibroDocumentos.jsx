@@ -33,7 +33,7 @@ export default function LibroDocumentos({ notify, verVenta }) {
                 <td className="id-cell">{x.folio}{x.referencia ? <div className="mini">corrige {x.referencia}</div> : null}</td>
                 <td className="mini">{fecha(x.fecha)}</td>
                 <td><b>{x.venta}</b> · {x.cliente || "—"}</td>
-                <td className="price-cell" style={{ color: x.monto < 0 ? "var(--danger)" : undefined }}>{fmt(x.monto)}</td>
+                <td className="price-cell" style={{ color: x.monto < 0 ? "var(--danger)" : undefined }}>{x.monto == null ? "—" : fmt(x.monto)}</td>
                 <td><span className={`estado estado-${/atrasada/.test(x.estado) ? "danger" : /por cobrar|sin factura|parcial/.test(x.estado) ? "warn" : /cobrada|facturada/.test(x.estado) ? "ok" : "neutral"}`}>{x.estado}</span></td>
                 <td className="mini">{x.original ? "📎 original" : "—"}{x.cedible ? ` · 📎 ${x.tipo === "guia" ? "recepcionada" : "cedible"}` : ""}</td>
               </tr>

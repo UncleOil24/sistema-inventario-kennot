@@ -86,7 +86,7 @@ async function analizar(v, d) {
     else if (Math.abs(total - falta) > 2) avisos.push(`Esta factura es por $${total.toLocaleString("es-CL")} y lo que falta facturar de la venta es $${falta.toLocaleString("es-CL")}: quedará como factura parcial o revisa el monto`);
   }
   if (d.tipo === "guia" && total && Math.abs(total - Math.round(Number(v.total))) > 2) avisos.push(`La guía es por $${total.toLocaleString("es-CL")} y la venta por $${Math.round(Number(v.total)).toLocaleString("es-CL")}`);
-  if (d.tipo === "guia" && /\d/.test(v.guia_despacho || "") && d.folio && String(v.guia_despacho).replace(/\D/g, "") !== String(d.folio).replace(/\D/g, "")) avisos.push(`La venta ya tiene la guía ${v.guia_despacho}: esta (${d.folio}) la reemplaza`);
+  if (d.tipo === "guia" && /\d/.test(v.guia_despacho || "") && d.folio && !require("../services/respaldoVenta").guiasDe(v.guia_despacho).includes(String(d.folio).replace(/\D/g, "").replace(/^0+/, ""))) avisos.push(`La venta ya tiene la guía ${v.guia_despacho}: esta (${d.folio}) se suma como otra guía`);
   return { ...d, total, falta_facturar: falta, avisos, ya_registrada: !!yaRegistrada && yaRegistrada.venta_id === v.id };
 }
 
@@ -139,7 +139,11 @@ const registrar = handler(async (req, res) => {
       await recalcularFacturas(v, t);
       }
     } else if (tipo === "guia") {
-      if (!/\d/.test(String(v.guia_despacho || "")) || !cedible) await v.update({ guia_despacho: folio, ...(v.forma_entrega === "factura" ? { forma_entrega: "guia_factura" } : {}) }, { transaction: t });
+      // La guía se suma a las que ya tiene la venta (una venta puede llevar varias guías)
+      const { guiasDe, textoGuias } = require("../services/respaldoVenta");
+      const actuales = guiasDe(v.guia_despacho);
+      const nuevas = guiasDe(folio);
+      if (nuevas.some((g) => !actuales.includes(g))) await v.update({ guia_despacho: textoGuias([...actuales, ...nuevas]), ...(v.forma_entrega === "factura" || !v.forma_entrega ? { forma_entrega: "guia_factura" } : {}) }, { transaction: t });
     } else if (tipo === "nota_credito") {
       // Nota de crédito: rebaja (descuento, devolución: la venta vale menos) o reemplaza (anula una factura que se vuelve a emitir)
       const monto = Math.abs(Math.round(Number(b.monto) || 0));

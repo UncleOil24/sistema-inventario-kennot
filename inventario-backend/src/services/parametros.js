@@ -29,6 +29,9 @@ const DEFAULTS = {
   meses_precio_antiguo: "6",
   vigencia_cotizacion_dias: "5",    // si la cotización del proveedor no dice hasta cuándo vale        // un precio más viejo que esto se marca para volver a cotizar
   dias_seguimiento: "5",            // días sin respuesta para llamar al cliente
+  // Consumo del sistema (gerencia, 29-nov-2026): botones Activado / Pausado
+  mp_automatico: "no",              // "si": revisa Mercado Público solo (11:00 y 16:00) con IA y manda el resumen
+  mantener_despierto: "si",         // "si": el servidor no se duerme de 8:00 a 21:00, lunes a sábado
   respaldo_email: "",               // a dónde llega el respaldo semanal
   ultimo_respaldo: "",
   mp_palabras: "ferreteria, materiales de construccion, materiales construccion, cemento, pintura, gasfiteria, electricidad, electrico, herramientas, maderas, madera, fierro, mantencion, mantenimiento, reparacion, aseo y ornato, articulos de ferreteria, insumos de construccion, candados, cerrajeria, tuberia, pvc, ceramica, sanitario",

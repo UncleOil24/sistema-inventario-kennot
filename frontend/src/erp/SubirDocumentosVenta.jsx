@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { encuadrarSolo } from "./Respaldo";
 import { PresentacionLinea, presentacionParaEnviar, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor } from "./ui";
-import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar } from "./ui";
+import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, GastoVenta } from "./ui";
 import { TIPOS_PAGO } from "./lib";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, hoyISO, envaseEnFactura } from "./lib";
 
@@ -11,6 +11,7 @@ import { api, fmt, subirArchivo, useProductos, invalidarProductos, hoyISO, envas
 const TIPOS_GASTO = [["flete", "Flete / despacho"], ["combustible", "Combustible / peajes"], ["comision", "Comisión"], ["general", "Otro gasto"]];
 
 export default function SubirDocumentosVenta({ venta, lineas: lineasVenta = [], ordenes = [], proveedores = [], notify, onClose }) {
+  const [sinDoc, setSinDoc] = useState(false);
   const productos = useProductos();
   const [archivos, setArchivos] = useState([]);
   const [docs, setDocs] = useState([]);       // [{ archivo, estado: leyendo|leido|error|guardado|omitido, res, enc, lineas, como, gasto, error, resultado }]
@@ -107,6 +108,8 @@ export default function SubirDocumentosVenta({ venta, lineas: lineasVenta = [], 
         </div>
 <div className="aviso-clave" style={{ marginTop: 8 }}>⚠ Cada factura se sube <strong>una sola vez</strong> al sistema. Si sirve a varias ventas, se reparte al subirla (en "Para:" de cada línea) o después con "Repartir entre ventas" en la compra. Subirla de nuevo duplica el monto y el IVA.</div>
         <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={async (e) => { const fs = [...(e.target.files || [])]; setArchivos(await Promise.all(fs.map((f) => encuadrarSolo(f)))); }} style={{ marginTop: 10 }} />
+        <div className="mini" style={{ marginTop: 10 }}>¿Un gasto sin boleta ni factura (pionetas, flete, bencina)? <button className="btn btn-gasto btn-sm" onClick={() => setSinDoc(true)}>💲 Gasto sin documento</button></div>
+        {sinDoc && <GastoVenta ventas={[venta]} notify={notify} onClose={() => setSinDoc(false)} onListo={() => { setSinDoc(false); notify("✓ Gasto registrado"); }} inicial={{ venta_id: venta.id, empresa: venta.empresa, tipo_documento: "ninguno", tipo: "mano_obra" }} />}
         {archivos.length > 0 && <ul className="mini" style={{ margin: "8px 0 0 18px" }}>{archivos.map((a) => <li key={a.name}>{a.name}</li>)}</ul>}
       </Modal>
     );

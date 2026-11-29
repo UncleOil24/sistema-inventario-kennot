@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, GastoVenta } from "./ui";
-import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo } from "./lib";
+import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo, TIPOS_GASTO } from "./lib";
 import SubirDocumentosVenta from "./SubirDocumentosVenta";
 import { conConfirmacion } from "./Recorrido";
 
@@ -26,6 +26,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   const [buscar, setBuscar] = useState(null); // índice de la línea donde se busca precio
   const [yaDe, setYaDe] = useState(null); // línea que ya se compró pero quedó conectada con otra
   const [nuevoGasto, setNuevoGasto] = useState(false);
+  const [editarLista, setEditarLista] = useState(false);
   const [elegir, setElegir] = useState(null); // { l } una línea · { ls } las marcadas
 
   const cargar = useCallback(async () => {
@@ -40,6 +41,9 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   if (!data) return <Modal titulo="// Cuadro de compra" onClose={onClose} ancho="min(1600px, 98vw)"><Cargando /></Modal>;
   const { venta, sugerencias, resumen_proveedores, totales, ordenes, gastos } = data;
   const anulada = venta.estado === "anulada";
+  // Venta ya con el material listo (o despachada / entregada): el cuadro queda solo de consulta; gerencia puede "Editar compras"
+  const yaLista = !anulada && ["lista", "despachada", "entregada"].includes(venta.etapa);
+  const soloVer = anulada || (yaLista && !editarLista);
   const porComprar = lineas.filter((l) => l.estado === "por_comprar");
   const borradores = ordenes.filter((o) => o.estado === "borrador");
 
@@ -141,14 +145,26 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
       footer={<>
         <button className="btn btn-ghost" onClick={imprimir}>🖨 Imprimir</button>
         <button className="btn btn-ghost" onClick={excelCuadro}>↓ Excel del cuadro</button>
-        {!anulada && borradores.length > 0 && <button className="btn btn-ghost" disabled={ocupado} onClick={descartar}>Descartar borradores ({borradores.length})</button>}
-        {!anulada && <button className="btn btn-primary" onClick={() => setSubir(true)}>⇪ Subir facturas y boletas</button>}
+        {!soloVer && borradores.length > 0 && <button className="btn btn-ghost" disabled={ocupado} onClick={descartar}>Descartar borradores ({borradores.length})</button>}
+        {!anulada && <button className="btn btn-gasto" onClick={() => setNuevoGasto(true)}>💲 Agregar gasto</button>}
+        {!soloVer && <button className="btn btn-primary" onClick={() => setSubir(true)}>⇪ Subir facturas y boletas</button>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
       <div className="cuadro-imprimible">
+        {yaLista && (() => {
+          const etapaTxt = { lista: "Material listo", despachada: "Venta despachada", entregada: "Venta entregada" }[venta.etapa];
+          const fecha_ = venta.entrega_fecha || venta.despacho_fecha || venta.lista_fecha;
+          return <div className="panel cuadro-cerrado">
+            <strong>✓ {etapaTxt}{fecha_ ? ` el ${String(fecha_).slice(0, 10).split("-").reverse().join("-")}` : ""}</strong>
+            <span className={`estado estado-${venta.estado_factura === "facturada" ? "ok" : "warn"}`}>{venta.estado_factura === "facturada" ? `Facturada${venta.facturas?.length ? ` (N° ${venta.facturas.join(", ")})` : ""}` : "Por facturar"}</span>
+            {venta.etapa === "entregada" && <span className={`estado estado-${venta.estado_pago === "pagada" ? "ok" : "warn"}`}>{venta.estado_pago === "pagada" ? "Pagada" : "Por cobrar"}</span>}
+            <span className="mini">Compras terminadas: solo detalle.</span>
+            {esAdmin && <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setEditarLista(!editarLista)}>{editarLista ? "Volver al detalle" : "✎ Editar compras"}</button>}
+          </div>;
+        })()}
         {venta.orden_compra_cliente && <div className="mini">OC del cliente: <strong>{venta.orden_compra_cliente}</strong></div>}
 
-        {!anulada && totales.todo_comprado && ["registrada", "aceptada"].includes(venta.etapa) && (
+        {!soloVer && totales.todo_comprado && ["registrada", "aceptada"].includes(venta.etapa) && (
           <div className="panel" style={{ borderColor: "var(--success)", background: "rgba(47,158,91,0.07)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <strong style={{ color: "var(--success)" }}>✓ Todo el material está comprado o en stock</strong>
             <span className="mini">Confirma para que la venta pase a "Material listo" y Operativo pueda hacerla salir.</span>
@@ -156,7 +172,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>
         )}
 
-        {!anulada && porComprar.length > 0 && (
+        {!soloVer && porComprar.length > 0 && (
           <div className="panel">
             <div className="panel-titulo">Sugerencia para lo que falta comprar ({porComprar.length} productos)</div>
             <div className="mini" style={{ marginBottom: 6 }}>Solo es una ayuda: antes de cambiar muestra "producto: antes → después". Lo que eliges a mano en cada línea es lo que va a la orden.</div>
@@ -164,7 +180,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>
         )}
 
-        {!anulada && (
+        {!soloVer && (
           <div className="panel barra-seleccion">
             {sel.size ? <strong>{sel.size} marcado(s) · {fmt(marcadas.reduce((a, l) => a + (Number(l.total_compra) || 0), 0))} neto</strong> : <strong style={{ color: "var(--warn)" }}>{AVISO_SEL} ↓</strong>}
             {porComprar.length > 0 && <button className="btn btn-ghost btn-sm" title="Marca todos los productos que faltan comprar" onClick={() => setSel(new Set(porComprar.map((l) => l.indice)))}>☑ Marcar todo lo por comprar ({porComprar.length})</button>}
@@ -179,17 +195,17 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         <div className="table-wrap">
           <table className="table table-compacta">
             <thead><tr>
-              <th><input type="checkbox" disabled={anulada} checked={lineas.length > 0 && lineas.every((l) => sel.has(l.indice))} onChange={(e) => setSel(e.target.checked ? new Set(lineas.map((l) => l.indice)) : new Set())} title="Marcar todo (las órdenes se crean solo con lo que falta comprar)" /></th>
+              {!soloVer && <th><input type="checkbox" disabled={soloVer} checked={lineas.length > 0 && lineas.every((l) => sel.has(l.indice))} onChange={(e) => setSel(e.target.checked ? new Set(lineas.map((l) => l.indice)) : new Set())} title="Marcar todo (las órdenes se crean solo con lo que falta comprar)" /></th>}
               <th className="col-desc">Producto</th><th>Cant.</th><th>Comprar con</th><th>Compra unit.</th><th>Total compra</th><th>Venta unit.</th><th>Margen</th><th>Estado</th>
             </tr></thead>
             <tbody>
               {lineas.map((l) => {
                 const [txt, tono] = ESTADO_LINEA[l.estado] || [l.estado, "neutral"];
-                const bloqueada = anulada || l.estado === "comprado" || l.estado === "stock";
+                const bloqueada = soloVer || l.estado === "comprado" || l.estado === "stock";
                 const real = l.estado === "comprado" ? l.compras.find((c) => c.estado === "recibida") : null;
                 return (
                   <tr key={l.indice} className={l.estado === "stock" ? "fila-stock" : !(l.compra_unit > 0) ? "fila-alerta" : ""}>
-                    <td><input type="checkbox" disabled={anulada} checked={sel.has(l.indice)} onChange={() => toggle(l.indice)} /></td>
+                    {!soloVer && <td><input type="checkbox" disabled={soloVer} checked={sel.has(l.indice)} onChange={() => toggle(l.indice)} /></td>}
                     <td>{l.nombre}<div className="mini">{l.codigo ? `N° ${l.codigo}` : ""}</div>
                       {l.caso === "similar" && l.nombre_catalogo && l.nombre_catalogo !== l.nombre && <div className="mini" style={{ color: "var(--warn)" }} title="Los precios de las opciones son de este producto del catálogo: revisa que cumpla lo que pidió el cliente">precios de: {l.nombre_catalogo}</div>}
                       {l.complemento_de && <div className="mini" style={{ color: "var(--accent)" }}>↳ complemento de: {l.complemento_de}</div>}</td>
@@ -227,14 +243,15 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                     {l.complemento_de ? <td className="mini" title="Va con otra línea: no tiene precio propio, su costo es de la venta">complemento</td> :
                     <td className="mini" style={{ color: l.margen < 0 ? "var(--danger)" : undefined }}>{fmt(l.margen)} · {l.margen_pct}%
                       {l.compra_unit > 0 && l.compra_unit > l.venta_unit && <div><span className="estado estado-danger" title="El precio de compra es mayor que el de venta">⚠ pérdida</span><div style={{ color: "var(--danger)" }}>revisar unidad / presentación del costo</div></div>}
-                      {l.compra_unit > 0 && l.venta_unit > 0 && l.margen_pct >= 75 && <div style={{ color: "var(--warn)" }}>⚠ margen muy alto: revisar unidad / presentación</div>}</td>}
+                      {l.compra_unit > 0 && l.venta_unit > 0 && l.margen_pct >= 75 && <div style={{ color: "var(--warn)" }}>⚠ margen muy alto: revisar unidad / presentación</div>}
+                      {Number(l.total_compra) > Number(totales.venta) && Number(totales.venta) > 0 && <div style={{ color: "var(--danger)", fontWeight: 700 }}>⚠ este producto cuesta más que toda la venta: revisar precio / presentación (¿tambor, saco, caja?)</div>}</td>}
                     <td>
                       <span className={`estado estado-${tono}`}>{txt}</span>
-                      {l.stock > 0 && <div className="mini">{l.stock} de stock{l.stock < l.cantidad ? ` · faltan ${l.cantidad - l.stock}` : ""}{!anulada && <> · <button className="link mini" onClick={() => quitarStock(l)}>deshacer</button></>}</div>}
-                      {!anulada && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" title="Se cubre con lo que hay en bodega (va en gastos generales: costo $0 para la venta)" onClick={() => okStock(l)}>OK stock</button></div>}
+                      {l.stock > 0 && <div className="mini">{l.stock} de stock{l.stock < l.cantidad ? ` · faltan ${l.cantidad - l.stock}` : ""}{!soloVer && <> · <button className="link mini" onClick={() => quitarStock(l)}>deshacer</button></>}</div>}
+                      {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" title="Se cubre con lo que hay en bodega (va en gastos generales: costo $0 para la venta)" onClick={() => okStock(l)}>OK stock</button></div>}
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})
-                        {!anulada && <div><button className="link mini" onClick={() => comprarConOtro(l)}>Comprar con otro proveedor</button></div>}</div>}
-                      {!anulada && ["por_comprar", "parcial"].includes(l.estado) && (ordenes || []).some((o) => o.estado !== "anulada") && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
+                        {!soloVer && <div><button className="link mini" onClick={() => comprarConOtro(l)}>Comprar con otro proveedor</button></div>}</div>}
+                      {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && (ordenes || []).some((o) => o.estado !== "anulada") && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
                       {l.compras.map((c) => <div key={c.id + c.numero}><button className="link mini" onClick={() => irACompra?.(c.id)}>{c.numero} {c.proveedor}</button></div>)}
                     </td>
                   </tr>
@@ -245,7 +262,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         </div>
         <div className="mini">★ = más barato. Las fechas son las del último precio de cada proveedor. Cambiar el proveedor cambia el costo y el margen de la venta.</div>
 
-        {!anulada && <div style={{ margin: "10px 0" }}><button className="btn btn-ghost btn-sm" title="Bencina, flete, comisión u otro gasto del proyecto (con o sin documento)" onClick={() => setNuevoGasto(true)}>+ Gasto de la venta</button></div>}
+        {!anulada && <div style={{ margin: "12px 0" }}><button className="btn btn-gasto" title="Bencina, flete, comisión, pionetas u otro gasto de la venta (con o sin documento)" onClick={() => setNuevoGasto(true)}>💲 + Agregar gasto <span className="mini">(flete, bencina, pionetas…)</span></button></div>}
         {nuevoGasto && <GastoVenta ventas={[venta]} notify={notify} onClose={() => setNuevoGasto(false)} onListo={() => { setNuevoGasto(false); cargar(); }} inicial={{ venta_id: venta.id, empresa: venta.empresa }} />}
         {(ordenes.length > 0 || gastos.length > 0) && (
           <div className="panel">
@@ -261,7 +278,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                   </tr>
                 ))}
                 {gastos.map((g) => (
-                  <tr key={`g${g.id}`}><td className="mini">Gasto</td><td>{g.descripcion}</td><td className="mini">{g.comprobante || "—"}</td><td><span className="estado estado-neutral">{g.tipo}</span></td><td className="price-cell compra">{fmt(g.monto)}</td></tr>
+                  <tr key={`g${g.id}`}><td className="mini">Gasto</td><td>{g.descripcion}</td><td className="mini">{g.comprobante || "—"}</td><td><span className="estado estado-neutral">{TIPOS_GASTO[g.tipo] || g.tipo}</span><div className="mini">{Number(g.iva) > 0 ? `factura · IVA ${fmt(g.iva)} (crédito)` : "sin documento o boleta · no recupera IVA"}</div></td><td className="price-cell compra">{fmt(g.monto)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -270,7 +287,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
 
         <div className="panel">
           <div className="resumen-utilidad">
-            <div><span className="stat-label">Compra planificada</span><strong>{fmt(totales.compra)}</strong><span className="mini">neto</span></div>
+            <div><span className="stat-label">Compra planificada</span><strong style={{ color: totales.compra > totales.venta ? "var(--danger)" : undefined }}>{fmt(totales.compra)}</strong><span className="mini">{totales.compra > totales.venta ? "⚠ revisar: supera la venta (algún costo mal cargado)" : "neto"}</span></div>
             <div><span className="stat-label">Comprado (facturas y boletas)</span><strong>{fmt(totales.compras_real)}</strong><span className="mini">recibido</span></div>
             <div><span className="stat-label">Total venta</span><strong>{fmt(totales.venta)}</strong><span className="mini">neto</span></div>
             <div><span className="stat-label">Gastos de la venta</span><strong>−{fmt(totales.gastos)}</strong><span className="mini">flete, combustible, otros</span></div>

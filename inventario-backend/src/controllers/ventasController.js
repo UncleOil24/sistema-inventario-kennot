@@ -211,7 +211,7 @@ const getVenta = handler(async (req, res) => {
   const documentos = await DocumentoVenta.findAll({ where: { venta_id: venta.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "createdAt", "creado_por", "recepcionada", "recibido_por", "recepcion_fecha", "recepcion_lugar"], order: [["id", "ASC"]] });
   // Ficha de cierre: se guarda una vez, cuando la venta queda completada (entregada, facturada y pagada)
   if (respaldo?.completada && !venta.cierre) await venta.update({ cierre: await fichaCierre(venta, pagos) }).catch(() => {});
-  res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs }, ...extra } });
+  res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs, material_completo: ["registrada", "aceptada"].includes(venta.etapa) ? (await require("../services/cuadroCompra").materialCompleto([venta.id]).catch(() => [])).length > 0 : undefined }, ...extra } });
 });
 
 // Ficha de cierre de una venta completada: vendido, comprado real, gastos, utilidad real, días y documentos
@@ -524,7 +524,9 @@ async function datosCuadro(venta) {
     .map((x) => { const f = provMap.get(x.proveedor); return { ...x, total: redondear(x.total), contacto: f ? [f.contacto, f.telefono, f.email].filter(Boolean).join(" · ") : null }; });
 
   return {
-      venta: { id: venta.id, numero: venta.numero, cliente_nombre: venta.cliente_nombre, fecha: venta.fecha, estado: venta.estado, orden_compra_cliente: venta.orden_compra_cliente, id_solicitud: venta.id_solicitud, etapa: venta.etapa, empresa: venta.empresa },
+      venta: { id: venta.id, numero: venta.numero, cliente_nombre: venta.cliente_nombre, fecha: venta.fecha, estado: venta.estado, orden_compra_cliente: venta.orden_compra_cliente, id_solicitud: venta.id_solicitud, etapa: venta.etapa, empresa: venta.empresa,
+        estado_factura: venta.estado_factura, estado_pago: venta.estado_pago, entrega_fecha: venta.entrega_fecha, despacho_fecha: venta.despacho_fecha, lista_fecha: venta.lista_fecha,
+        facturas: (await Factura.findAll({ where: { venta_id: venta.id, tipo: "factura" }, attributes: ["numero"], raw: true }).catch(() => [])).map((f) => f.numero) },
       lineas, sugerencias, resumen_proveedores,
       totales: (() => {
         // Utilidad con lo ya comprado (facturas y boletas) + lo planificado de lo que falta comprar
@@ -1165,7 +1167,10 @@ const salidaVenta = conVenta(async (v, req, t) => {
   exigirEtapa(v, "lista");
   const b = req.body || {};
   const forma = FORMAS[b.forma] ? b.forma : formaDe(v);
-  const guia = forma === "factura" ? null : String(b.guia || v.guia_despacho || "").trim() || null;
+  // Varias guías: "185 y 186", "185-186", "185, 186" → "185, 186"
+  const { guiasDe, textoGuias } = require("../services/respaldoVenta");
+  const guiaTxt = String(b.guia || v.guia_despacho || "").trim();
+  const guia = forma === "factura" ? null : guiasDe(guiaTxt).length ? textoGuias(guiasDe(guiaTxt)) : guiaTxt || null;
   const facturas = await Factura.count({ where: { venta_id: v.id, tipo: "factura" }, transaction: t });
   const falta = forma === "factura" && !facturas ? "la factura (esta venta se entrega sin guía): Comercial debe emitirla primero"
     : forma !== "factura" && !tieneGuia(guia) ? "el N° de guía de despacho (solo números o el folio del SII)" : null;
@@ -1427,14 +1432,16 @@ const libroDocumentos = handler(async (req, res) => {
   }
   const hoyS = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
   for (const v of ventas) {
-    if (!/\d/.test(v.guia_despacho || "")) continue;
-    const ft = fotos(v.id, v.guia_despacho, ["guia", "guia_recepcion"]);
+    const { guiasDe } = require("../services/respaldoVenta");
+    for (const g of guiasDe(v.guia_despacho)) {
+    const ft = fotos(v.id, g, ["guia", "guia_recepcion"]);
     const facturada = facturas.some((f) => f.venta_id === v.id && f.tipo !== "nota_credito");
     const fechaG = v.despacho_fecha || v.fecha;
     // Factura de una guía: a más tardar el día 10 del mes siguiente
     const limite = (() => { const d = new Date(`${String(fechaG).slice(0, 10)}T12:00:00`); d.setMonth(d.getMonth() + 1, 10); return d.toISOString().slice(0, 10); })();
-    filas.push({ tipo: "guia", folio: v.guia_despacho, fecha: fechaG, empresa: v.empresa || "kenott", venta_id: v.id, venta: v.numero, cliente: v.cliente_nombre, monto: Math.round(Number(v.total)),
+    filas.push({ tipo: "guia", folio: g, fecha: fechaG, empresa: v.empresa || "kenott", venta_id: v.id, venta: v.numero, cliente: v.cliente_nombre, monto: null,
       estado: facturada ? "facturada" : hoyS > limite ? "sin factura (atrasada)" : `sin factura (hasta ${limite})`, original: ft.includes("guia"), cedible: ft.includes("guia_recepcion"), factura_limite: facturada ? null : limite });
+    }
   }
   const empresa = ["kenott", "tactics"].includes(req.query.empresa) ? req.query.empresa : null;
   const lista = filas.filter((x) => !empresa || x.empresa === empresa).sort((a, b) => (a.tipo + a.empresa).localeCompare(b.tipo + b.empresa) || Number(nf(b.folio)) - Number(nf(a.folio)));

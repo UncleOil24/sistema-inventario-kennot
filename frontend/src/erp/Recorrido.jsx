@@ -1,7 +1,8 @@
 // Acciones del recorrido de una venta (una OC = una venta):
 // Operativo acepta y confirma (productos listos) → Comercial factura (una o varias facturas) → Operativo despacha → entregada.
 import { useState } from "react";
-import { api, fmt, fecha, hoyISO, descargar } from "./lib";
+import { api, fmt, fecha, hoyISO } from "./lib";
+import { verArchivo } from "./Visor";
 import { Recorrido, ETAPAS_VENTA, EstadoFactura, confirmar, pedirTexto, solicitarGerencia } from "./ui";
 import { FichaSII, SubirSII, DocumentosSII } from "./SII";
 
@@ -24,6 +25,7 @@ const FORMAS = [["factura", "Factura sin guía"], ["guia_factura", "Guía y fact
 const NOMBRE_DOC = { factura: "original", cedible: "cedible", guia: "original", guia_recepcion: "recepcionada", nota_credito: "Nota de crédito", recepcion: "Acta de recepción", oc: "OC del cliente", otro: "Otro", otro_respaldo: "Otro respaldo" };
 const TIPOS_EDITAR = [["factura", "Factura original"], ["cedible", "Factura cedible"], ["guia", "Guía original"], ["guia_recepcion", "Guía recepcionada"], ["nota_credito", "Nota de crédito"], ["recepcion", "Acta de recepción"], ["otro", "Otro"]];
 const nf = (f) => String(f || "").replace(/\D/g, "").replace(/^0+/, "");
+const guiasDe = (g) => (String(g || "").match(/\d+/g) || []).map((x) => x.replace(/^0+/, "") || "0");
 
 export function pasosVenta(v) {
   const e = v.etapa;
@@ -74,7 +76,9 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
       <button className="btn btn-primary btn-grande" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/aceptar`, { method: "POST" }), `✓ ${venta.numero} aceptada`)}>✓ Aceptar venta</button>
       {abrirCuadro && <button className="btn btn-ghost" onClick={abrirCuadro}>Cuadro de compra</button>}</div>;
   } else if (venta.etapa === "aceptada") {
-    texto = !c.ordenes ? "Falta generar las órdenes de compra." : `Compras recibidas: ${c.recibidas} de ${c.ordenes}. Cuando llegue todo se confirma desde Compras (cuadro de compra).`;
+    texto = !c.ordenes ? "Falta generar las órdenes de compra." : c.recibidas >= c.ordenes && !c.material_completo
+      ? `Compras recibidas: ${c.recibidas} de ${c.ordenes}, pero faltan productos por comprar (sin orden o que no vinieron). Revísalos en el cuadro de compra.`
+      : `Compras recibidas: ${c.recibidas} de ${c.ordenes}. Cuando llegue todo se confirma desde el cuadro de compra.`;
     cuerpo = <>
       {c.ordenes > 0 && <div className="accion-barra"><span style={{ width: `${Math.round((c.recibidas / c.ordenes) * 100)}%` }} /></div>}
       {abrirCuadro && <div className="accion-botones"><button className="btn btn-primary" onClick={abrirCuadro}>Abrir cuadro de compra</button></div>}
@@ -88,7 +92,7 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
         <div className="empresa-btns">{[["despacho", "Despachamos"], ["retiro", "Cliente retira"]].map(([v, t]) => <button key={v} type="button" className={`empresa-btn ${s.modo === v ? "activo" : ""}`} onClick={() => setSalida({ ...s, modo: v })}>{t}</button>)}</div></div>
       <div className="salida-fila salida-datos">
         <input type="date" value={s.fecha} onChange={(e) => setSalida({ ...s, fecha: e.target.value })} aria-label="Fecha de salida" />
-        {s.forma !== "factura" && <input placeholder="N° guía de despacho" inputMode="numeric" value={s.guia} onChange={(e) => setSalida({ ...s, guia: e.target.value })} />}
+        {s.forma !== "factura" && <input placeholder="N° guía (varias: 185, 186)" value={s.guia} onChange={(e) => setSalida({ ...s, guia: e.target.value })} title="Si sale con más de una guía, escríbelas separadas por coma" />}
         {s.modo === "despacho" && <label className="mini"><input type="checkbox" checked={s.recibido} onChange={(e) => setSalida({ ...s, recibido: e.target.checked })} /> Ya lo recibió</label>}
         {(s.recibido || s.modo === "retiro") && <input placeholder="Quién recibió / retiró" value={s.recibido_por} onChange={(e) => setSalida({ ...s, recibido_por: e.target.value })} />}
       </div>
@@ -110,7 +114,8 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
   // Documentos de entrega (desde que sale)
   const docs = venta.documentos || [];
   const docsDe = (tipo, folio) => docs.filter((d) => d.tipo === tipo && (!folio || !d.folio || nf(d.folio) === nf(folio)));
-  const abrir = (d) => descargar(`/ventas/${venta.id}/documentos/${d.id}`, d.nombre_archivo).catch((e) => notify(e.message, "danger"));
+  // Se ve en el visor (con todos los documentos de la venta para pasar con ‹ ›), sin descargar
+  const abrir = (d) => { const lista = docs.map((x) => ({ path: `/ventas/${venta.id}/documentos/${x.id}`, nombre: x.nombre_archivo, titulo: `${NOMBRE_DOC[x.tipo] || x.tipo}${x.folio ? ` N° ${x.folio}` : ""} · ${venta.numero}` })); verArchivo(lista, docs.findIndex((x) => x.id === d.id)); };
   const cambiarTipo = async (d, tipo) => { try { await api(`/ventas/${venta.id}/documentos/${d.id}`, { method: "PUT", body: { tipo, recepcionada: ["cedible", "guia_recepcion", "recepcion"].includes(tipo) } }); notify("✓ Tipo cambiado"); onCambio(); } catch (e) { notify(e.message, "danger"); } };
   const quitarAviso = async (clave) => {
     const motivo = await pedirTexto(`¿Por qué se quita el aviso "${clave}"? Queda anotado en la venta.`, { titulo: "Quitar aviso", placeholder: "Ej.: pagada, no se necesita la cedible", obligatorio: true, boton: "Quitar aviso" });
@@ -133,14 +138,14 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
         <span>{orig.length ? orig.map((d) => <Doc key={d.id} d={d} />) : <span className="mini">original: en el SII</span>}</span>
         <span>{ced.length ? ced.map((d) => <Doc key={d.id} d={d} />) : forma === "guia" ? <span className="mini">cedible: no aplica</span> : salio ? <><span className="doc-falta">cedible firmada: falta</span>{subirBtn({ tipo: "factura", copia: "cedible", recepcionada: true, titulo: `cedible factura ${f.numero}` })}</> : <span className="mini">cedible: al entregar</span>}</span></div>;
     }),
-    ...(llevaGuia ? [(() => {
-      const g = /\d/.test(venta.guia_despacho || "") ? venta.guia_despacho : null;
+    // Una fila por cada guía (una venta puede llevar varias: "185, 186")
+    ...(llevaGuia ? (guiasDe(venta.guia_despacho).length ? guiasDe(venta.guia_despacho) : [null]).map((g) => {
       const orig = docsDe("guia", g); const rec = docsDe("guia_recepcion", g);
       [...orig, ...rec].forEach((d) => usados.add(d.id));
-      return <div key="guia" className="doc-fila"><b>Guía {g || "—"}</b>
+      return <div key={`guia${g}`} className="doc-fila"><b>Guía {g || "—"}</b>
         <span>{orig.map((d) => <Doc key={d.id} d={d} />)}{!orig.length && <span className="mini">original: {g ? "en el SII" : "sin N° aún"}</span>}</span>
         <span>{rec.length ? rec.map((d) => <Doc key={d.id} d={d} />) : salio ? <><span className="doc-falta">recepcionada: falta</span>{subirBtn({ tipo: "guia", copia: "cedible", recepcionada: true, titulo: `guía ${g || ""} recepcionada` })}</> : <span className="mini">recepcionada: al entregar</span>}</span></div>;
-    })()] : []),
+    }) : []),
   ];
   const otros = docs.filter((d) => !usados.has(d.id));
   const cierre = venta.cierre;

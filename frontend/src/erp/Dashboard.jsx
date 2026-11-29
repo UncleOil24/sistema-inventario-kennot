@@ -32,6 +32,7 @@ function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
               <div className="tarea-texto">
                 <div>{t.texto}</div>
                 {t.detalle && <div className="mini">{t.detalle}</div>}
+                {t.extra?.length > 0 && <div className="mini" style={{ color: "var(--accent)" }}>También: {t.extra.join(" · ")}</div>}
               </div>
               {t.monto_label && <div className={`tarea-monto ${t.monto ? "" : "sin"}`}>{t.monto ? fmt(t.monto) : "monto no informado"}</div>}
               <div className="tarea-acciones">

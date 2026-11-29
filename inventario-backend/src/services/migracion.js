@@ -67,6 +67,7 @@ async function migrar() {
   setTimeout(() => revisionFotosVentaV1().catch((e) => console.error("revisión fotos", e.message)), 90e3);
   await acidoMallaC0041V1();
   await cloroTamborV0004V1();
+  await guiasSeparadasV1(q);
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
@@ -936,6 +937,24 @@ async function documentosVentaAlDiaV1() {
   await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`,
     { replacements: { v: JSON.stringify({ fecha: new Date().toISOString(), revisadas: docs.length, cambios }) } });
   console.log(`Documentos de venta al día: ${docs.length} revisados, ${cambios.length} con cambios`);
+}
+
+// 29-nov-2026 (gerencia): una venta puede llevar varias guías. Las que quedaron escritas juntas ("185 y 186") se separan: "185, 186".
+async function guiasSeparadasV1(q) {
+  const [[hecho]] = await q(`SELECT valor FROM parametros WHERE clave = 'migracion_guias_separadas_v1'`);
+  if (hecho) return;
+  const { guiasDe, textoGuias } = require("./respaldoVenta");
+  const [ventas] = await q(`SELECT id, numero, guia_despacho FROM ventas WHERE guia_despacho ~ '[0-9]+[^0-9]+[0-9]+'`);
+  const cambios = [];
+  for (const v of ventas) {
+    const nuevo = textoGuias(guiasDe(v.guia_despacho));
+    if (nuevo === v.guia_despacho) continue;
+    await sequelize.query(`UPDATE ventas SET guia_despacho = :g WHERE id = :id`, { replacements: { g: nuevo, id: v.id } });
+    await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'ventas', :id, 'guia_despacho', :a, :d, 'Varias guías por venta: se separan (gerencia, 29-nov-2026)', NOW())`, { replacements: { id: v.id, a: v.guia_despacho, d: nuevo } });
+    cambios.push(`${v.numero}: "${v.guia_despacho}" → ${nuevo}`);
+  }
+  if (cambios.length) console.log(`Guías separadas: ${cambios.join(" · ")}`);
+  await q(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('migracion_guias_separadas_v1', '${new Date().toISOString()}', NOW(), NOW())`);
 }
 
 module.exports = { migrar };

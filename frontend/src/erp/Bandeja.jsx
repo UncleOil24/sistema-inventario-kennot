@@ -6,6 +6,7 @@ import FacturaCompra from "./FacturaCompra";
 import DocumentoProveedor from "./DocumentoProveedor";
 import { Recortador, comprimirImagen, esImagen } from "./Respaldo";
 import { SubirSII } from "./SII";
+import { verArchivo } from "./Visor";
 import { Modal } from "./ui";
 
 // Bandeja de documentos: todo lo que se compra se sube aquí en el momento (desde el celular: foto, PDF o el XML
@@ -83,15 +84,7 @@ export default function Bandeja({ notify, puedeOperar, esGerencia, proveedores =
     finally { setSubiendo(false); }
   };
 
-  const ver = async (d) => {
-    try {
-      const r = await authFetch(`${API_URL}/api/bandeja/${d.id}/archivo`);
-      if (!r.ok) throw new Error("No se pudo abrir");
-      const url = URL.createObjectURL(await r.blob());
-      window.open(url, "_blank");
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (e) { notify(e.message, "danger"); }
-  };
+  const ver = (d) => verArchivo(`/bandeja/${d.id}/archivo`, d.nombre_archivo);
   const cambiar = async (d, cambios, msg) => {
     try { await api(`/bandeja/${d.id}`, { method: "PUT", body: cambios }); if (msg) notify(msg); cargar(); } catch (e) { notify(e.message, "danger"); }
   };

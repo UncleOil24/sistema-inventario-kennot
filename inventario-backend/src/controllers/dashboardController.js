@@ -206,7 +206,7 @@ const getDashboard = handler(async (req, res) => {
   const cuando = (dd) => (dd === 0 ? "hoy" : dd === 1 ? "mañana" : dd < 0 ? `hace ${-dd} día(s)` : `en ${dd} días`);
   const tareas = [];
   const [ocBorrador, cotPorVencer] = await Promise.all([
-    operativo ? OrdenCompra.findAll({ where: { estado: "borrador" }, attributes: ["id", "numero", "proveedor_nombre", "fecha", "subtotal"], order: [["fecha", "ASC"]], limit: 20 }) : [],
+    operativo ? OrdenCompra.findAll({ where: { estado: "borrador" }, attributes: ["id", "numero", "proveedor_nombre", "fecha", "subtotal", "venta_id"], order: [["fecha", "ASC"]], limit: 200 }) : [],
     Cotizacion.findAll({ where: { estado: "cotizacion", fecha_validez: { [Op.between]: [hoyStr, ymd(new Date(Date.now() + 3 * 864e5))] } }, attributes: ["id", "numero", "cliente", "fecha_validez", "empresa"], order: [["fecha_validez", "ASC"]], limit: 10 }),
   ]);
   // Oportunidades abiertas que cierran hoy o mañana y aún no se cotizan (nuevas o ya revisadas)
@@ -293,7 +293,18 @@ const getDashboard = handler(async (req, res) => {
     for (const v of porDespachar.slice(0, 8)) tareas.push({ tipo: "despachar", urgencia: v.estado_factura === "sin_factura" ? 1 : 0, texto: `Despachar ${v.numero} · ${v.cliente_nombre || "cliente"}`, detalle: v.estado_factura === "sin_factura" ? "Aún sin factura (Comercial)" : "Facturada: lista para despacho", vista: "ventas", id: v.id, boton: "Despachar" });
     for (const v of porEntregar.slice(0, 8)) tareas.push({ tipo: "entregar", urgencia: 2, texto: `¿Recibió el cliente ${v.numero}?`, detalle: `Despachada el ${new Date(`${v.despacho_fecha}T12:00:00`).toLocaleDateString("es-CL")} · márcala entregada`, vista: "ventas", id: v.id, boton: "Ver" });
     for (const v of porComprar.filter((x) => x.etapa === "aceptada").slice(0, 8)) tareas.push({ tipo: "comprar", urgencia: 0, texto: `Comprar los productos de ${v.numero}`, detalle: `${v.cliente_nombre || ""} · vendida el ${new Date(`${v.fecha}T12:00:00`).toLocaleDateString("es-CL")}`, vista: "ventas", id: v.id, boton: "Ver qué comprar" });
-    for (const o of ocBorrador.filter((o) => dias(o.fecha) <= -2).slice(0, 8)) tareas.push({ tipo: "recibir", urgencia: 1, texto: `¿Llegó el pedido ${o.numero} de ${o.proveedor_nombre}?`, detalle: `Pedido ${cuando(dias(o.fecha))}: márcalo recibido cuando llegue`, vista: "compras", id: o.id, boton: "Ver pedido" });
+    // Pedidos por recibir: uno por venta (no uno por orden), con los proveedores
+    const porVentaOc = new Map();
+    for (const o of ocBorrador.filter((o) => dias(o.fecha) <= -2)) { const k = o.venta_id || 0; porVentaOc.set(k, [...(porVentaOc.get(k) || []), o]); }
+    const ventasOc = porVentaOc.size ? await Venta.findAll({ where: { id: [...porVentaOc.keys()].filter(Boolean) }, attributes: ["id", "numero", "cliente_nombre", "estado"], raw: true }) : [];
+    for (const [vid, os] of porVentaOc) {
+      const v = ventasOc.find((x) => x.id === vid);
+      if (v && v.estado === "anulada") continue;
+      const provs = [...new Set(os.map((o) => o.proveedor_nombre))].join(", ");
+      const viejo = Math.min(...os.map((o) => dias(o.fecha)));
+      tareas.push(v ? { tipo: "recibir", urgencia: 1, texto: `${v.numero} · ${v.cliente_nombre || "cliente"}: ${os.length} pedido(s) por recibir`, detalle: `${provs} · el más antiguo ${cuando(viejo)}`, vista: "ventas", id: v.id, boton: "Ejecutar venta" }
+        : { tipo: "recibir", urgencia: 2, texto: `Compras sin venta: ${os.length} por recibir`, detalle: provs, vista: "compras", boton: "Ver compras" });
+    }
   }
   // Documentos de entrega por subir (Operativo) y facturas aptas para factoring (Finanzas)
   if ((operativo || admin) && !ligero) {
@@ -339,7 +350,26 @@ const getDashboard = handler(async (req, res) => {
   const AREA_ROL = { comercial: "comercial", operativo: "operativo", finanzas: "finanzas" };
   // Las solicitudes a gerencia se ven en el Inicio de cualquier área que esté mirando gerencia
   tareas.forEach((t) => { t.depto = t.tipo === "respuesta" ? area || AREA_ROL[req.usuario?.rol] || "comercial" : t.tipo === "solicitud" ? area || "finanzas" : DEPTO[t.tipo] || "comercial"; });
-  tareas.sort((a, b) => a.urgencia - b.urgencia);
+  // Un solo aviso por venta y área: lo más urgente arriba y el resto en una línea chica (nunca tarjetas repetidas)
+  {
+    const nroV = (t) => Number((String(t.texto).match(/V-(\d+)/) || [])[1]) || 0;
+    const grupos = new Map(); const sueltas = [];
+    for (const t of tareas) {
+      if (t.vista === "ventas" && t.id && !["solicitud", "respuesta"].includes(t.tipo)) {
+        const k = `${t.depto}|${t.id}`;
+        if (!grupos.has(k)) grupos.set(k, []);
+        grupos.get(k).push(t);
+      } else sueltas.push(t);
+    }
+    const unidas = [...grupos.values()].map((g) => {
+      g.sort((a, b) => a.urgencia - b.urgencia);
+      const [p, ...resto] = g;
+      return { ...p, boton: "Ejecutar venta", venta_num: nroV(p), extra: resto.map((r) => r.texto.replace(/^.*?V-\d+\s*[·:]?\s*/, "")) };
+    });
+    tareas.length = 0;
+    tareas.push(...sueltas, ...unidas);
+  }
+  tareas.sort((a, b) => a.urgencia - b.urgencia || (a.venta_num || 0) - (b.venta_num || 0));
 
   // --- Total adjudicado (ventas registradas, con IVA) de la semana y del mes, por empresa ---
   const lunes = (() => { const d = new Date(`${hoyStr}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); })();

@@ -10,6 +10,9 @@ const TIPOS_RESPALDO = { cedible: "Factura cedible recepcionada", guia_recepcion
 const norm = (f) => String(f || "").replace(/\D/g, "").replace(/^0+/, "");
 const FORMAS = { factura: "Factura sin guía", guia_factura: "Guía y factura", guia: "Solo guía (factura después)" };
 const tieneGuia = (g) => /\d/.test(String(g || ""));
+// Una venta puede llevar varias guías: "185, 186" (se guardan separadas por coma)
+const guiasDe = (g) => (String(g || "").match(/\d+/g) || []).map((x) => x.replace(/^0+/, "") || "0");
+const textoGuias = (lista) => [...new Set(lista)].join(", ");
 const formaDe = (v) => v.forma_entrega || (tieneGuia(v.guia_despacho) ? "guia_factura" : "factura");
 
 async function respaldos(ventas) {
@@ -37,12 +40,16 @@ async function respaldos(ventas) {
     const pagada = v.estado_pago === "pagada";
     const cedibles = new Set(ds.filter((d) => d.tipo === "cedible").map((d) => norm(d.folio)));
     const llevaGuia = forma !== "factura";
-    const guiaOk = !llevaGuia || ds.some((d) => d.tipo === "guia_recepcion" && (!v.guia_despacho || !d.folio || norm(d.folio) === norm(v.guia_despacho)));
+    const guias = guiasDe(v.guia_despacho);
+    const guiasRec = new Set(ds.filter((d) => d.tipo === "guia_recepcion").map((d) => norm(d.folio)));
+    const sinFolioRec = ds.some((d) => d.tipo === "guia_recepcion" && !d.folio);
+    const guiasFalta = guias.filter((g) => !guiasRec.has(norm(g)) && !(sinFolioRec && guias.length === 1));
+    const guiaOk = !llevaGuia || (guias.length > 0 && !guiasFalta.length);
     // Qué falta (solo cuando ya salió: recién ahí se tienen las copias firmadas)
     const sinCedible = salio && forma !== "guia" ? fs.filter((f) => !cedibles.has(norm(f.numero))).map((f) => f.numero) : [];
     const faltasTodas = [
       ...sinCedible.map((n) => `cedible ${n}`),
-      ...(salio && llevaGuia && tieneGuia(v.guia_despacho) && !guiaOk ? [`guía ${v.guia_despacho}`] : []),
+      ...(salio && llevaGuia ? guiasFalta.map((g) => `guía ${g}`) : []),
       ...(salio && llevaGuia && !tieneGuia(v.guia_despacho) ? ["N° de guía"] : []),
     ];
     // Avisos que gerencia quitó, o apagados porque la venta ya está pagada
@@ -54,7 +61,7 @@ async function respaldos(ventas) {
       { clave: "salida", ok: salio, texto: salio ? `${v.modo_salida === "retiro" ? "Retiró" : "Despachada"}${tieneGuia(v.guia_despacho) ? ` (guía ${v.guia_despacho})` : ""}` : "Por salir" },
       { clave: "factura", ok: facturada, texto: fs.length ? `Factura${fs.length > 1 ? "s" : ""} ${fs.map((f) => f.numero).join(", ")}${facturada ? "" : " (parcial)"}` : "Sin factura" },
       ...(forma !== "guia" ? [{ clave: "cedible", ok: fs.length > 0 && !sinCedible.length && salio, texto: !fs.length ? "Cedible: falta la factura" : sinCedible.length ? `FALTA DOC CEDIBLE: factura ${sinCedible.join(", ")}` : salio ? "Cedible recepcionada" : "Cedible: al entregar" }] : []),
-      ...(llevaGuia ? [{ clave: "guia", ok: guiaOk && tieneGuia(v.guia_despacho), texto: !tieneGuia(v.guia_despacho) ? (salio ? "FALTA N° DE GUÍA" : "Guía: al despachar") : guiaOk ? `Guía ${v.guia_despacho} recepcionada` : `FALTA GUÍA RECEPCIONADA: ${v.guia_despacho}` }] : []),
+      ...(llevaGuia ? [{ clave: "guia", ok: guiaOk && tieneGuia(v.guia_despacho), texto: !tieneGuia(v.guia_despacho) ? (salio ? "FALTA N° DE GUÍA" : "Guía: al despachar") : guiaOk ? `Guía${guias.length > 1 ? "s" : ""} ${textoGuias(guias)} recepcionada${guias.length > 1 ? "s" : ""}` : `FALTA GUÍA RECEPCIONADA: ${guiasFalta.join(", ")}` }] : []),
       { clave: "entrega", ok: entregada, texto: entregada ? "Cliente recibió" : "Por entregar" },
       { clave: "pago", ok: pagada, texto: pagada ? "Pagada" : v.estado_pago === "parcial" ? "Pago parcial" : "Por cobrar" },
     ].map((c) => (c.texto.startsWith("FALTA") && (pagada || [...quitados.keys()].some((k) => c.texto.toLowerCase().includes(k.split(" ").pop()))) ? { ...c, apagado: true } : c));
@@ -75,4 +82,4 @@ async function respaldos(ventas) {
   return out;
 }
 
-module.exports = { respaldos, TIPOS_RESPALDO, FORMAS, formaDe };
+module.exports = { guiasDe, textoGuias, respaldos, TIPOS_RESPALDO, FORMAS, formaDe };
