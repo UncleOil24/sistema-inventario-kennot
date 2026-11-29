@@ -68,6 +68,8 @@ const getOrdenes = handler(async (req, res) => {
   try {
     const completas = new Set((await require("../services/cuadroCompra").materialCompleto(ventas.filter((x) => ["registrada", "aceptada"].includes(x.etapa)).map((x) => x.id))).map((x) => x.id));
     for (const x of ventas) if (completas.has(x.id)) x.material_completo = true;
+    const faltan = new Map((await require("../services/cuadroCompra").listasConFaltantes(ventas.filter((x) => x.etapa === "lista").map((x) => x.id))).map((x) => [x.id, x.faltan]));
+    for (const x of ventas) if (faltan.has(x.id)) x.faltan_compras = faltan.get(x.id);
   } catch { /* solo aviso */ }
   const v = new Map(ventas.map((x) => [x.id, x]));
   res.json({ ok: true, data: data.map((o) => ({ ...o.toJSON(), venta: v.get(o.venta_id) || null })) });

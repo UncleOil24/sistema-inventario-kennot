@@ -87,7 +87,8 @@ async function deshacer(reg, { usuario, motivo, confirmar }) {
   if (rev.avisos.length && !confirmar) throw new ErrorNegocio(`Confirma para deshacer: ${rev.avisos.join(" ")}`, 409);
   const C = reg.creados || {};
   const doc = `factura ${reg.folio} de ${reg.proveedor}`;
-  return sequelize.transaction(async (t) => {
+  const tocadas = [...new Set([...(reg.ordenes || []), ...(C.ordenes || [])].map(Number))];
+  const r = await sequelize.transaction(async (t) => {
     // Archivo de la factura (para dejarlo otra vez en la bandeja si no venía de ahí)
     const archivo = !reg.bandeja_id && C.documentos?.length ? await DocumentoCompra.findOne({ where: { id: C.documentos }, transaction: t }) : null;
     // 1. Lo que el registro creó
@@ -136,6 +137,28 @@ async function deshacer(reg, { usuario, motivo, confirmar }) {
     await registrar({ usuario, tabla: "registros_factura", registro_id: reg.id, campo: "deshecho", antes: rev.compras.join(", "), despues: "deshecho", motivo: `${doc}${motivo ? ` · ${motivo}` : ""}` }, t);
     return { bandeja_id: bandejaId, compras: rev.compras, releer: !reg.bandeja_id && !!archivo };
   });
+  // Si una venta ya estaba "productos listos" y ahora le faltan productos, vuelve a "En compra"
+  r.vuelven = await volverAEnCompra(tocadas, `se deshizo la ${doc}`, usuario).catch(() => []);
+  return r;
 }
 
-module.exports = { iniciar, guardar, buscar, revisar, deshacer };
+// Ventas "productos listos" a las que les faltan productos (sin factura emitida): vuelven a "En compra", con su historial
+async function volverAEnCompra(ordenIds, porque, usuario) {
+  const ids = (await OrdenCompra.findAll({ where: { id: ordenIds || [] }, attributes: ["venta_id"], raw: true })).map((o) => o.venta_id).filter(Boolean);
+  if (!ids.length) return [];
+  const faltan = await require("./cuadroCompra").listasConFaltantes(ids);
+  const HistorialVenta = require("../models/HistorialVenta");
+  const hechas = [];
+  for (const f of faltan) {
+    await sequelize.transaction(async (t) => {
+      const v = await Venta.findByPk(f.id, { transaction: t, lock: t.LOCK.UPDATE });
+      if (!v || v.etapa !== "lista" || Number(v.monto_facturado) > 0) return;
+      await v.update({ etapa: "aceptada", lista_fecha: null, lista_por: null }, { transaction: t });
+      await HistorialVenta.create({ venta_id: v.id, tipo: "retroceso", texto: `Vuelve a "En compra": ${porque} y faltan ${f.faltan} producto(s)`.slice(0, 300), por: usuario || "Sistema" }, { transaction: t });
+      hechas.push(v.numero);
+    });
+  }
+  return hechas;
+}
+
+module.exports = { iniciar, guardar, buscar, revisar, deshacer, volverAEnCompra };

@@ -69,6 +69,7 @@ async function migrar() {
   await cloroTamborV0004V1();
   await guiasSeparadasV1(q);
   await escobillonV0004V1();
+  await listasDeshechasV1();
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
@@ -994,6 +995,25 @@ async function escobillonV0004V1() {
   } catch (e) { hechos.push(`error: ${e.message}`); }
   console.log(`Escobillón V-0004: ${hechos.join(" · ") || "sin cambios"}`);
   await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'parametros', 0, 'migracion', NULL, :d, 'Escobillón V-0004', NOW())`, { replacements: { d: hechos.join(" · ").slice(0, 900) || "sin cambios" } });
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', '${new Date().toISOString()}', NOW(), NOW())`);
+}
+
+// 29-nov-2026 (gerencia): ventas que quedaron "productos listos" y después se deshizo la factura de una de sus compras
+// (ej. Acenor, Muni de Curicó): si les faltan productos y no tienen factura emitida, vuelven a "En compra". Una vez.
+async function listasDeshechasV1() {
+  const CLAVE = "migracion_listas_deshechas_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  let vuelven = [];
+  try {
+    const [regs] = await sequelize.query(`SELECT folio, proveedor, ordenes, creados FROM registros_factura WHERE deshecho_en IS NOT NULL`);
+    const { volverAEnCompra } = require("./registroFactura");
+    for (const r of regs) {
+      const ids = [...(r.ordenes || []), ...((r.creados || {}).ordenes || [])];
+      if (ids.length) vuelven = vuelven.concat(await volverAEnCompra(ids, `se deshizo la factura ${r.folio} de ${r.proveedor}`, "Sistema"));
+    }
+  } catch (e) { console.error("listas deshechas", e.message); }
+  if (vuelven.length) console.log(`✓ Vuelven a En compra (faltan productos): ${vuelven.join(", ")}`);
   await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', '${new Date().toISOString()}', NOW(), NOW())`);
 }
 

@@ -268,7 +268,11 @@ export function estadoCompras(venta, compras = {}) {
     const faltan = recibidas >= ordenes ? " · faltan productos por comprar" : "";
     return { texto: `En compra · ${recibidas} de ${ordenes} recibida${ordenes === 1 ? "" : "s"}${faltan}`, clase: faltan ? "warn" : "info", accion: "Abrir cuadro de compra", avance: recibidas / ordenes };
   }
-  if (venta.etapa === "lista") return { texto: "Material listo", clase: "ok", accion: "Ver" };
+  if (venta.etapa === "lista") {
+    const n = Number(compras.faltan_compras || venta.faltan_compras) || 0;
+    if (n) return { texto: `⚠ Marcada lista, pero faltan ${n} producto${n === 1 ? "" : "s"} por comprar o recibir`, clase: "warn", accion: "Abrir cuadro de compra" };
+    return { texto: "Material listo", clase: "ok", accion: "Ver" };
+  }
   if (venta.etapa === "despachada") return { texto: "Despachada", clase: "ok-oscuro", accion: "Ver" };
   if (venta.etapa === "entregada") return { texto: "Entregada", clase: "ok-oscuro", accion: "Ver" };
   return { texto: venta.etapa || "—", clase: "neutral", accion: "Ver" };
