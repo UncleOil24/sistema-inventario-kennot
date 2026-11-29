@@ -261,7 +261,7 @@ export const ETAPAS_VENTA = [
   ["entregada", "Entregada", "El cliente la recibió"],
 ];
 const TONO_ETAPA = { registrada: "warn", aceptada: "info", lista: "ok", despachada: "info", entregada: "neutral" };
-const FACTURA = { sin_factura: ["Sin factura", "muted"], parcial: ["Factura parcial", "warn"], facturada: ["Facturada", "ok"] };
+const FACTURA = { sin_factura: ["Por facturar", "warn"], parcial: ["Factura parcial", "warn"], facturada: ["Facturada", "ok"] };
 export function Etapa({ valor }) {
   const e = ETAPAS_VENTA.find(([k]) => k === valor);
   return <span className={`estado estado-${TONO_ETAPA[valor] || "neutral"}`} title={e?.[2]}>{e?.[1] || valor}</span>;

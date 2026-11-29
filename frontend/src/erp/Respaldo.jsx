@@ -1,6 +1,7 @@
 // Respaldo de ventas (cedible y guía recepcionada) + recortador de fotos antes de subirlas
 import { useState, useEffect, useRef } from "react";
-import { api, subirArchivo, descargar, fecha, hoyISO } from "./lib";
+import { verArchivo } from "./Visor";
+import { api, subirArchivo, fecha, hoyISO } from "./lib";
 import { Modal } from "./ui";
 
 export const TIPOS_RESPALDO = [
@@ -69,7 +70,7 @@ export function RespaldoVenta({ venta, puede, notify, onCambio }) {
         <div className="respaldo-docs">
           {docs.map((d) => (
             <button key={d.id} className="btn btn-ghost btn-sm" title={`${d.nombre_archivo} · ${d.creado_por || ""} · ${fecha(d.createdAt)}`}
-              onClick={() => descargar(`/ventas/${venta.id}/documentos/${d.id}`, d.nombre_archivo).catch((e) => notify(e.message, "danger"))}>
+              onClick={() => verArchivo(`/ventas/${venta.id}/documentos/${d.id}`, d.nombre_archivo)}>
               📎 {NOMBRE_DOC[d.tipo] || d.tipo}{d.folio ? ` N° ${d.folio}` : ""}
             </button>
           ))}

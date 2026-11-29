@@ -77,8 +77,18 @@ app.get("/", (req, res) => {
 // Para saber si el servidor está despierto (público, sin datos)
 app.get("/api/salud", (req, res) => res.json({ ok: true, hora: new Date().toISOString() }));
 // Render duerme el servidor tras 15 min sin visitas: se visita a sí mismo cada 10 min para que no se pegue al volver a usarlo
+// Solo si gerencia lo dejó Activado (Configuración → Consumo del sistema) y en horario: 8:00 a 21:00, lunes a sábado (Chile)
 if (process.env.RENDER_EXTERNAL_URL) {
-  setInterval(() => { fetch(`${process.env.RENDER_EXTERNAL_URL}/api/salud`).catch(() => {}); }, 10 * 60e3);
+  setInterval(async () => {
+    try {
+      const ahora = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Santiago" }));
+      const h = ahora.getHours(); const dia = ahora.getDay();
+      if (dia === 0 || h < 8 || h >= 21) return;
+      const p = await require("./src/services/parametros").getParametros();
+      if (p.mantener_despierto !== "si") return;
+      fetch(`${process.env.RENDER_EXTERNAL_URL}/api/salud`).catch(() => {});
+    } catch { /* sin efecto */ }
+  }, 10 * 60e3);
 }
 
 // Login es público; todo lo demás bajo /api exige sesión

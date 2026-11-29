@@ -49,6 +49,7 @@ export default function Config({ notify }) {
 
   return (
     <div className="dash-grid">
+      <ConsumoSistema notify={notify} />
       <div className="panel">
         <div className="panel-titulo">Finanzas y Control</div>
         {!params ? <span className="mini"><span className="spinner"></span>Cargando...</span> : <>
@@ -207,4 +208,42 @@ export default function Config({ notify }) {
       </div>
     </div>
   );
+}
+
+// Consumo del sistema (gerencia): Mercado Público automático y servidor despierto, con botones Activado / Pausado
+function ConsumoSistema({ notify }) {
+  const [c, setC] = useState(null);
+  const cargar = () => api("/parametros/consumo").then(setC).catch(() => {});
+  useEffect(() => { cargar(); }, []);
+  const cambiar = async (clave, valor, msg) => {
+    try { await api("/parametros", { method: "PUT", body: { [clave]: valor ? "si" : "no" } }); notify(msg); cargar(); }
+    catch (e) { notify(e.message, "danger"); }
+  };
+  const fechaHora = (f) => (f ? new Date(f).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "nunca");
+  const Interruptor = ({ activo, onChange }) => <div className="empresa-btns">
+    <button type="button" className={`empresa-btn ${activo ? "activo" : ""}`} onClick={() => !activo && onChange(true)}>Activado</button>
+    <button type="button" className={`empresa-btn ${!activo ? "activo" : ""}`} onClick={() => activo && onChange(false)}>Pausado</button>
+  </div>;
+  return <div className="panel" style={{ gridColumn: "1 / -1" }}>
+    <div className="panel-titulo">Consumo del sistema</div>
+    {!c ? <span className="mini"><span className="spinner"></span>Cargando...</span> : <div className="consumo-grid">
+      <div>
+        <b>Mercado Público automático</b>
+        <Interruptor activo={c.mp_automatico} onChange={(v) => cambiar("mp_automatico", v, v ? "Mercado Público: activado" : "Mercado Público: pausado")} />
+        <div className="mini">{c.mp_automatico ? "Revisa solo a las 11:00 y 16:00, clasifica cada proceso con IA (gasta créditos) y manda el resumen de la mañana." : "Pausado: no descarga, no usa IA ni manda el resumen. Puedes revisar a mano con \"Revisar ahora\" en Licitaciones."}</div>
+        <div className="mini">Última revisión: {fechaHora(c.mp_ultima_sincronizacion)} · lecturas de IA este mes: {c.ia_mes.mercado_publico} de Mercado Público, {c.ia_mes.documentos} de documentos</div>
+      </div>
+      <div>
+        <b>Sistema siempre despierto</b>
+        <Interruptor activo={c.mantener_despierto} onChange={(v) => cambiar("mantener_despierto", v, v ? "Sistema despierto: activado" : "Sistema despierto: pausado")} />
+        <div className="mini">{c.mantener_despierto ? "No se duerme de 8:00 a 21:00, de lunes a sábado: responde rápido. Fuera de ese horario duerme y no gasta horas." : "Se duerme tras 15 minutos sin uso; la primera entrada después tarda 30 a 50 segundos (sale \"Conectando con el servidor…\")."}</div>
+      </div>
+      <div>
+        <b>Respaldo semanal por correo</b>
+        <div className="mini" style={{ marginTop: 6 }}><span className="estado estado-ok">Siempre activo</span></div>
+        <div className="mini">Llega a: <b>{c.respaldo.correo || "— sin correo configurado"}</b> · último envío: {fechaHora(c.respaldo.ultimo)}</div>
+        <div className="mini">El correo se cambia más abajo, en "Respaldo".</div>
+      </div>
+    </div>}
+  </div>;
 }

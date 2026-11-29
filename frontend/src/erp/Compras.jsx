@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
+import { verArchivo } from "./Visor";
 import { DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
-import { api, fmt, fecha, useProductos, descargar, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras } from "./lib";
+import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras } from "./lib";
 import DocumentoProveedor from "./DocumentoProveedor";
 import FacturaCompra from "./FacturaCompra";
 import AgruparCompras from "./AgruparCompras";
@@ -153,8 +154,8 @@ function periodos(ordenes, modo) {
   const poner = (per, g) => { if (!mapa.has(per.clave)) mapa.set(per.clave, { ...per, grupos: [] }); mapa.get(per.clave).grupos.push(g); };
   for (const g of grupos(ordenes)) {
     if (g.venta) {
-      const ultima = g.ordenes.reduce((m, o) => (String(o.fecha) > String(m) ? o.fecha : m), "");
-      poner(clavePeriodo(ultima, modo), g);
+      // La venta queda en el período de su fecha (no se mueve al llegar compras nuevas)
+      poner(clavePeriodo(g.venta.fecha || g.ordenes[0]?.fecha, modo), g);
     } else {
       const porPer = new Map();
       for (const o of g.ordenes) { const per = clavePeriodo(o.fecha, modo); if (!porPer.has(per.clave)) porPer.set(per.clave, { per, ordenes: [] }); porPer.get(per.clave).ordenes.push(o); }
@@ -162,7 +163,12 @@ function periodos(ordenes, modo) {
     }
   }
   const lista = [...mapa.values()].sort((a, b) => (a.clave < b.clave ? 1 : -1));
-  for (const p of lista) p.grupos.sort((a, b) => (a.clave === "sueltas") - (b.clave === "sueltas"));
+  // Orden fijo por N° de venta (la más antigua arriba); compras sin venta al final; órdenes por N° de compra
+  const nro = (g) => Number(String(g.venta?.numero || "").replace(/\D/g, "")) || 0;
+  for (const p of lista) {
+    p.grupos.sort((a, b) => (a.clave === "sueltas") - (b.clave === "sueltas") || nro(a) - nro(b));
+    for (const g of p.grupos) g.ordenes.sort((a, b) => String(a.numero || "").localeCompare(String(b.numero || ""), "es", { numeric: true }));
+  }
   return lista;
 }
 
@@ -301,8 +307,8 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
         <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
         <td className="price-cell">{fmt(total)}{esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
-        <td>{accion ? <button className={`btn btn-sm ${est.clase === "ok-claro" ? "btn-success" : "btn-primary"}`} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>{est.accion}</button>
-          : <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver"}</button>}</td>
+        <td>{accion ? <button className={`btn btn-sm ${est.clase === "ok-claro" ? "btn-success" : "btn-primary"}`} title={est.accion} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Ejecutar venta</button>
+          : <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver detalle"}</button>}</td>
       </tr>
       {abierto && g.venta && <tr className="fila-resumen"><td colSpan={7}>
         <div className="resumen-compras">
@@ -462,6 +468,7 @@ function RepartirCompra({ orden, notify, onClose, onListo }) {
 }
 
 export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onEditar, onCambio, onEliminada, abrirCuadro }) {
+  const [linea, setLinea] = useState(null);
   const [subir, setSubir] = useState(false);
   const [repartirAbierto, setRepartirAbierto] = useState(false);
   const [registrarPrecios, setRegistrarPrecios] = useState(true);
@@ -530,14 +537,17 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
       {orden.notas && !orden.venta_id && <div className="mini">{orden.notas}</div>}
       <div className="table-wrap">
         <table className="table table-compacta">
-          <thead><tr><th>Producto</th><th>Cant.</th><th>Costo unit.</th><th>Total</th></tr></thead>
+          <thead><tr><th>Producto</th><th>Cant.</th><th>Costo unit.</th><th>Total</th>{orden.estado === "recibida" && puedeOperar && <th></th>}</tr></thead>
           <tbody>
             {orden.items.map((i, k) => (
               <tr key={k}>
-                <td>{i.descripcion_cliente || i.nombre}</td>
+                <td>{i.descripcion_cliente || i.nombre}{i.presentacion && <div className="mini">{i.presentacion}</div>}</td>
                 <td className="mini">{Math.round(Number(i.cantidad) * 1000) / 1000} {i.unidad}</td>
                 <td className="price-cell compra">{fmt(i.precio)}</td>
                 <td className="price-cell">{fmt(i.precio * i.cantidad)}</td>
+                {orden.estado === "recibida" && puedeOperar && <td>{esAdmin
+                  ? <button className="btn btn-ghost btn-sm" title="Corregir cantidad, presentación o precio; marcar lo que no vino; quitar el producto" onClick={() => setLinea({ k, it: i })}>✎ Modificar</button>
+                  : <button className="link mini" onClick={() => solicitarGerencia({ accion: "otro", texto: `Corregir ${i.nombre} en la compra ${orden.numero} (cantidad, presentación, precio o lo que no vino).`, orden_id: orden.id, referencia: `${orden.numero} · ${i.nombre}`.slice(0, 120), notify })}>✎ Solicitar corrección</button>}</td>}
               </tr>
             ))}
           </tbody>
@@ -546,9 +556,10 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
       <Totales subtotal={orden.subtotal} iva={orden.iva} total={orden.total} />
       {(orden.documentos || []).length > 0 && (
         <div className="mini" style={{ margin: "6px 0" }}>
-          {orden.documentos.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => descargar(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo).catch((e) => notify(e.message, "danger"))}>📄 Factura {d.folio} ({d.nombre_archivo})</button>)}
+          {orden.documentos.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => verArchivo(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo)}>📄 Factura {d.folio} ({d.nombre_archivo})</button>)}
         </div>
       )}
+      {linea && <ModificarLinea orden={orden} linea={linea} notify={notify} onClose={() => setLinea(null)} onHecho={() => { setLinea(null); onCambio?.(true); }} />}
       {(orden.estado === "recibida" || (orden.notas_credito || []).length > 0) && <NotasCreditoCompra orden={orden} puede={puedeOperar} esAdmin={esAdmin} notify={notify} onCambio={() => onCambio(false)} />}
       {subir && <FacturaCompra orden={orden} notify={notify} onClose={() => setSubir(false)} onListo={() => onCambio(true)} />}
       {repartirAbierto && <RepartirCompra orden={orden} notify={notify} onClose={() => setRepartirAbierto(false)} onListo={() => { setRepartirAbierto(false); onCambio(false); }} />}
@@ -640,4 +651,41 @@ function NotasCreditoCompra({ orden, puede, esAdmin, notify, onCambio }) {
       </div>}
     </div>
   );
+}
+
+// ✎ Modificar un producto de una compra ya registrada (gerencia): cantidad y presentación de la factura, precio,
+// lo que no vino (vuelve a "por comprar") o quitarlo. Recalcula la compra, el costo de la venta y el catálogo.
+function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
+  const it = linea.it;
+  const [accion, setAccion] = useState("modificar");
+  const [f, setF] = useState({ cantidad: String(it.cantidad), factor: "1", precio: String(Math.round(Number(it.precio) * 100) / 100), no_vino: "1", motivo: "" });
+  const [guardando, setGuardando] = useState(false);
+  const cant = Number(f.cantidad) || 0; const factor = Number(f.factor) > 0 ? Number(f.factor) : 1; const precio = Number(f.precio) || 0;
+  const antes = Number(it.cantidad) * Number(it.precio);
+  const despues = accion === "quitar" ? 0 : accion === "no_vino" ? (Number(it.cantidad) - (Number(f.no_vino) || 0)) * Number(it.precio) : cant * precio;
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const r = await api(`/ordenes-compra/${orden.id}/linea/${linea.k}`, { method: "POST", body: { accion, cantidad: cant, factor, precio, no_vino: Number(f.no_vino), motivo: f.motivo } });
+      notify(`✓ ${r.texto} · total compra ${fmt(r.antes.total)} → ${fmt(r.despues.total)}`); onHecho();
+    } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
+  };
+  const chip = (v, t) => <button type="button" className={`empresa-btn ${accion === v ? "activo" : ""}`} onClick={() => setAccion(v)}>{t}</button>;
+  return <Modal titulo={`// Modificar · ${it.nombre}`} onClose={onClose} ancho={600}
+    footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className={`btn ${accion === "quitar" ? "btn-danger" : "btn-primary"}`} disabled={guardando || (accion === "modificar" && !(cant > 0))} onClick={guardar}>{guardando ? "Guardando..." : "Guardar"}</button></>}>
+    <div className="mini" style={{ marginBottom: 8 }}>{orden.numero} · {orden.proveedor_nombre}{orden.documento ? ` · factura ${orden.documento}` : ""} · hoy: {Math.round(Number(it.cantidad) * 1000) / 1000} {it.unidad} × {fmt(it.precio)} = {fmt(antes)}</div>
+    <div className="empresa-btns" style={{ flexWrap: "wrap", marginBottom: 10 }}>{chip("modificar", "Corregir cantidad / presentación / precio")}{chip("no_vino", "No vino una parte")}{chip("quitar", "Quitar de la compra")}</div>
+    {accion === "modificar" && <>
+      <div className="fields-row tres">
+        <div className="field"><label>Cantidad de la factura</label><input type="number" value={f.cantidad} onChange={(e) => setF({ ...f, cantidad: e.target.value })} /></div>
+        <div className="field"><label>1 de la factura = N {it.unidad}</label><input type="number" value={f.factor} onChange={(e) => setF({ ...f, factor: e.target.value })} /><span className="mini">ej. 1 bidón = 5 L, 1 tambor = 50 kg</span></div>
+        <div className="field"><label>Precio neto de la factura (por esa unidad)</label><input type="number" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} /></div>
+      </div>
+      <div className="mini">Queda: <b>{Math.round(cant * factor * 1000) / 1000} {it.unidad} × {fmt(precio / factor)}</b> = {fmt(cant * precio)}</div>
+    </>}
+    {accion === "no_vino" && <div className="field"><label>¿Cuántos {it.unidad} no vinieron?</label><input type="number" value={f.no_vino} onChange={(e) => setF({ ...f, no_vino: e.target.value })} /><span className="mini">Vuelven a "por comprar" en el cuadro de la venta, para comprarlos con otro proveedor.</span></div>}
+    {accion === "quitar" && <div className="aviso">Se quita {it.nombre} de esta compra (no corresponde). Si era de la venta, vuelve a "por comprar".</div>}
+    <div className="field" style={{ marginTop: 8 }}><label>Motivo (queda en el historial)</label><input value={f.motivo} placeholder="Ej.: eran 4 bidones de 5 L, no 20" onChange={(e) => setF({ ...f, motivo: e.target.value })} /></div>
+    <div className="mini" style={{ marginTop: 6 }}>Neto de la línea: {fmt(antes)} → <b>{fmt(despues)}</b>{Math.round(antes) !== Math.round(despues) ? ` · el total de la compra cambia en ${fmt(Math.round((despues - antes) * 1.19))} con IVA: revisa que calce con la factura` : " · el total de la compra no cambia"}</div>
+  </Modal>;
 }

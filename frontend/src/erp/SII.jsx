@@ -2,8 +2,9 @@
 // El sistema no se conecta al SII ni guarda la clave ni la firma electrónica.
 import { useState, useEffect } from "react";
 import { Modal, confirmar } from "./ui";
-import { api, fmt, fecha, subirArchivo, descargar } from "./lib";
+import { api, fmt, fecha, subirArchivo } from "./lib";
 import { Recortador, esImagen, encuadrarSolo } from "./Respaldo";
+import { verArchivo } from "./Visor";
 
 const copiar = async (texto, notify) => {
   try { await navigator.clipboard.writeText(String(texto ?? "")); notify("✓ Copiado"); }
@@ -97,6 +98,10 @@ const TIPOS = { factura: "Factura", factura_exenta: "Factura exenta", guia: "Gu�
 export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, bandeja = null }) {
   const [leyendo, setLeyendo] = useState(false);
   const [d, setD] = useState(null);
+  // Varios documentos de una vez: se leen y se confirman uno tras otro ("Guardar y seguir")
+  const [cola, setCola] = useState([]);
+  const [total, setTotal] = useState(1);
+  const elegir = (lista) => { const fs = [...(lista || [])]; if (!fs.length) return; setTotal(fs.length); setCola(fs.slice(1)); leer(fs[0]); };
   const conLectura = (r) => {
     const firmado = !!r.acuse?.firmado;
     setD({ ...r, copia: inicial?.copia || r.copia || "original", tipo: inicial?.tipo && r.tipo !== "nota_credito" ? inicial.tipo : r.tipo,
@@ -141,6 +146,8 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, band
         try { await api(`/ventas/${venta.id}/entregar`, { method: "POST", body: r.ofrecer_entrega }); notify(`✓ ${venta.numero} entregada`); }
         catch (e) { notify(e.message, "danger"); }
       }
+      // Quedan más documentos elegidos: se lee el siguiente
+      if (cola.length) { const [sig, ...resto] = cola; setCola(resto); setD(null); leer(sig); return; }
       onHecho();
     } catch (e) { notify(e.message, "danger"); }
     finally { setGuardando(false); }
@@ -151,15 +158,15 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, band
     <Modal titulo={`// Documento de la venta · ${venta.numero}`} onClose={onClose} ancho={640}
       footer={d && <>
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={guardando || !d.folio || d.tipo === "otro"} onClick={registrar}>{guardando ? "Guardando..." : "Guardar en la venta"}</button>
+        <button className="btn btn-primary" disabled={guardando || !d.folio || d.tipo === "otro"} onClick={registrar}>{guardando ? "Guardando..." : cola.length ? `Guardar y seguir (${total - cola.length} de ${total})` : total > 1 ? `Guardar (${total} de ${total})` : "Guardar en la venta"}</button>
       </>}>
       {!d && bandeja ? <div className="mini"><span className="spinner"></span> {leyendo ? "Leyendo el documento subido..." : "No se pudo leer el documento"}</div>
       : !d ? (
         <div className="field">
-          <label>Foto o PDF del documento{inicial?.titulo ? ` · ${inicial.titulo}` : ""}</label>
+          <label>Fotos o PDF de los documentos{inicial?.titulo ? ` · ${inicial.titulo}` : ""} <span className="mini">(puedes elegir varios de una vez: facturas, guías, cedibles)</span></label>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <label className="btn btn-ghost btn-sm">📷 Sacar foto<input type="file" accept="image/*" capture="environment" hidden disabled={leyendo} onChange={(e) => { leer(e.target.files?.[0]); e.target.value = ""; }} /></label>
-            <label className="btn btn-ghost btn-sm">📁 Elegir archivo<input type="file" accept=".pdf,image/*" hidden disabled={leyendo} onChange={(e) => { leer(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            <label className="btn btn-ghost btn-sm">📷 Sacar foto<input type="file" accept="image/*" capture="environment" hidden disabled={leyendo} onChange={(e) => { elegir(e.target.files); e.target.value = ""; }} /></label>
+            <label className="btn btn-ghost btn-sm">📁 Elegir archivo<input type="file" accept=".pdf,image/*" multiple hidden disabled={leyendo} onChange={(e) => { elegir(e.target.files); e.target.value = ""; }} /></label>
           </div>
           {leyendo && <div className="mini"><span className="spinner"></span> Leyendo el documento...</div>}
           <div className="mini">Se lee qué documento es (factura o guía, original o cedible, si trae el acuse de recibo firmado), el N°, la fecha y el monto. Revisas y cambias lo que haga falta antes de guardar.</div>
@@ -220,8 +227,8 @@ export function DocumentosSII({ venta, notify }) {
   return (
     <div className="mini" style={{ marginTop: 6 }}>
       Documentos del SII: {docs.map((x) => (
-        <button key={x.id} className="link" style={{ marginRight: 8 }} onClick={() => descargar(`/ventas/${venta.id}/documentos/${x.id}`, x.nombre_archivo).catch((e) => notify(e.message, "danger"))}>
-          ↓ {TIPOS[x.tipo] || x.tipo} {x.folio}{x.fecha ? ` (${fecha(x.fecha)})` : ""}
+        <button key={x.id} className="link" style={{ marginRight: 8 }} onClick={() => verArchivo(`/ventas/${venta.id}/documentos/${x.id}`, x.nombre_archivo)}>
+          📎 {TIPOS[x.tipo] || x.tipo} {x.folio}{x.fecha ? ` (${fecha(x.fecha)})` : ""}
         </button>
       ))}
     </div>

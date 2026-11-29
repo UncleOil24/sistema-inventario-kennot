@@ -15,6 +15,7 @@ import Cobranza from "./erp/Cobranza";
 import PorPagar from "./erp/PorPagar";
 import Iva from "./erp/Iva";
 import LibroDocumentos from "./erp/LibroDocumentos";
+import VisorGlobal from "./erp/Visor";
 import Produccion from "./erp/Produccion";
 import { setRolSesion, api, getToken, setToken, invalidarProductos, lineaDesdeProducto } from "./erp/lib";
 import Login from "./erp/Login";
@@ -550,6 +551,21 @@ const styles = `
   .pc-ok { color: var(--success); font-weight: 600; } .pc-falta { color: var(--danger); font-weight: 600; }
   .gerencia-cierre { padding: 10px 12px; border-radius: 10px; margin: 0 0 12px; border: 2px solid var(--warn); background: rgba(214,158,46,.08); font-size: 13px; }
   .gerencia-cierre.hecha { border-color: #2f7d4f; background: rgba(47,125,79,.08); }
+  .consumo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .consumo-grid > div { display: flex; flex-direction: column; gap: 6px; }
+  .btn-gasto { background: #b7791f; color: #fff; border: none; font-weight: 700; }
+  .btn-gasto:hover { filter: brightness(1.08); }
+  .btn-gasto .mini { color: #fff; opacity: .85; text-transform: none; letter-spacing: 0; }
+  .cuadro-cerrado { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 2px solid #2f7d4f; background: rgba(47,125,79,.08); }
+  .visor-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 3000; display: flex; align-items: center; justify-content: center; }
+  .visor { background: var(--surface, #fff); width: min(1100px, 96vw); height: 92vh; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+  .visor-barra { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .visor-nombre { flex: 1 1 200px; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .visor-cuerpo { flex: 1; overflow: auto; background: #3a3f45; display: flex; }
+  .visor-img { margin: auto; padding: 20px; }
+  .visor-img img { max-width: 100%; max-height: 80vh; transform-origin: center; transition: transform .15s; display: block; }
+  .visor-pdf { flex: 1; width: 100%; border: 0; background: #fff; }
+  @media (max-width: 640px) { .visor { width: 100vw; height: 100vh; border-radius: 0; } }
   .aviso-sistema { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2000; background: var(--surface, #fff); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 14px; box-shadow: 0 4px 18px rgba(0,0,0,.18); font-size: 13px; display: flex; gap: 10px; align-items: center; }
   .aviso-sistema button { margin-left: 8px; }
   .salida-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
@@ -610,6 +626,7 @@ export default function Root() {
     <>
       <style>{styles}</style>
       <AvisosSistema />
+      <VisorGlobal />
       {verificando ? (
         <div className="login-wrap"><span className="spinner"></span></div>
       ) : usuario ? (

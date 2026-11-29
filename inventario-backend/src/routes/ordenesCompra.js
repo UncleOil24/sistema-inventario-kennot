@@ -22,6 +22,7 @@ router.get("/:id/repartir", operativo, c.datosRepartir);
 router.post("/:id/repartir", operativo, c.repartir);
 router.put("/:id/factura", operativo, c.registrarFactura);
 router.post("/:id/recibir", operativo, c.recibirOrden);
+router.post("/:id/linea/:k", soloAdmin, c.modificarLinea); // los demás lo solicitan a gerencia
 router.post("/:id/anular", operativo, c.anularOrden); // borradores: Operativo; enviadas/recibidas: solo gerencia (controlador)
 router.post("/:id/nota-credito", operativo, c.notaCreditoCompra);
 router.delete("/:id/nota-credito/:ncId", soloAdmin, c.quitarNotaCreditoCompra);

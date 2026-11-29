@@ -264,7 +264,9 @@ export function estadoCompras(venta, compras = {}) {
   if (["registrada", "aceptada"].includes(venta.etapa)) {
     if (compras.material_completo || venta.material_completo) return { texto: "Material completo · confirmar", clase: "ok-claro", accion: "Confirmar productos listos" };
     if (!ordenes) return { texto: "Sin órdenes", clase: "warn", accion: "Crear órdenes" };
-    return { texto: `En compra · ${recibidas} de ${ordenes} recibida${ordenes === 1 ? "" : "s"}`, clase: "info", accion: "Abrir cuadro de compra", avance: recibidas / ordenes };
+    // Todas las órdenes llegaron pero hay productos sin orden: se dice qué falta (si no, parece que está todo)
+    const faltan = recibidas >= ordenes ? " · faltan productos por comprar" : "";
+    return { texto: `En compra · ${recibidas} de ${ordenes} recibida${ordenes === 1 ? "" : "s"}${faltan}`, clase: faltan ? "warn" : "info", accion: "Abrir cuadro de compra", avance: recibidas / ordenes };
   }
   if (venta.etapa === "lista") return { texto: "Material listo", clase: "ok", accion: "Ver" };
   if (venta.etapa === "despachada") return { texto: "Despachada", clase: "ok-oscuro", accion: "Ver" };

@@ -20,7 +20,8 @@ async function sugerirVenta(d, params) {
   const ventas = await Venta.findAll({ where: { estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "cliente_nombre", "cliente_id", "orden_compra_cliente", "id_solicitud", "total", "monto_facturado", "nc_total", "empresa", "guia_despacho", "etapa"], order: [["id", "DESC"]], limit: 400 });
   // 2. La guía ya anotada en una venta
   if (d.tipo === "guia" && num(d.folio)) {
-    const v = ventas.find((x) => num(x.guia_despacho) === num(d.folio));
+    const { guiasDe } = require("./respaldoVenta");
+    const v = ventas.find((x) => guiasDe(x.guia_despacho).includes(num(d.folio)));
     if (v) return { venta_id: v.id, venta_numero: v.numero, cliente: v.cliente_nombre, motivo: `la guía ${d.folio} es de ${v.numero}` };
   }
   // 3. Puntaje: OC referenciada, RUT del cliente, empresa emisora y monto
