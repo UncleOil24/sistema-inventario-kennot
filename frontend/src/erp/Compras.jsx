@@ -307,7 +307,7 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
         <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
         <td className="price-cell">{fmt(total)}{esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
-        <td>{accion ? <button className={`btn btn-sm ${est.clase === "ok-claro" ? "btn-success" : "btn-primary"}`} title={est.accion} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Ejecutar venta</button>
+        <td>{accion ? <button className={`btn btn-sm ${est.clase === "ok-claro" ? "btn-success" : "btn-primary"}`} title={est.accion} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Gestionar</button>
           : <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver detalle"}</button>}</td>
       </tr>
       {abierto && g.venta && <tr className="fila-resumen"><td colSpan={7}>

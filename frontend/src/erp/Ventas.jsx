@@ -157,7 +157,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                       : (() => { const e = estadoCompras(v, v.compras); return <span className={`estado-compras ec-${e.clase}`} style={{ minWidth: 0 }}>{e.texto}{e.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(e.avance * 100)}%` }} /></span>}</span>; })()}</td>}
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>
                       {(() => { const hacer = v.estado !== "anulada" && !v.respaldo?.completada;
-                        return <button className={`btn btn-sm ${hacer ? "btn-primary" : "btn-ghost"}`} onClick={() => verDetalle(v.id)}>{hacer ? "Ejecutar venta" : "Ver detalle"}</button>; })()}
+                        return <button className={`btn btn-sm ${hacer ? "btn-primary" : "btn-ghost"}`} onClick={() => verDetalle(v.id)}>{hacer ? "Gestionar" : "Ver detalle"}</button>; })()}
                     </div></td>
                   </tr>
                 );

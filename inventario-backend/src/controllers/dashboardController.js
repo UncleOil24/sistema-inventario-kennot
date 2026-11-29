@@ -302,7 +302,7 @@ const getDashboard = handler(async (req, res) => {
       if (v && v.estado === "anulada") continue;
       const provs = [...new Set(os.map((o) => o.proveedor_nombre))].join(", ");
       const viejo = Math.min(...os.map((o) => dias(o.fecha)));
-      tareas.push(v ? { tipo: "recibir", urgencia: 1, texto: `${v.numero} · ${v.cliente_nombre || "cliente"}: ${os.length} pedido(s) por recibir`, detalle: `${provs} · el más antiguo ${cuando(viejo)}`, vista: "ventas", id: v.id, boton: "Ejecutar venta" }
+      tareas.push(v ? { tipo: "recibir", urgencia: 1, texto: `${v.numero} · ${v.cliente_nombre || "cliente"}: ${os.length} pedido(s) por recibir`, detalle: `${provs} · el más antiguo ${cuando(viejo)}`, vista: "ventas", id: v.id, boton: "Gestionar" }
         : { tipo: "recibir", urgencia: 2, texto: `Compras sin venta: ${os.length} por recibir`, detalle: provs, vista: "compras", boton: "Ver compras" });
     }
   }
@@ -364,7 +364,7 @@ const getDashboard = handler(async (req, res) => {
     const unidas = [...grupos.values()].map((g) => {
       g.sort((a, b) => a.urgencia - b.urgencia);
       const [p, ...resto] = g;
-      return { ...p, boton: "Ejecutar venta", venta_num: nroV(p), extra: resto.map((r) => r.texto.replace(/^.*?V-\d+\s*[·:]?\s*/, "")) };
+      return { ...p, boton: "Gestionar", venta_num: nroV(p), extra: resto.map((r) => r.texto.replace(/^.*?V-\d+\s*[·:]?\s*/, "")) };
     });
     tareas.length = 0;
     tareas.push(...sueltas, ...unidas);
