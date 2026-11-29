@@ -125,14 +125,21 @@ function estadoLineas(items, ordenes) {
       const m = o.estado === "recibida" ? recibido : pedido;
       m.set(it.producto_id, (m.get(it.producto_id) || 0) + Number(it.cantidad || 0));
       if (!docs.has(it.producto_id)) docs.set(it.producto_id, []);
-      docs.get(it.producto_id).push({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, estado: o.estado, precio: Math.round(Number(it.precio) || 0) });
+      const ds = docs.get(it.producto_id); const ya = ds.find((d) => d.id === o.id);
+      if (ya) ya.cantidad += Number(it.cantidad || 0);
+      else ds.push({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, estado: o.estado, precio: Math.round(Number(it.precio) || 0), cantidad: Number(it.cantidad || 0) });
     }
   }
-  return items.map((i) => {
+  // Líneas con el mismo producto: lo comprado se reparte de arriba hacia abajo (se avisa en el cuadro)
+  const lineasDe = new Map();
+  items.forEach((i, n) => { if (i.producto_id) lineasDe.set(i.producto_id, [...(lineasDe.get(i.producto_id) || []), n + 1]); });
+  return items.map((i, n) => {
+    const comparte = (lineasDe.get(i.producto_id) || []).filter((x) => x !== n + 1);
+    const base = comparte.length ? { comparte } : {};
     // Lo que se cubre con stock de bodega no se compra
     const stock = stockDe(i);
     const necesita = Math.max(0, (Number(i.cantidad) || 0) - stock);
-    if (stock > 0 && necesita === 0) return { estado: "stock", recibido: 0, pedido: 0, stock, compras: docs.get(i.producto_id) || [] };
+    if (stock > 0 && necesita === 0) return { ...base, estado: "stock", recibido: 0, pedido: 0, stock, compras: docs.get(i.producto_id) || [] };
     const r = recibido.get(i.producto_id) || 0;
     const p = pedido.get(i.producto_id) || 0;
     const usaR = Math.min(r, necesita); recibido.set(i.producto_id, r - usaR);
@@ -140,7 +147,7 @@ function estadoLineas(items, ordenes) {
     // Compra en presentaciones (12 cajas × 2,23 m² = 26,76 de 27 m²): si llega a 97% con decimales, está completa
     const casi = (x) => !Number.isInteger(Math.round(x * 1000) / 1000) && x >= necesita * 0.97;
     const estado = (usaR >= necesita || casi(usaR)) && necesita > 0 ? "comprado" : (usaR + usaP >= necesita || casi(usaR + usaP)) && necesita > 0 ? "pedido" : usaR + usaP > 0 ? "parcial" : "por_comprar";
-    return { estado, recibido: usaR, pedido: usaP, stock, compras: docs.get(i.producto_id) || [] };
+    return { ...base, estado, recibido: usaR, pedido: usaP, necesita, stock, compras: docs.get(i.producto_id) || [] };
   });
 }
 

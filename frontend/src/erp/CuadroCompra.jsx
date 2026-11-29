@@ -3,6 +3,7 @@ import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, Gasto
 import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo, TIPOS_GASTO } from "./lib";
 import SubirDocumentosVenta from "./SubirDocumentosVenta";
 import { conConfirmacion } from "./Recorrido";
+import { DetalleOrden } from "./Compras";
 
 // Cuadro de compra de una venta (Operativo y gerencia): todos los materiales en una tabla, con quién comprar cada uno.
 // El sistema sugiere ("más barato" o "menos proveedores", hasta 10% más caro para juntar), tú eliges, y las órdenes
@@ -18,6 +19,8 @@ export const vigencia = (o) => (!o?.valido_hasta ? null : o.valido_hasta < hoyTx
 const porConfirmar = (o) => o?.calce === "parecido" || o?.calce === "equivalente";
 const marcas = (o) => [vigencia(o), o?.pack ? `pack x${o.pack}` : null, porConfirmar(o) ? "⚠ por confirmar" : null].filter(Boolean);
 const textoPack = (cant, pack) => { const n = Math.ceil(cant / pack); const sobra = n * pack - cant; return `${cant} un = ${n} pack${n > 1 ? "s" : ""} de ${pack}${sobra ? ` (sobran ${sobra})` : ""}`; };
+const fmtCant = (n) => (Number.isInteger(n) ? n : Math.round(n * 100) / 100).toLocaleString("es-CL");
+
 export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAdmin }) {
   const [data, setData] = useState(null);
   const [sel, setSel] = useState(new Set());
@@ -27,6 +30,9 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   const [yaDe, setYaDe] = useState(null); // línea que ya se compró pero quedó conectada con otra
   const [nuevoGasto, setNuevoGasto] = useState(false);
   const [editarLista, setEditarLista] = useState(false);
+  // La compra se abre encima del cuadro; al cerrarla se vuelve al cuadro (no se pierde lo que se estaba haciendo)
+  const [compra, setCompra] = useState(null);
+  const verCompra = async (id) => { try { setCompra(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
   const [elegir, setElegir] = useState(null); // { l } una línea · { ls } las marcadas
 
   const cargar = useCallback(async () => {
@@ -246,12 +252,16 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       {Number(l.total_compra) > Number(totales.venta) && Number(totales.venta) > 0 && <div style={{ color: "var(--danger)", fontWeight: 700 }}>⚠ este producto cuesta más que toda la venta: revisar precio / presentación (¿tambor, saco, caja?)</div>}</td>}
                     <td>
                       <span className={`estado estado-${tono}`}>{txt}</span>
+                      {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
                       {l.stock > 0 && <div className="mini">{l.stock} de stock{l.stock < l.cantidad ? ` · faltan ${l.cantidad - l.stock}` : ""}{!soloVer && <> · <button className="link mini" onClick={() => quitarStock(l)}>deshacer</button></>}</div>}
                       {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" title="Se cubre con lo que hay en bodega (va en gastos generales: costo $0 para la venta)" onClick={() => okStock(l)}>OK stock</button></div>}
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})
                         {!soloVer && <div><button className="link mini" onClick={() => comprarConOtro(l)}>Comprar con otro proveedor</button></div>}</div>}
-                      {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && (ordenes || []).some((o) => o.estado !== "anulada") && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
-                      {l.compras.map((c) => <div key={c.id + c.numero}><button className="link mini" onClick={() => irACompra?.(c.id)}>{c.numero} {c.proveedor}</button></div>)}
+                      {!soloVer && ["por_comprar", "parcial", "pedido"].includes(l.estado) && (ordenes || []).some((o) => o.estado !== "anulada") && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
+                      {l.compras.map((c) => <div key={c.id + c.numero}><button className="link mini" onClick={() => verCompra(c.id)}>{c.numero} {c.proveedor}</button>
+                        {c.cantidad > 0 && <span className="mini" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}> · {fmtCant(c.cantidad)} {c.estado === "recibida" ? "llegó" : c.estado === "borrador" ? "borrador" : "pedido"}</span>}</div>)}
+                      {l.comparte?.length > 0 && <div className="mini" style={{ color: "var(--warn)" }} title="Lo comprado de este producto se reparte entre las líneas de arriba hacia abajo">⚠ mismo producto en línea {l.comparte.join(", ")}: lo comprado se reparte entre ellas</div>}
+                      
                     </td>
                   </tr>
                 );
@@ -271,7 +281,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
               <tbody>
                 {ordenes.map((o) => (
                   <tr key={o.id}>
-                    <td><button className="link" onClick={() => irACompra?.(o.id)}>{o.numero}</button></td>
+                    <td><button className="link" onClick={() => verCompra(o.id)}>{o.numero}</button></td>
                     <td>{o.proveedor_nombre}</td><td className="mini">{o.documento || "—"}</td><td><Estado valor={o.estado} /></td>
                     <td className="price-cell compra">{fmt(o.subtotal)}</td>
                   </tr>
@@ -315,6 +325,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
               <td><button className="btn btn-ghost btn-sm" onClick={() => conectarComprado(yaDe, o.id, n)}>Es este</button></td></tr>)))}
         </tbody></table>
       </Modal>}
+      {compra && <DetalleOrden orden={compra} esAdmin={esAdmin} puedeOperar notify={notify} onClose={() => { setCompra(null); cargar(); }}
+        onEditar={() => { const id = compra.id; setCompra(null); irACompra?.(id); }} onCambio={() => verCompra(compra.id)} onEliminada={() => { setCompra(null); cargar(); }} />}
       {buscar != null && <BuscarPrecio ventaId={ventaId} indice={buscar} notify={notify} onClose={() => setBuscar(null)} onHecho={() => { setBuscar(null); cargar(); }} />}
       {subir && <SubirDocumentosVenta venta={venta} lineas={lineas} ordenes={ordenes} proveedores={data.proveedores} notify={notify} onClose={() => { setSubir(false); cargar(); }} />}
     </Modal>

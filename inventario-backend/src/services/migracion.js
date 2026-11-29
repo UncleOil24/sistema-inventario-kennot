@@ -68,6 +68,7 @@ async function migrar() {
   await acidoMallaC0041V1();
   await cloroTamborV0004V1();
   await guiasSeparadasV1(q);
+  await escobillonV0004V1();
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
@@ -955,6 +956,45 @@ async function guiasSeparadasV1(q) {
   }
   if (cambios.length) console.log(`Guías separadas: ${cambios.join(" · ")}`);
   await q(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('migracion_guias_separadas_v1', '${new Date().toISOString()}', NOW(), NOW())`);
+}
+
+// 29-nov-2026 (gerencia): el escobillón N° 2449 de la V-0004 llegó en la factura Yukon (C-0044). La orden en borrador
+// que se creó después solo con ese producto (C-0101) sobra: se descarta. Solo borradores con únicamente ese producto. Una vez.
+async function escobillonV0004V1() {
+  const CLAVE = "migracion_escobillon_v0004_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const OrdenCompra = require("../models/OrdenCompra");
+  const Venta = require("../models/Venta");
+  const Producto = require("../models/Producto");
+  const { estadoLineas } = require("./cuadroCompra");
+  const hechos = [];
+  try {
+    await sequelize.transaction(async (t) => {
+      const o44 = await OrdenCompra.findOne({ where: { numero: "C-0044" }, transaction: t });
+      const v = o44?.venta_id ? await Venta.findByPk(o44.venta_id, { transaction: t }) : null;
+      const esc = await Producto.findOne({ where: { codigo: 2449 }, transaction: t });
+      if (!v || !esc) { hechos.push("omitida: no está la venta de C-0044 o el producto 2449"); return; }
+      const ocs = await OrdenCompra.findAll({ where: { venta_id: v.id }, transaction: t, lock: t.LOCK.UPDATE });
+      const tiene = (o) => (o.items || []).some((it) => Number(it.producto_id) === esc.id && Number(it.cantidad) > 0);
+      if (!ocs.some((o) => o.estado === "recibida" && tiene(o))) { hechos.push("omitida: el escobillón no está en una compra recibida"); return; }
+      const sobran = ocs.filter((o) => o.estado === "borrador" && (o.items || []).length && (o.items || []).every((it) => Number(it.producto_id) === esc.id));
+      const quedan = ocs.filter((o) => o.estado !== "anulada" && !sobran.includes(o));
+      const antes = estadoLineas(v.items || [], quedan);
+      const lineas = (v.items || []).map((it, n) => n).filter((n) => Number(v.items[n].producto_id) === esc.id);
+      if (!sobran.length) { hechos.push("omitida: no hay borrador solo con el escobillón"); return; }
+      if (!lineas.every((n) => antes[n].estado === "comprado")) { hechos.push(`omitida: sin el borrador el escobillón no queda completo (${lineas.map((n) => `línea ${n + 1}: recibido ${antes[n].recibido} de ${antes[n].necesita}`).join(", ")})`); return; }
+      for (const o of sobran) {
+        await o.update({ estado: "anulada", notas: [o.notas, "Descartada: el escobillón llegó en la factura Yukon (gerencia, 29-nov-2026)"].filter(Boolean).join(" · ") }, { transaction: t, hooks: false });
+        await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'ordenes_compra', :id, 'estado', 'borrador', 'anulada', 'V-0004: escobillón N° 2449 ya recibido en compra Yukon', NOW())`, { replacements: { id: o.id }, transaction: t });
+        hechos.push(`${o.numero} descartada`);
+      }
+      lineas.forEach((n) => hechos.push(`línea ${n + 1}: comprado`));
+    });
+  } catch (e) { hechos.push(`error: ${e.message}`); }
+  console.log(`Escobillón V-0004: ${hechos.join(" · ") || "sin cambios"}`);
+  await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'parametros', 0, 'migracion', NULL, :d, 'Escobillón V-0004', NOW())`, { replacements: { d: hechos.join(" · ").slice(0, 900) || "sin cambios" } });
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', '${new Date().toISOString()}', NOW(), NOW())`);
 }
 
 module.exports = { migrar };
