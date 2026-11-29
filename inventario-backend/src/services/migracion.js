@@ -65,6 +65,7 @@ async function migrar() {
   await unirProveedoresV1();
   await guiasTextoV0008V1();
   setTimeout(() => revisionFotosVentaV1().catch((e) => console.error("revisión fotos", e.message)), 90e3);
+  await acidoMallaC0041V1();
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
@@ -728,6 +729,95 @@ async function protegerTablas(q) {
   } catch (e) {
     console.warn("⚠ No se pudo activar RLS:", e.message);
   }
+}
+
+// 29-nov-2026 (gerencia): venta de C-0041 (CYC) y C-0044 (YUKON).
+//  - Ácido muriático N° 2488: se compraron 4 bidones de 5 L ($2.600 c/u = $10.400) para los 20 litros, pero quedó con el
+//    precio del bidón como si fuera por litro. Queda 20 litros a $520 en la compra, en el costo de la venta y en el catálogo.
+//  - Malla recoge hojas N° 2448: no vino en C-0041 (CYC); se compró en YUKON (C-0044) con otro producto. Queda como el N° 2448.
+// Una sola vez y solo si todo calza; si no, no toca nada y lo anota en el registro de cambios.
+async function acidoMallaC0041V1() {
+  const CLAVE = "migracion_acido_malla_c0041_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const OrdenCompra = require("../models/OrdenCompra");
+  const Venta = require("../models/Venta");
+  const Producto = require("../models/Producto");
+  const { costoItems } = require("./cuadroCompra");
+  const hechos = [];
+  const anotar = (tabla, id, campo, antes, despues, motivo, t) => sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', :tabla, :id, :campo, :antes, :despues, :motivo, NOW())`,
+    { replacements: { tabla, id, campo, antes: antes == null ? null : String(antes).slice(0, 480), despues: despues == null ? null : String(despues).slice(0, 480), motivo }, transaction: t });
+  try {
+    await sequelize.transaction(async (t) => {
+      const o41 = await OrdenCompra.findOne({ where: { numero: "C-0041" }, transaction: t, lock: t.LOCK.UPDATE });
+      if (!o41 || !o41.venta_id || o41.estado !== "recibida") { hechos.push("omitida: C-0041 no está recibida o no tiene venta"); return; }
+      const v = await Venta.findByPk(o41.venta_id, { transaction: t, lock: t.LOCK.UPDATE });
+      const acido = await Producto.findOne({ where: { codigo: 2488 }, transaction: t });
+      const malla = await Producto.findOne({ where: { codigo: 2448 }, transaction: t });
+      if (!v || !acido || !malla) { hechos.push("omitida: no se encontró la venta o los productos 2488 / 2448"); return; }
+      let items = [...(v.items || [])];
+
+      // --- Ácido muriático: compra C-0041 ---
+      const kA = (o41.items || []).findIndex((it) => Number(it.producto_id) === acido.id);
+      const itA = kA >= 0 ? o41.items[kA] : null;
+      if (!itA) hechos.push("ácido: no está en C-0041 (sin cambios)");
+      else if (Math.round(Number(itA.precio)) < 1000) hechos.push(`ácido: C-0041 ya tenía $${Math.round(Number(itA.precio))} por litro (sin cambios)`);
+      else if (![4, 20].includes(Number(itA.cantidad))) hechos.push(`ácido: C-0041 tiene ${itA.cantidad} (no es 4 bidones ni 20 litros; sin cambios)`);
+      else {
+        const bidones = 4; const litros = 20;
+        const precioL = Math.round(Number(itA.precio) / 5);
+        const nuevos = o41.items.map((it, k) => (k === kA ? { ...it, cantidad: litros, precio: precioL, presentacion: `${bidones} bidones de 5 L a $${Math.round(Number(itA.precio)).toLocaleString("es-CL")}` } : it));
+        const antes = `${itA.cantidad} × $${Math.round(Number(itA.precio))} (total C-0041 $${Math.round(Number(o41.total))})`;
+        // Diferencia del neto de la línea (0 si estaban los 4 bidones; si quedaron 20 × precio del bidón, baja a lo de la factura)
+        const delta = Math.round(Number(itA.cantidad) * Number(itA.precio)) - litros * precioL;
+        if (delta) {
+          const ivaD = Number(o41.subtotal) > 0 ? Math.round(delta * Number(o41.iva) / Number(o41.subtotal)) : Math.round(delta * 0.19);
+          await OrdenCompra.quitarPagosAutomaticos(o41, t);
+          await o41.reload({ transaction: t });
+          await o41.update({ items: nuevos, subtotal: Number(o41.subtotal) - delta, iva: Number(o41.iva) - ivaD, total: Number(o41.total) - delta - ivaD }, { transaction: t }); // contado / crédito empresa: vuelve a quedar pagada por su total
+        } else await o41.update({ items: nuevos }, { transaction: t, hooks: false });
+        await o41.reload({ transaction: t });
+        if (Number(o41.monto_pagado) > Number(o41.total)) await OrdenCompra.update({ monto_pagado: Number(o41.total), estado_pago: "pagada" }, { where: { id: o41.id }, transaction: t, hooks: false });
+        await anotar("ordenes_compra", o41.id, "items", antes, `${litros} L × $${precioL} (total C-0041 $${Math.round(Number(o41.total))})`, "Ácido muriático N° 2488: 4 bidones de 5 L = 20 litros a $520 (gerencia, 29-nov-2026)", t);
+        hechos.push(`ácido: C-0041 ${antes} → ${litros} L × $${precioL}`);
+      }
+      // costo de la línea del ácido en la venta
+      items = items.map((it) => (Number(it.producto_id) === acido.id && Number(it.costo) >= 1000 ? { ...it, costo: Math.round(Number(it.costo) / 5), proveedor: it.proveedor || "CYC" } : it));
+      // catálogo: precio CYC del N° 2488 por litro
+      await sequelize.query(`UPDATE precios_proveedor SET precio = round(precio / 5), descripcion_proveedor = coalesce(descripcion_proveedor, '') || ' (bidón 5 L ÷ 5)' WHERE producto_id = ${acido.id} AND upper(trim(proveedor)) = 'CYC' AND precio >= 1000`, { transaction: t });
+
+      // --- Malla recoge hojas: comprada en YUKON (C-0044) ---
+      const o44 = await OrdenCompra.findOne({ where: { numero: "C-0044", venta_id: v.id }, transaction: t, lock: t.LOCK.UPDATE });
+      const kM = o44 ? (o44.items || []).findIndex((it) => Number(it.producto_id) !== malla.id && /HOJA/i.test(it.nombre || "")) : -1;
+      const yaM = o44 && (o44.items || []).some((it) => Number(it.producto_id) === malla.id);
+      if (!o44) hechos.push("malla: no se encontró C-0044 de esta venta (sin cambios)");
+      else if (yaM) hechos.push("malla: C-0044 ya la tenía como N° 2448");
+      else if (kM < 0) hechos.push("malla: en C-0044 no hay un producto de hojas para conectar (sin cambios)");
+      else {
+        const itM = o44.items[kM];
+        await o44.update({ items: o44.items.map((it, k) => (k === kM ? { ...it, producto_id: malla.id, codigo: malla.codigo, nombre: malla.nombre, unidad: malla.unidad, descripcion_proveedor: it.nombre } : it)) }, { transaction: t });
+        items = items.map((it) => (Number(it.producto_id) === malla.id ? { ...it, proveedor: "YUKON", costo: Math.round(Number(itM.precio)) } : it));
+        await anotar("ordenes_compra", o44.id, "items", itM.nombre, malla.nombre, "Malla recoge hojas N° 2448: se compró en YUKON (no vino en C-0041 CYC) (gerencia, 29-nov-2026)", t);
+        hechos.push(`malla: C-0044 "${itM.nombre}" → N° 2448 a $${Math.round(Number(itM.precio))}`);
+      }
+      if (o44 && (o41.no_vinieron || []).some((n) => Number(n.producto_id) === malla.id) && hechos.some((h) => h.startsWith("malla: C-0044") || h.startsWith("malla: C-0044 ya"))) {
+        const resto = o41.no_vinieron.filter((n) => Number(n.producto_id) !== malla.id);
+        await OrdenCompra.update({ no_vinieron: resto.length ? resto : null }, { where: { id: o41.id }, transaction: t, hooks: false });
+      }
+      await v.update({ items, costo_total: Math.round(costoItems(items)) }, { transaction: t });
+    });
+    if (hechos.some((h) => h.startsWith("ácido: C-0041"))) {
+      const prod = await Producto.findOne({ where: { codigo: 2488 } });
+      if (prod) {
+        await require("./presentaciones").aprender({ proveedor: "CYC", codigo_proveedor: null, descripcion: "ACIDO MURIATICO 5 LT", producto_id: prod.id, factor: 5, usuario: "Sistema" }).catch(() => {});
+        await require("./precios").recalcular(prod, { usuario: "Sistema", motivo: "CYC ácido muriático por litro (bidón 5 L ÷ 5)" }).catch((e) => console.error("2488", e.message));
+      }
+    }
+  } catch (e) { hechos.push(`error: ${e.message}`); }
+  const txt = hechos.join(" · ") || "sin cambios";
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`, { replacements: { v: txt.slice(0, 900) } });
+  await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'ordenes_compra', 0, 'C-0041 / C-0044', '', :v, 'Corrección ácido muriático y malla recoge hojas (gerencia, 29-nov-2026)', NOW())`, { replacements: { v: txt.slice(0, 900) } });
+  console.log(`Ácido / malla C-0041: ${txt}`);
 }
 
 // 29-nov-2026 (gerencia): las facturas y guías de venta que se subieron como foto (por 📥 Documentos o como respaldo) y no
