@@ -605,14 +605,22 @@ async function crearOrdenDe(ventaId, indicesBrutos, proveedor, req) {
     if (v.estado === "anulada") throw new ErrorNegocio("La venta está anulada");
     const items = [...v.items];
     const lineas = [];
+    // Lo ya comprado o pedido de cada línea: si faltó una parte (no vino), la orden nueva es solo por lo que falta
+    const previas = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "estado", "items", "proveedor_nombre"], transaction: t });
+    const est = require("../services/cuadroCompra").estadoLineas(items, previas);
     for (const k of indices) {
       const i = items[k];
       if (!i) continue;
       let precio = await precioCon(i, prov);
       if (precio == null) precio = Number(i.costo) || 0;
-      items[k] = { ...i, proveedor: prov, costo: Math.round(precio) };
-      const cant = Number(i.cantidad) - require("../services/cuadroCompra").stockDe(i);
-      if (cant <= 0) continue; // cubierto con stock
+      const e = est[k] || {};
+      const ya = (Number(e.recibido) || 0) + (Number(e.pedido) || 0);
+      const cant = Number(i.cantidad) - require("../services/cuadroCompra").stockDe(i) - ya;
+      if (cant <= 0) continue; // cubierto con stock o ya comprado / pedido
+      // Línea con una parte ya comprada: conserva su proveedor y el costo queda ponderado (lo comprado + lo que falta)
+      items[k] = ya > 0
+        ? { ...i, costo: Math.round(((Number((e.compras || []).find((c) => c.precio > 0)?.precio) || Number(i.costo) || 0) * ya + precio * cant) / (ya + cant)), proveedor_faltante: prov }
+        : { ...i, proveedor: prov, costo: Math.round(precio) };
       lineas.push({ producto_id: i.producto_id, codigo: i.codigo, nombre: i.nombre, descripcion_cliente: i.descripcion_cliente || null, unidad: i.unidad, cantidad: cant, precio: Math.round(precio) });
     }
     if (!lineas.length) throw new ErrorNegocio("Las líneas marcadas no existen");

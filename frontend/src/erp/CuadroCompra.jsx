@@ -75,7 +75,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   };
   // Se puede marcar todo (para la solicitud, el pedido o imprimir), pero órdenes y proveedor solo para lo que falta comprar:
   // lo que ya tiene orden o está comprado no se duplica
-  const sinOrden = (ls) => ls.filter((l) => l.estado === "por_comprar");
+  // "parcial": faltó una parte (ej. no vino 1 de 4): la orden nueva es solo por lo que falta, con el proveedor que se elija
+  const sinOrden = (ls) => ls.filter((l) => l.estado === "por_comprar" || (l.estado === "parcial" && !(Number(l.pedido) > 0)));
   const avisoOmitidos = (n) => n > 0 ? ` · ${n} ya tenían orden o estaban compradas: se omitieron` : "";
   const asignarMarcadas = async () => {
     if (!sel.size) return notify(AVISO_SEL, "danger");
@@ -125,7 +126,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     try { await api(`/ventas/${ventaId}/linea-comprada`, { method: "POST", body: { indice: l.indice, orden_id, item } }); notify(`✓ ${l.nombre}: conectada con lo comprado`); setYaDe(null); cargar(); }
     catch (e) { notify(e.message, "danger"); }
   };
-  const comprarConOtro = (l) => { setSel(new Set([l.indice])); setTimeout(() => document.getElementById("orden-a")?.focus(), 50); };
+  // Lo que no vino: se elige otro proveedor solo para lo que falta y se crea su orden (lo ya comprado no se toca)
+  const comprarConOtro = (l) => { setSel(new Set([l.indice])); setElegir({ ls: [l], omitidos: 0, faltante: true }); };
   const descartar = async () => {
     if (!(await confirmar(`¿Descartar ${borradores.length} orden(es) en borrador (${borradores.map((o) => o.numero).join(", ")})?\nSus productos vuelven a "por comprar".`, { titulo: "Descartar borradores", boton: "Descartar", peligro: true }))) return;
     ejecutar(() => api(`/ventas/${ventaId}/descartar-borradores`, { method: "POST" }), (r) => `✓ Descartadas: ${r.descartadas.join(", ")}`);
@@ -278,9 +280,14 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>
         </div>
       </div>
-      {elegir && <ElegirProveedor proveedores={data.proveedores} linea={elegir.l} lineas={elegir.ls} onClose={() => setElegir(null)}
+      {elegir && <ElegirProveedor proveedores={data.proveedores} linea={elegir.l || (elegir.faltante ? elegir.ls[0] : undefined)} lineas={elegir.ls} onClose={() => setElegir(null)}
         onElegir={(prov, precio) => {
           const e = elegir; setElegir(null);
+          if (e.faltante) {
+            const l = e.ls[0]; const falta = Math.max(0, l.cantidad - (l.stock || 0) - (l.recibido || 0) - (l.pedido || 0));
+            return ejecutar(() => api("/ventas/agrupar/ordenes", { method: "POST", body: { lineas: [{ venta_id: ventaId, indice: l.indice, proveedor: prov }] } }),
+              (r) => `✓ ${l.nombre}: orden ${r.creadas.map((c) => c.numero).join(", ")} con ${prov} por lo que falta (${falta} ${l.unidad || ""})`);
+          }
           if (e.l) asignar([{ indice: e.l.indice, proveedor: prov, costo: precio }], `✓ ${e.l.nombre}: ${prov}`);
           else asignar(e.ls.map((l) => ({ indice: l.indice, proveedor: prov })), `✓ ${e.ls.length} producto(s) asignados a ${prov}${avisoOmitidos(e.omitidos)}`);
         }} />}
