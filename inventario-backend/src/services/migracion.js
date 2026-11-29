@@ -66,6 +66,7 @@ async function migrar() {
   await guiasTextoV0008V1();
   setTimeout(() => revisionFotosVentaV1().catch((e) => console.error("revisión fotos", e.message)), 90e3);
   await acidoMallaC0041V1();
+  await cloroTamborV0004V1();
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
@@ -729,6 +730,55 @@ async function protegerTablas(q) {
   } catch (e) {
     console.warn("⚠ No se pudo activar RLS:", e.message);
   }
+}
+
+// 29-nov-2026 (gerencia): cloro granulado N° 2163 (tambor de 50 kg, YUKON $92.353). La venta de C-0041 lo pide por kilo
+// (100) y se compraron 2 tambores; la compra quedó en 2 y el costo de la venta en $92.353 por kilo (pérdida falsa de millones).
+// La compra queda en 100 kg a $1.847,06 (mismo total: 2 × $92.353) y el costo de la venta por kilo. El catálogo no cambia
+// (el N° 2163 es el tambor). Una sola vez y solo si todo calza; si no, no toca nada y lo anota.
+async function cloroTamborV0004V1() {
+  const CLAVE = "migracion_cloro_tambor_v0004_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const OrdenCompra = require("../models/OrdenCompra");
+  const Venta = require("../models/Venta");
+  const Producto = require("../models/Producto");
+  const { costoItems } = require("./cuadroCompra");
+  const hechos = [];
+  try {
+    await sequelize.transaction(async (t) => {
+      const o41 = await OrdenCompra.findOne({ where: { numero: "C-0041" }, transaction: t });
+      const cloro = await Producto.findOne({ where: { codigo: 2163 }, transaction: t });
+      const v = o41?.venta_id ? await Venta.findByPk(o41.venta_id, { transaction: t, lock: t.LOCK.UPDATE }) : null;
+      if (!v || !cloro) { hechos.push("omitida: no se encontró la venta de C-0041 o el producto 2163"); return; }
+      const items = [...(v.items || [])];
+      const k = items.findIndex((it) => Number(it.producto_id) === cloro.id && Number(it.cantidad) >= 50);
+      if (k < 0) { hechos.push("omitida: la venta no tiene el cloro N° 2163 pedido por kilo"); return; }
+      const kilos = Number(items[k].cantidad);
+      const ocs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: "recibida" }, transaction: t, lock: t.LOCK.UPDATE });
+      let precioTambor = null; let comprados = 0;
+      for (const o of ocs) {
+        const j = (o.items || []).findIndex((it) => Number(it.producto_id) === cloro.id && Number(it.cantidad) > 0 && Number(it.cantidad) <= 10 && Number(it.precio) >= 20000);
+        if (j < 0) continue;
+        const it = o.items[j];
+        precioTambor = Number(it.precio); comprados += Number(it.cantidad) * 50;
+        const nuevos = o.items.map((x, n) => (n === j ? { ...x, cantidad: Number(it.cantidad) * 50, precio: Math.round(Number(it.precio) / 50 * 100) / 100, presentacion: `${it.cantidad} tambor(es) de 50 kg a $${Math.round(Number(it.precio)).toLocaleString("es-CL")}` } : x));
+        await o.update({ items: nuevos }, { transaction: t, hooks: false }); // mismo total: no cambian neto, IVA ni pagos
+        await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'ordenes_compra', :id, 'items', :a, :d, 'Cloro N° 2163: tambores de 50 kg pasados a kilos (gerencia, 29-nov-2026)', NOW())`,
+          { replacements: { id: o.id, a: `${it.cantidad} × $${Math.round(Number(it.precio))}`, d: `${Number(it.cantidad) * 50} kg × $${(Number(it.precio) / 50).toFixed(2)}` }, transaction: t });
+        hechos.push(`${o.numero}: ${it.cantidad} tambores → ${Number(it.cantidad) * 50} kg`);
+      }
+      const precioRef = precioTambor || (Number(items[k].costo) >= 20000 ? Number(items[k].costo) : null);
+      if (!precioRef) { hechos.push("venta: el costo ya estaba por kilo (sin cambios)"); return; }
+      items[k] = { ...items[k], costo: Math.round(precioRef / 50 * 100) / 100 };
+      await v.update({ items, costo_total: Math.round(costoItems(items)) }, { transaction: t });
+      hechos.push(`${v.numero}: costo del cloro $${Math.round(precioRef)} → $${(precioRef / 50).toFixed(2)} por kg (${kilos} kg${comprados ? `, comprados ${comprados}` : ""})`);
+    });
+  } catch (e) { hechos.push(`error: ${e.message}`); }
+  const txt = hechos.join(" · ") || "sin cambios";
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', :v, NOW(), NOW())`, { replacements: { v: txt.slice(0, 900) } });
+  await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'ventas', 0, 'cloro 2163', '', :v, 'Corrección cloro granulado: tambores de 50 kg por kilo (gerencia, 29-nov-2026)', NOW())`, { replacements: { v: txt.slice(0, 900) } });
+  console.log(`Cloro tambor: ${txt}`);
 }
 
 // 29-nov-2026 (gerencia): venta de C-0041 (CYC) y C-0044 (YUKON).
