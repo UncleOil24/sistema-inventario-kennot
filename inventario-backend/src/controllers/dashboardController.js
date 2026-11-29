@@ -34,7 +34,7 @@ const getDashboard = handler(async (req, res) => {
   // Finanzas, IVA ni pagos a proveedores), que es lo pesado. El Resumen de Finanzas pide todo (sin "area").
   const area = ["comercial", "operativo"].includes(req.query.area) ? req.query.area : null;
   const ligero = !!area;
-  const claveCache = `${req.usuario?.rol}|${area || "todo"}|${req.query.meses || 6}`;
+  const claveCache = `${req.usuario?.id}|${req.usuario?.rol}|${area || "todo"}|${req.query.meses || 6}`;
   if (req.query.fresco !== "1") {
     const enCache = cacheInicio.leer(claveCache);
     if (enCache) return res.json({ ok: true, data: enCache });
@@ -310,11 +310,35 @@ const getDashboard = handler(async (req, res) => {
     const nb = await require("../models/DocumentoBandeja").count({ where: { estado: "por_procesar", clase: "compra" } });
     if (nb) tareas.push({ tipo: "bandeja", urgencia: 1, texto: `${nb} documento(s) de compra por procesar`, detalle: "Facturas, boletas y comprobantes subidos a Documentos", vista: "bandeja", boton: "Ver documentos" });
   }
+  // Documentos de venta (facturas / guías emitidas) subidos a 📥 Documentos y aún no registrados en su venta
+  const gerente = esAdmin(req);
+  if (operativo || comercial || gerente) {
+    const nv = await require("../models/DocumentoBandeja").count({ where: { estado: "por_procesar", clase: "venta" } });
+    if (nv) tareas.push({ tipo: "doc_venta", urgencia: 1, texto: `${nv} documento(s) de venta por registrar`, detalle: "Facturas o guías subidas a Documentos: confirma su venta para registrarlas", vista: "bandeja", boton: "Ver documentos" });
+  }
+  // Gerencia: solicitudes por aprobar y ventas completadas por revisar (cierre final)
+  if (gerente && (!area || area === "finanzas" || area === "operativo" || area === "comercial")) {
+    const Solicitud = require("../models/SolicitudGerencia");
+    const sols = await Solicitud.findAll({ where: { estado: "pendiente" }, order: [["id", "ASC"]], limit: 30 });
+    for (const x of sols) tareas.push({ tipo: "solicitud", urgencia: 0, texto: `Solicitud: ${require("./solicitudesController").ACCIONES[x.accion] || x.accion}${x.referencia ? ` · ${x.referencia}` : ""}`, detalle: `${x.solicitado_por || ""} · ${x.motivo}`, vista: x.orden_id && !x.venta_id ? "compras" : "ventas", id: x.orden_id && !x.venta_id ? x.orden_id : x.venta_id, boton: "Revisar", solicitud_id: x.id });
+    const pagadasEntregadas = await Venta.findAll({ where: { estado: "emitida", etapa: "entregada", estado_pago: "pagada", estado_factura: "facturada", cierre_gerencia: null }, limit: 100 });
+    if (pagadasEntregadas.length) tareas.push({ tipo: "revisar", urgencia: 2, texto: `${pagadasEntregadas.length} venta(s) completada(s) por revisar (cierre de gerencia)`, detalle: pagadasEntregadas.slice(0, 6).map((v) => `${v.numero} ${v.cliente_nombre || ""}`).join(" · "), vista: "ventas", id: pagadasEntregadas.length === 1 ? pagadasEntregadas[0].id : null, boton: "Revisar" });
+  }
+  // Quien pidió algo a gerencia: la respuesta
+  if (!gerente && req.usuario) {
+    const Solicitud = require("../models/SolicitudGerencia");
+    const { firma } = require("../middlewares/auth");
+    const resp = await Solicitud.findAll({ where: { solicitado_por: firma(req), estado: ["aprobada", "rechazada"], visto: false }, limit: 20 });
+    for (const x of resp) tareas.push({ tipo: "respuesta", urgencia: 1, texto: `Gerencia ${x.estado === "aprobada" ? "aprobó" : "rechazó"}: ${require("./solicitudesController").ACCIONES[x.accion]}${x.referencia ? ` · ${x.referencia}` : ""}`, detalle: x.respuesta || x.motivo, vista: x.orden_id && !x.venta_id ? "compras" : "ventas", id: x.orden_id && !x.venta_id ? x.orden_id : x.venta_id, boton: "Ver", solicitud_id: x.id, depto_libre: true });
+  }
   // Llamar a clientes
   // Las llamadas por cotizaciones enviadas ya no van como tarea: las enviadas se revisan en su propio recuadro (Aceptada / Rechazada)
   // Departamento de cada tarea (cada pestaña muestra las suyas)
-  const DEPTO = { avisar_cobro: "comercial", recordar_cobro: "comercial", moroso: "finanzas", iva: "finanzas", margen: "finanzas", oportunidad: "comercial", llamar: "comercial", facturar: "comercial", aceptar: "operativo", confirmar: "operativo", despachar: "operativo", entregar: "operativo", comprar: "operativo", recibir: "operativo", respaldo: "operativo", bandeja: "operativo", factoring: "finanzas", cobrar: "finanzas", pagar: "finanzas", correccion: "finanzas", alza: "finanzas" };
-  tareas.forEach((t) => { t.depto = DEPTO[t.tipo] || "comercial"; });
+  const DEPTO = { avisar_cobro: "comercial", recordar_cobro: "comercial", moroso: "finanzas", iva: "finanzas", margen: "finanzas", oportunidad: "comercial", llamar: "comercial", facturar: "comercial", aceptar: "operativo", confirmar: "operativo", despachar: "operativo", entregar: "operativo", comprar: "operativo", recibir: "operativo", respaldo: "operativo", bandeja: "operativo", factoring: "finanzas", cobrar: "finanzas", pagar: "finanzas", correccion: "finanzas", alza: "finanzas", doc_venta: "operativo", revisar: "finanzas" };
+  // "respuesta" va al departamento de quien pidió
+  const AREA_ROL = { comercial: "comercial", operativo: "operativo", finanzas: "finanzas" };
+  // Las solicitudes a gerencia se ven en el Inicio de cualquier área que esté mirando gerencia
+  tareas.forEach((t) => { t.depto = t.tipo === "respuesta" ? area || AREA_ROL[req.usuario?.rol] || "comercial" : t.tipo === "solicitud" ? area || "finanzas" : DEPTO[t.tipo] || "comercial"; });
   tareas.sort((a, b) => a.urgencia - b.urgencia);
 
   // --- Total adjudicado (ventas registradas, con IVA) de la semana y del mes, por empresa ---

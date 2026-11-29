@@ -4,16 +4,19 @@ import { api, fmt, authFetch, API_URL } from "./lib";
 import { DeshacerRegistro, Cargando, confirmar, GastoVenta } from "./ui";
 import FacturaCompra from "./FacturaCompra";
 import DocumentoProveedor from "./DocumentoProveedor";
-import { RegistrarEnVenta, Recortador, comprimirImagen, esImagen } from "./Respaldo";
+import { Recortador, comprimirImagen, esImagen } from "./Respaldo";
+import { SubirSII } from "./SII";
+import { Modal } from "./ui";
 
 // Bandeja de documentos: todo lo que se compra se sube aquí en el momento (desde el celular: foto, PDF o el XML
 // de la factura electrónica) y después se procesa con calma: se registra la compra con su venta.
 const ESTADOS = [["por_procesar", "Por procesar"], ["duplicado", "Duplicados"], ["procesado", "Procesados"], ["descartado", "Descartados"]];
 const ICONO = { xml: "XML", pdf: "PDF", imagen: "FOTO" };
 const fechaHora = (f) => (f ? new Date(f).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+const NOMBRE_SII = { factura: "Factura", factura_exenta: "Factura exenta", guia: "Guía de despacho", nota_credito: "Nota de crédito", otro: "Documento" };
 const fechaCorta = (f) => (f ? String(f).slice(0, 10).split("-").reverse().join("-") : "");
 
-export default function Bandeja({ notify, puedeOperar, proveedores = [], compartidos = null, onCompartidosUsados }) {
+export default function Bandeja({ notify, puedeOperar, esGerencia, proveedores = [], compartidos = null, onCompartidosUsados }) {
   const [estado, setEstado] = useState("por_procesar");
   const [datos, setDatos] = useState(null);
   const [ventas, setVentas] = useState([]);
@@ -119,14 +122,14 @@ export default function Bandeja({ notify, puedeOperar, proveedores = [], compart
         <div className="panel-titulo">Subir documentos</div>
         <div className="empresa-btns" style={{ marginBottom: 8 }} role="group" aria-label="Tipo de documento">
           <button type="button" className={`empresa-btn ${clase === "compra" ? "activo" : ""}`} onClick={() => setClase("compra")}>🧾 Compra o gasto<span className="mini">factura, boleta del proveedor</span></button>
-          {puedeOperar && <button type="button" className={`empresa-btn ${clase === "venta" ? "activo" : ""}`} onClick={() => setClase("venta")}>✍ Respaldo de venta<span className="mini">cedible o guía firmada por el cliente</span></button>}
+          {puedeOperar && <button type="button" className={`empresa-btn ${clase === "venta" ? "activo" : ""}`} onClick={() => setClase("venta")}>🧾 Documento de venta<span className="mini">factura, guía o NC emitida (original o cedible)</span></button>}
           <button type="button" className={`empresa-btn ${clase === "cotizacion" ? "activo" : ""}`} onClick={() => setClase("cotizacion")}>📋 Cotización de proveedor<span className="mini">precios para el catálogo</span></button>
         </div>
         <div className="mini" style={{ marginBottom: 10 }}>{clase === "cotizacion"
           ? "Foto o PDF de la cotización que te mandó el proveedor. Después se procesa con calma: se leen los productos y precios y se conectan con el catálogo (quedan como precio con documento)."
           : clase === "compra"
           ? "Sube en el momento la factura, boleta o comprobante: una foto, un PDF o el XML de la factura electrónica (el XML se lee exacto). Después se procesa con calma desde aquí."
-          : "Foto o PDF de la copia cedible o de la guía de despacho con la firma y timbre de recepción del cliente. Queda guardada en la venta como respaldo de que el cliente recibió."}</div>
+          : "Foto o PDF de la factura, guía o nota de crédito que emitimos (original o cedible, con o sin la firma del cliente). Se lee sola: qué documento es, su N°, fecha y monto, y se sugiere la venta. Al confirmarla queda registrada en la venta (factura, N° de guía o NC) y archivada en su fila."}</div>
         <div className="bandeja-botones">
           <button className="btn btn-primary btn-grande-movil" type="button" onClick={() => camara.current?.click()}>📷 Sacar foto</button>
           <button className="btn btn-ghost btn-grande-movil" type="button" onClick={() => galeria.current?.click()}>📁 Fotos, PDF o XML</button>
@@ -160,10 +163,12 @@ export default function Bandeja({ notify, puedeOperar, proveedores = [], compart
             <div key={d.id} className={`bandeja-doc estado-${d.estado}`}>
               <div className="bandeja-doc-tipo" aria-hidden="true">{ICONO[d.tipo] || "DOC"}</div>
               <div className="bandeja-doc-cuerpo">
-                {d.clase === "venta" && <div className="mini" style={{ color: "var(--accent)", fontWeight: 600 }}>✍ Respaldo de venta (cedible / guía firmada)</div>}
+                {d.clase === "venta" && <div className="mini" style={{ color: "var(--accent)", fontWeight: 600 }}>🧾 Documento de venta{d.sii ? ` · ${NOMBRE_SII[d.sii.tipo] || d.sii.tipo} ${d.sii.copia === "cedible" ? "cedible" : "original"}${d.sii.firmado ? " · ✓ acuse firmado" : ""}` : ""}</div>}
+                {d.clase === "venta" && d.sii && <div className="bandeja-doc-titulo">{NOMBRE_SII[d.sii.tipo] || "Documento"} N° {d.sii.folio || "?"}{d.sii.receptor ? ` · ${d.sii.receptor}` : ""}</div>}
+                {d.clase === "venta" && d.estado === "por_procesar" && d.sugerencia?.venta_id && <div className="mini" style={{ color: "var(--accent)" }}>Venta sugerida: {d.sugerencia.venta_numero}{d.sugerencia.cliente ? ` · ${d.sugerencia.cliente}` : ""} ({d.sugerencia.motivo})</div>}
                 {d.clase === "cotizacion" && <div className="mini" style={{ color: "var(--info)", fontWeight: 600 }}>📋 Cotización de proveedor</div>}
                 {d.leyendo ? <div><span className="spinner"></span> Leyendo el documento…</div>
-                  : d.proveedor || d.folio ? <div className="bandeja-doc-titulo">{d.proveedor || "Proveedor ?"}{d.folio ? ` · N° ${d.folio}` : ""}</div>
+                  : d.clase === "venta" && d.sii ? null : d.proveedor || d.folio ? <div className="bandeja-doc-titulo">{d.proveedor || "Proveedor ?"}{d.folio ? ` · N° ${d.folio}` : ""}</div>
                   : <div className="bandeja-doc-titulo">{d.nombre_archivo}</div>}
                 <div className="mini">
                   {[d.fecha_documento && fechaCorta(d.fecha_documento), d.total && fmt(d.total), d.empresa && (d.empresa === "tactics" ? "a nombre de Tactics" : "a nombre de Kenott")].filter(Boolean).join(" · ")}
@@ -185,17 +190,17 @@ export default function Bandeja({ notify, puedeOperar, proveedores = [], compart
                     {d.sugerencia?.orden_id && !d.sugerencia.elegida && <span style={{ color: "var(--accent)" }}> (sugerida)</span>}
                   </div>
                 ) : d.sugerencia?.orden_id ? <div className="mini" style={{ color: "var(--accent)" }}>Compra sugerida: {d.sugerencia.orden_numero}{d.sugerencia.venta_numero ? ` (${d.sugerencia.venta_numero}${d.sugerencia.cliente ? ` · ${d.sugerencia.cliente}` : ""})` : ""} · elige la venta para confirmarla</div> : null)}
-                {d.estado === "procesado" && <div className="mini" style={{ color: "var(--success)" }}>✓ {d.clase === "cotizacion" ? `Precios guardados en el catálogo${d.folio ? ` (${d.folio})` : ""}` : "Registrado"}{d.clase === "cotizacion" ? "" : d.documento_venta_id ? ` como respaldo de ${d.venta?.numero || "la venta"}${d.folio ? ` (N° ${d.folio})` : ""}` : d.orden_numero ? ` en ${d.orden_numero}` : d.gasto_id ? " como gasto" : ""} · {d.procesado_por} · {fechaHora(d.procesado_en)}</div>}
-                {puedeOperar && d.estado === "procesado" && d.clase === "compra" && (d.orden_id || d.gasto_id) && <DeshacerRegistro bandeja_id={d.id} notify={notify} onHecho={cargar} className="link mini" />}
+                {d.estado === "procesado" && <div className="mini" style={{ color: "var(--success)" }}>✓ {d.clase === "cotizacion" ? `Precios guardados en el catálogo${d.folio ? ` (${d.folio})` : ""}` : "Registrado"}{d.clase === "cotizacion" ? "" : d.documento_venta_id ? ` en ${d.venta?.numero || "la venta"}${d.folio ? ` (N° ${d.folio})` : ""}` : d.orden_numero ? ` en ${d.orden_numero}` : d.gasto_id ? " como gasto" : ""} · {d.procesado_por} · {fechaHora(d.procesado_en)}</div>}
+                {puedeOperar && d.estado === "procesado" && d.clase === "compra" && (d.orden_id || d.gasto_id) && <DeshacerRegistro bandeja_id={d.id} esGerencia={esGerencia} notify={notify} onHecho={cargar} className="link mini" />}
                 {d.nota && <div className="mini">Nota: {d.nota}</div>}
                 <div className="mini bandeja-doc-quien">Subido por {d.subido_por || "—"} · {fechaHora(d.createdAt)} · {d.nombre_archivo}</div>
               </div>
               <div className="bandeja-doc-acciones">
                 <button className="btn btn-ghost btn-sm" onClick={() => ver(d)}>Ver</button>
-                {puedeOperar && d.estado === "por_procesar" && d.clase === "venta" && <button className="btn btn-primary btn-sm" onClick={() => setAVenta(d)}>Registrar en la venta</button>}
+                {puedeOperar && d.estado === "por_procesar" && d.clase === "venta" && !d.leyendo && <button className="btn btn-primary btn-sm" onClick={() => setAVenta(d)}>Registrar en la venta</button>}
                 {puedeOperar && d.clase === "cotizacion" && d.estado === "por_procesar" && <button className="btn btn-primary btn-sm" onClick={() => abrirCotizacion(d)}>Procesar cotización</button>}
                 {puedeOperar && d.clase === "compra" && ["por_procesar", "duplicado"].includes(d.estado) && !d.leyendo && <button className="btn btn-primary btn-sm" onClick={() => abrirProcesar(d)}>Procesar compra</button>}
-                {puedeOperar && d.clase === "compra" && d.estado === "por_procesar" && !d.leyendo && <button className="btn btn-ghost btn-sm" title="Es la cedible o la guía firmada de una venta, no una compra" onClick={() => setAVenta(d)}>Es respaldo de venta</button>}
+                {puedeOperar && d.clase === "compra" && d.estado === "por_procesar" && !d.leyendo && <button className="btn btn-ghost btn-sm" title="Es una factura, guía o NC que emitimos (no una compra): se lee como documento de venta" onClick={() => cambiar(d, { clase: "venta" }, "Se lee como documento de venta")}>Es documento de venta</button>}
                 {puedeOperar && d.clase === "compra" && d.estado === "por_procesar" && !d.leyendo && <button className="btn btn-ghost btn-sm" title="Bencina, flete, comisión u otro gasto del proyecto" onClick={() => setGastoDe(d)}>Es un gasto</button>}
                 {["por_procesar", "duplicado"].includes(d.estado) && <button className="btn btn-ghost btn-sm" onClick={() => descartar(d)}>Descartar</button>}
                 {["descartado", "duplicado"].includes(d.estado) && <button className="btn btn-ghost btn-sm" onClick={() => cambiar(d, { estado: "por_procesar" }, "Vuelve a Por procesar")}>Recuperar</button>}
@@ -210,11 +215,31 @@ export default function Bandeja({ notify, puedeOperar, proveedores = [], compart
       {cotizacion && <DocumentoProveedor notify={notify} proveedores={proveedores} archivoInicial={cotizacion.archivo}
         onAprobado={(r, enc) => cambiar(cotizacion.doc, { estado: "procesado", folio: enc?.documento || "", proveedor: enc?.proveedor || "" })}
         onClose={() => { setCotizacion(null); cargar(); }} />}
-      {aVenta && <RegistrarEnVenta doc={aVenta} ventas={todasVentas} notify={notify} onClose={() => setAVenta(null)} onHecho={() => { setAVenta(null); cargar(); }} />}
+      {aVenta && <RegistrarDocVenta doc={aVenta} ventas={todasVentas} notify={notify} onClose={() => setAVenta(null)} onHecho={() => { setAVenta(null); cargar(); }} />}
       {recortar != null && archivos[recortar] && <Recortador archivo={archivos[recortar]} onClose={() => setRecortar(null)}
         onListo={(f) => { setArchivos((a) => a.map((x, j) => (j === recortar ? f : x))); setRecortar(null); }} />}
       {procesar && <FacturaCompra bandeja={procesar.doc} orden={procesar.orden} notify={notify} proveedores={proveedores}
         onClose={() => { setProcesar(null); cargar(); }} onListo={() => { setProcesar(null); cargar(); }} />}
     </div>
   );
+}
+
+// Documento de venta subido a 📥 Documentos: se elige (o confirma) la venta y se registra con el mismo flujo que
+// "Subir factura / guía del SII" de la venta (factura, N° de guía o NC + la foto archivada en su fila)
+function RegistrarDocVenta({ doc, ventas, notify, onClose, onHecho }) {
+  const [ventaId, setVentaId] = useState(String(doc.venta_id || doc.sugerencia?.venta_id || ""));
+  const [listo, setListo] = useState(false);
+  const venta = ventas.find((v) => String(v.id) === ventaId);
+  if (listo && venta) return <SubirSII venta={venta} bandeja={doc} notify={notify} onClose={onClose} onHecho={onHecho} />;
+  return <Modal titulo="// Registrar documento en la venta" onClose={onClose} ancho={520}
+    footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className="btn btn-primary" disabled={!venta} onClick={() => setListo(true)}>Continuar</button></>}>
+    {doc.sii && <div className="mini" style={{ marginBottom: 8 }}>{NOMBRE_SII[doc.sii.tipo] || "Documento"} N° {doc.sii.folio || "?"} · {doc.sii.copia === "cedible" ? "cedible" : "original"} · {fmt(doc.sii.total)}{doc.sii.receptor ? ` · ${doc.sii.receptor}` : ""}{doc.sii.oc ? ` · OC ${doc.sii.oc}` : ""}</div>}
+    <div className="field"><label>¿De qué venta es?</label>
+      <select value={ventaId} onChange={(e) => setVentaId(e.target.value)}>
+        <option value="">— elegir —</option>
+        {ventas.map((v) => <option key={v.id} value={v.id}>{v.numero} · {v.cliente_nombre}{v.orden_compra_cliente ? ` · OC ${v.orden_compra_cliente}` : ""}</option>)}
+      </select></div>
+    {doc.sugerencia?.venta_id && <div className="mini" style={{ color: "var(--accent)" }}>Sugerida: {doc.sugerencia.venta_numero} ({doc.sugerencia.motivo})</div>}
+    <div className="mini" style={{ marginTop: 6 }}>En el paso siguiente revisas los datos leídos (tipo, original o cedible, N°, fecha, monto) y se registra en la venta.</div>
+  </Modal>;
 }

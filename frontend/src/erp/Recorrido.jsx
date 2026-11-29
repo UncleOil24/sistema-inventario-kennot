@@ -2,7 +2,7 @@
 // Operativo acepta y confirma (productos listos) → Comercial factura (una o varias facturas) → Operativo despacha → entregada.
 import { useState } from "react";
 import { api, fmt, fecha, hoyISO, descargar } from "./lib";
-import { Recorrido, ETAPAS_VENTA, EstadoFactura, confirmar, pedirTexto } from "./ui";
+import { Recorrido, ETAPAS_VENTA, EstadoFactura, confirmar, pedirTexto, solicitarGerencia } from "./ui";
 import { FichaSII, SubirSII, DocumentosSII } from "./SII";
 
 // Llama a la API; si el servidor pide confirmación (409), pregunta y reintenta con { forzar: true }
@@ -40,6 +40,7 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
   const [salida, setSalida] = useState(null);
   const [recibio, setRecibio] = useState({ fecha: hoyISO(), recibido_por: "" });
   const [subir, setSubir] = useState(null); // { tipo, copia, recepcionada, titulo }
+  const [notaCierre, setNotaCierre] = useState("");
   if (venta.estado === "anulada") return null;
   const hacer = async (fn, ok) => {
     setEnviando(true);
@@ -157,7 +158,9 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
       {texto && <div className={`accion-etapa etapa-${venta.etapa}`}>
         <div className="accion-cabeza">
           <span className="accion-paso">Siguiente paso</span>
-          {puedeOperar && venta.etapa !== "registrada" && <button className="link mini" disabled={enviando}
+          {puedeOperar && venta.etapa !== "registrada" && !esAdmin && <button className="link mini" title="Deshacer un paso lo hace gerencia: se le envía la solicitud"
+            onClick={() => solicitarGerencia({ accion: "retroceder_venta", texto: `Deshacer el último paso de ${venta.numero}.`, venta_id: venta.id, notify, onHecho: onCambio })}>↺ solicitar deshacer último paso</button>}
+          {esAdmin && venta.etapa !== "registrada" && <button className="link mini" disabled={enviando}
             onClick={async () => {
               const motivo = await pedirTexto("¿Por qué se deshace el último paso? Queda registrado en el historial de la venta.", { titulo: "Deshacer último paso", placeholder: "Ej.: se marcó despachada por error", obligatorio: true, boton: "Deshacer" });
               if (motivo) hacer(() => api(`/ventas/${venta.id}/retroceder`, { method: "POST", body: { motivo } }), "Paso deshecho (queda en el historial)");
@@ -178,6 +181,26 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
         {(r.apagados || []).length > 0 && <div className="mini" style={{ color: "var(--text3)" }}>{r.apagados.map((a) => <div key={a.clave}>Aviso "{a.clave}" quitado · {a.motivo}{a.por !== "automático" ? ` · ${a.por} ${a.fecha || ""}` : ""}{esAdmin && a.por !== "automático" && <> · <button className="link mini" onClick={() => mostrarAviso(a.clave)}>volver a mostrar</button></>}</div>)}</div>}
         {(r.apta_factoring || []).length > 0 && <div className="mini" style={{ color: "var(--success)" }}>✓ Factura {r.apta_factoring.join(", ")} apta para factoring (cedible firmada)</div>}
       </div>}
+      {["despachada", "entregada"].includes(venta.etapa) && !r.completada && <div className="para-completar">
+        <b>Para completar:</b>
+        {[["Entregada", venta.etapa === "entregada"], ["Facturada", venta.estado_factura === "facturada"], ["Pagada", venta.estado_pago === "pagada"]].map(([t, ok]) =>
+          <span key={t} className={ok ? "pc-ok" : "pc-falta"}>{ok ? "✓" : "✗"} {t}</span>)}
+        {(r.para_completar || []).some((x) => x.startsWith("pago")) && <span className="mini">· el pago se registra en Finanzas → Cobranza{Number(venta.monto_pagado) > 0 ? ` (falta pagar ${fmt(Number(venta.total) - Number(venta.nc_total || 0) - Number(venta.monto_pagado))})` : ""}</span>}
+        {venta.estado_factura !== "facturada" && puedeOperar && <button className="btn btn-ghost btn-sm" onClick={() => setSubir({ tipo: "factura" })}>📷 Subir factura</button>}
+      </div>}
+      {r.gerencia && <div className={`gerencia-cierre ${r.gerencia.cerrada ? "hecha" : ""}`}>
+        {r.gerencia.cerrada
+          ? <><b>✓ Cerrada por gerencia</b> · {r.gerencia.por} · {fecha(r.gerencia.fecha)}{r.gerencia.nota ? ` · ${r.gerencia.nota}` : ""}
+            {esAdmin && <button className="link mini" style={{ marginLeft: 8 }} onClick={async () => {
+              const nota = await pedirTexto("¿Por qué se reabre la revisión?", { titulo: "Reabrir revisión", obligatorio: true, boton: "Reabrir" });
+              if (nota) hacer(() => api(`/ventas/${venta.id}/cierre-gerencia`, { method: "POST", body: { reabrir: true, nota } }), "Revisión reabierta");
+            }}>reabrir</button>}</>
+          : <><b>Gerencia: pendiente de revisión</b> <span className="mini">· la venta está completada (entregada, facturada y pagada)</span>
+            {esAdmin && <span style={{ display: "inline-flex", gap: 6, marginLeft: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <input className="input-sm" placeholder="Nota (opcional): ej. margen bajo por flete" value={notaCierre} onChange={(e) => setNotaCierre(e.target.value)} style={{ minWidth: 220 }} />
+              <button className="btn btn-success btn-sm" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/cierre-gerencia`, { method: "POST", body: { nota: notaCierre } }), `✓ ${venta.numero} cerrada por gerencia`)}>✓ Dar por cerrada</button>
+            </span>}</>}
+      </div>}
       {cierre && esAdmin && <div className="cierre-venta">
         <b>✓ Venta completada · cierre del {fecha(cierre.fecha)}</b>
         <div className="cierre-cifras">
@@ -196,7 +219,7 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
 }
 
 // Facturas de la venta: una OC puede tener varias facturas, hasta completar el total
-export function PanelFacturas({ venta, puedeVender, notify, onCambio }) {
+export function PanelFacturas({ venta, puedeVender, notify, onCambio, esAdmin: esAdminFact = false }) {
   // Las notas de crédito que rebajan la venta bajan también lo que hay que facturar
   const objetivo = Number(venta.total) - Number(venta.nc_total || 0);
   const falta = Math.max(0, Math.round(objetivo - Number(venta.monto_facturado || 0)));
@@ -221,6 +244,7 @@ export function PanelFacturas({ venta, puedeVender, notify, onCambio }) {
     catch (e) { notify(e.message, "danger"); }
   };
   const quitar = async (f) => {
+    if (!esAdminFact) return solicitarGerencia({ accion: "quitar_factura_venta", texto: `Quitar la factura ${f.numero} de ${venta.numero}.`, venta_id: venta.id, datos: { factura_id: f.id }, referencia: `${venta.numero} · factura ${f.numero}`, notify, onHecho: onCambio });
     const motivo = await pedirTexto(`¿Por qué se quita la factura ${f.numero}? Queda registrado y se avisa a gerencia.`, { titulo: "Quitar factura", placeholder: "Ej.: se anuló con nota de crédito / N° mal escrito", obligatorio: true, boton: "Quitar", peligro: true });
     if (!motivo) return;
     try { await api(`/ventas/${venta.id}/facturas/${f.id}?motivo=${encodeURIComponent(motivo)}`, { method: "DELETE", body: { motivo } }); notify("Factura quitada (queda en el historial)"); onCambio(); }

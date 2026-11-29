@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
-import { Estado, Cargando, motivoRechazo } from "./ui";
+import { Estado, Cargando, motivoRechazo, ResolverSolicitud } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 
-const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝" };
-const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Alzas de precio"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"]];
+const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅" };
+const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Alzas de precio"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"], ["solicitud", "Solicitudes por aprobar"], ["respuesta", "Respuestas de gerencia"], ["doc_venta", "Documentos de venta por registrar"], ["revisar", "Ventas por revisar (gerencia)"]];
 
 // Lista de lo que hay que hacer, lo urgente primero
-function QueHacer({ tareas, irA, onDescartar }) {
+function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
   const [todas, setTodas] = useState(false);
   const [tipo, setTipo] = useState(null); // filtro por chip de resumen
   const urgentes = tareas.filter((t) => t.urgencia === 0).length;
@@ -36,7 +36,8 @@ function QueHacer({ tareas, irA, onDescartar }) {
               {t.monto_label && <div className={`tarea-monto ${t.monto ? "" : "sin"}`}>{t.monto ? fmt(t.monto) : "monto no informado"}</div>}
               <div className="tarea-acciones">
                 {t.descartar && onDescartar && <button className="btn btn-ghost btn-sm" title="No se va a postular: sale de la lista" onClick={() => onDescartar(t)}>Descartar</button>}
-                <button className="btn btn-ghost btn-sm" onClick={() => irA(t.vista, t.id)}>{t.boton || "Ir"} →</button>
+                {t.tipo === "solicitud" && t.solicitud_id && <ResolverSolicitud s={{ id: t.solicitud_id, accion_texto: t.texto.replace(/^Solicitud: /, ""), motivo: t.detalle, solicitado_por: "" }} notify={notify} onHecho={onCambio} />}
+                <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>
               </div>
             </div>
           ))}
@@ -139,7 +140,7 @@ export function InicioDepto({ depto, notify, irA }) {
           </table>
         </div>
       ) : <div className="mini" style={{ marginBottom: 10, color: "var(--success)" }}>✓ Sin facturas pendientes</div>)}
-      <QueHacer tareas={tareas} irA={irA} onDescartar={depto === "comercial" ? descartar : null} />
+      <QueHacer tareas={tareas} irA={irA} notify={notify} onCambio={cargar} onDescartar={depto === "comercial" ? descartar : null} />
       {depto === "comercial" && (
         <div className="inicio-dos" style={{ marginBottom: 14 }}>
           <div className="panel">
@@ -248,7 +249,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
 
   return (
     <>
-      <QueHacer tareas={(data.tareas || []).filter((t) => !depto || t.depto === depto)} irA={irA} />
+      <QueHacer tareas={(data.tareas || []).filter((t) => !depto || t.depto === depto)} irA={irA} notify={notify} onCambio={cargar} />
 
       <div className="kpis">
         <Kpi label={`Ventas de ${mesLargo(m.mes)} (neto)`} valor={fmt(m.ventas)} sub={`${m.cantidad} venta(s)`} acento onClick={() => irA("ventas")} />

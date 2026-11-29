@@ -269,6 +269,7 @@ const anularOrden = handler(async (req, res) => {
     const orden = await OrdenCompra.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!orden) throw new ErrorNegocio("Orden no encontrada", 404);
     if (orden.estado === "anulada") throw new ErrorNegocio("La orden ya está anulada");
+    if (orden.estado !== "borrador" && !require("../middlewares/auth").esGerencia(req)) throw new ErrorNegocio("Anular una compra recibida lo hace gerencia: usa \"Solicitar a gerencia\"", 403);
     if (Number(orden.monto_pagado) > 0) throw new ErrorNegocio("La orden tiene pagos registrados. Elimínalos antes de anular.");
     await orden.update({ estado: "anulada" }, { transaction: t });
     return orden;

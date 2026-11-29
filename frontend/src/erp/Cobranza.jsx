@@ -1,7 +1,6 @@
 // Finanzas y Control · Cobranza (fase 1): quién debe, cuánto y desde cuándo, por empresa y consolidado.
 import { useState, useEffect, useCallback } from "react";
 import { api, fmt, fecha } from "./lib";
-import { Estado } from "./ui";
 
 const COLOR_TRAMO = { por_vencer: "estado-ok", temprana: "estado-warn", critica: "estado-warn tramo-critico", incobrable: "estado-muted", sin_vencimiento: "estado-neutral" };
 const TEXTO_TRAMO = { por_vencer: "Al día", temprana: "1-30 días", critica: "31-90 días", incobrable: "+90 días", sin_vencimiento: "Sin vencimiento" };
@@ -90,12 +89,11 @@ export default function Cobranza({ notify, verVenta, irA }) {
       {vista === "documentos" && (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Venta</th><th>Cliente</th><th>Factura / OC</th><th>Vence</th><th>Tramo</th><th>Saldo</th><th></th></tr></thead>
+            <thead><tr><th colSpan={2}>Venta y cliente</th><th>Factura / OC</th><th>Vence</th><th>Tramo</th><th>Saldo</th><th></th></tr></thead>
             <tbody>
               {d.documentos.length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin saldos por cobrar</td></tr> : d.documentos.map((x) => (
                 <tr key={x.id}>
-                  <td className="id-cell">{x.numero}{x.empresa === "tactics" && <div><Estado valor="tactics" /></div>}</td>
-                  <td>{x.cliente || "—"}</td>
+                  <td colSpan={2} className="td-titulo"><div className="venta-titulo" style={{ fontSize: 14 }}>{x.numero} · {x.cliente || "Sin cliente"}</div><div className="venta-sub" style={{ paddingLeft: 0 }}>{x.empresa === "tactics" ? "Tactics" : "Kenott"}</div></td>
                   <td className="mini">{x.documento ? `F ${x.documento}` : "sin factura"}{x.orden_compra_cliente && <div>OC {x.orden_compra_cliente}</div>}{x.apta_factoring?.length > 0 && <div><span className="estado estado-ok" title="Tiene la cedible firmada por el cliente y no está pagada">Apta para factoring</span></div>}</td>
                   <td className="mini">{fecha(x.fecha_vencimiento)}{x.provisorio && <div title="Aún no hay factura o recepción: el vencimiento puede cambiar">provisorio</div>}</td>
                   <td><Tramo t={x.tramo} />{x.dias_vencida > 0 && <div className="mini">{x.dias_vencida} días</div>}{x.dias_vencida <= 0 && x.dias_vencida != null && <div className="mini">en {-x.dias_vencida} días</div>}</td>

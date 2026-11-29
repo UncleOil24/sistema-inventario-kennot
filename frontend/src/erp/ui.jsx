@@ -1,5 +1,5 @@
 // Piezas compartidas por las vistas del ERP
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { conflictoMedidas } from "./medidas";
 import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo } from "./lib";
 
@@ -532,8 +532,13 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
             {complementos.map((x) => <option key={`c${x.k}`} value={`c${x.k}`}>★ complemento de: {x.nombre}</option>)}
           </optgroup>}
         </select></div>}
-      {(() => { const it = items.find((x) => x.clave === l.para); return it?.en_compra?.length ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>
-        Ya está pedida en {it.en_compra.map((c) => `${c.numero}${c.recibida ? " (ya recibida)" : ""}`).join(", ")}.{it.en_compra.some((c) => !c.recibida) ? " Al registrar, se quita de esa compra pendiente para no comprarla dos veces." : " Revisa que no se esté comprando dos veces."}</div> : null; })()}
+      {(() => { const it = items.find((x) => x.clave === l.para); if (!it?.en_compra?.length) return null;
+        const pend = it.en_compra.filter((c) => !c.recibida); const rec = it.en_compra.filter((c) => c.recibida);
+        return <>
+          {pend.length > 0 && <div className="aviso-fuera" style={{ color: "var(--success)" }}>✓ Se compra aquí · se quita de {pend.map((c) => `${c.numero} (${c.proveedor || "—"}, ${c.estado === "borrador" ? "borrador" : "enviada"})`).join(", ")}
+            {pend.some((c) => c.queda_vacia) && <> · {pend.filter((c) => c.queda_vacia).map((c) => c.numero).join(", ")} queda vacía y {pend.some((c) => c.queda_vacia && c.estado !== "borrador") ? "se pide a gerencia anularla (avisar al proveedor)" : "se elimina"}</>}</div>}
+          {rec.length > 0 && <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Ya se compró en {rec.map((c) => `${c.numero} (${c.proveedor || "—"})`).join(", ")}: revisa que no se esté comprando dos veces.</div>}
+        </>; })()}
       {String(l.para || "").startsWith("c") && <div className="complemento-elegido">★ COMPLEMENTO de «{complementos.find((x) => `c${x.k}` === l.para)?.nombre}»: se agrega a la venta sin precio para el cliente; su costo es de la venta.</div>}
       {l.accion === "existente" && l.producto && <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
         1 de la factura = <input className="qty-input" style={{ width: 54 }} type="number" min="0.01" step="any" value={l.factor ?? 1} onChange={(e) => onChange({ factor: e.target.value })} /> {u || "un"}
@@ -737,7 +742,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
 
 // "↶ Deshacer registro" de una factura de compra: vuelve compras, ventas, precios y gastos a como estaban y deja el
 // documento otra vez por procesar en la bandeja. Se busca por la compra (orden_id) o por el documento de la bandeja.
-export function DeshacerRegistro({ orden_id, bandeja_id, notify, onHecho, className = "btn btn-ghost" }) {
+export function DeshacerRegistro({ orden_id, bandeja_id, notify, onHecho, className = "btn btn-ghost", esGerencia = true }) {
   const [reg, setReg] = useState(null);
   const [abierto, setAbierto] = useState(false);
   const [motivo, setMotivo] = useState("");
@@ -759,6 +764,7 @@ export function DeshacerRegistro({ orden_id, bandeja_id, notify, onHecho, classN
       setAbierto(false); setReg(null); onHecho?.();
     } catch (e) { notify(e.message, "danger"); } finally { setEnviando(false); }
   };
+  if (!esGerencia) return <button className={className} title="Deshacer el registro lo hace gerencia: se le envía la solicitud" onClick={() => solicitarGerencia({ accion: "deshacer_registro", texto: `Deshacer el registro de la factura ${reg.folio} (${reg.proveedor}).`, orden_id: orden_id || reg.orden_id, datos: { registro_id: reg.id }, referencia: `factura ${reg.folio} · ${reg.proveedor}`, notify, onHecho })}>↶ Solicitar deshacer registro</button>;
   return <>
     <button className={className} title="Deshacer el registro de esta factura para corregirla y registrarla otra vez" onClick={() => setAbierto(true)}>↶ Deshacer registro</button>
     {abierto && <Modal titulo={`Deshacer registro · factura ${reg.folio} · ${reg.proveedor}`} onClose={() => setAbierto(false)} ancho={560}
@@ -782,4 +788,46 @@ export function DeshacerRegistro({ orden_id, bandeja_id, notify, onHecho, classN
         <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej: el pegamento era para dos ventas" /></div>
     </Modal>}
   </>;
+}
+
+// Comercial y Operativo no anulan ni deshacen: lo solicitan a gerencia con un motivo (gerencia aprueba y el sistema lo hace)
+export async function solicitarGerencia({ accion, texto, venta_id, orden_id, datos, referencia, notify, onHecho }) {
+  const motivo = await pedirTexto(`${texto}\nEsto lo hace gerencia: se le envía la solicitud con tu motivo. Te avisamos en tus pendientes cuando responda.`,
+    { titulo: "Solicitar a gerencia", placeholder: "Motivo (obligatorio)", obligatorio: true, boton: "Enviar solicitud" });
+  if (!motivo) return;
+  try { await api("/solicitudes", { method: "POST", body: { accion, venta_id, orden_id, datos, referencia, motivo } }); notify("⏳ Solicitud enviada a gerencia"); onHecho?.(); }
+  catch (e) { notify(e.message, "danger"); }
+}
+
+// Aviso "⏳ Solicitud pendiente a gerencia" en una venta o compra (y, para gerencia, aprobar / rechazar ahí mismo)
+export function SolicitudesPendientes({ venta_id, orden_id, esGerencia, notify, onCambio }) {
+  const [lista, setLista] = useState([]);
+  const cargar = useCallback(() => {
+    const q = venta_id ? `venta_id=${venta_id}` : `orden_id=${orden_id}`;
+    api(`/solicitudes?estado=pendiente&${q}`).then((l) => setLista(Array.isArray(l) ? l : [])).catch(() => {});
+  }, [venta_id, orden_id]);
+  useEffect(() => { cargar(); }, [cargar]);
+  if (!lista.length) return null;
+  return <div className="aviso" style={{ borderColor: "var(--warn)" }}>
+    {lista.map((s) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <span>⏳ Solicitud pendiente a gerencia: <b>{s.accion_texto}</b>{s.referencia ? ` (${s.referencia})` : ""} · {s.motivo} · <span className="mini">{s.solicitado_por}</span></span>
+      {esGerencia && <ResolverSolicitud s={s} notify={notify} onHecho={() => { cargar(); onCambio?.(); }} />}
+    </div>)}
+  </div>;
+}
+
+export function ResolverSolicitud({ s, notify, onHecho }) {
+  const [enviando, setEnviando] = useState(false);
+  const resolver = async (aprobar) => {
+    let respuesta = "";
+    if (aprobar) { if (!(await confirmar(`¿Aprobar "${s.accion_texto}${s.referencia ? ` · ${s.referencia}` : ""}"?\nEl sistema lo ejecuta ahora.\nMotivo de ${s.solicitado_por}: ${s.motivo}`, { titulo: "Aprobar solicitud", boton: "Aprobar y ejecutar" }))) return; }
+    else { respuesta = await pedirTexto("¿Por qué se rechaza? Se le avisa a quien pidió.", { titulo: "Rechazar solicitud", obligatorio: true, boton: "Rechazar" }); if (!respuesta) return; }
+    setEnviando(true);
+    try { await api(`/solicitudes/${s.id}/resolver`, { method: "POST", body: { aprobar, respuesta } }); notify(aprobar ? "✓ Aprobada y ejecutada" : "Solicitud rechazada"); onHecho?.(); }
+    catch (e) { notify(e.message, "danger"); } finally { setEnviando(false); }
+  };
+  return <span style={{ display: "inline-flex", gap: 6 }}>
+    <button className="btn btn-success btn-sm" disabled={enviando} onClick={() => resolver(true)}>✓ Aprobar</button>
+    <button className="btn btn-ghost btn-sm" disabled={enviando} onClick={() => resolver(false)}>✕ Rechazar</button>
+  </span>;
 }

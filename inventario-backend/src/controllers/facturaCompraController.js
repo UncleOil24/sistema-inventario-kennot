@@ -162,7 +162,8 @@ const leer = handler(async (req, res) => {
     return { id: o.id, numero: o.numero, estado: o.estado, proveedor: o.proveedor_nombre, es_proveedor: !!prov && o.proveedor_id === prov.id, venta_id: o.venta_id, venta: v ? `${v.numero} · ${v.cliente_nombre || ""}`.trim() : "sin venta",
       items: (o.items || []).map((it, k) => ({ k, producto_id: it.producto_id, nombre: it.nombre, unidad: it.unidad, cantidad: Number(it.cantidad) })) };
   });
-  const enCompra = (pid) => otrasCompras.filter((o) => (o.items || []).some((it) => Number(it.producto_id) === Number(pid))).map((o) => ({ numero: o.numero, recibida: o.estado === "recibida" }));
+  const enCompra = (pid) => otrasCompras.filter((o) => (o.items || []).some((it) => Number(it.producto_id) === Number(pid))).map((o) => ({ numero: o.numero, recibida: o.estado === "recibida", estado: o.estado, proveedor: o.proveedor_nombre,
+    queda_vacia: o.estado !== "recibida" && (o.items || []).every((it) => Number(it.producto_id) === Number(pid)) }));
   res.json({
     ok: true,
     data: {
@@ -522,7 +523,7 @@ const verRegistro = handler(async (req, res) => {
   if (!reg) return res.json({ ok: true, data: null });
   const rev = await regFactura.revisar(reg);
   res.json({ ok: true, data: { id: reg.id, folio: reg.folio, proveedor: reg.proveedor, total: Number(reg.total) || null, creado_por: reg.creado_por, createdAt: reg.createdAt,
-    gastos: (reg.creados?.gastos || []).length, ...rev } });
+    gastos: (reg.creados?.gastos || []).length, orden_id: Number(req.query.orden_id) || reg.orden_id || null, ...rev } });
 });
 
 // POST /api/ordenes-compra/registros/:id/deshacer  { motivo, confirmar }

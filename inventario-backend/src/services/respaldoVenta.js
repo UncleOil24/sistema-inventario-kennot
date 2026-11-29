@@ -61,7 +61,16 @@ async function respaldos(ventas) {
     // Factura apta para factoring: cedible firmada, venta sin pagar
     const factoring = !pagada && fs.length && fs.every((f) => cedibles.has(norm(f.numero))) ? fs.map((f) => f.numero) : [];
     const completada = entregada && pagada && facturada;
-    out.set(v.id, { forma, forma_texto: FORMAS[forma], checks, faltan, apagados, completada, apta_factoring: factoring });
+    // Qué falta para quedar completada (entregada + facturada + pagada), desde que salió
+    const saldo = Math.max(0, Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado || 0)));
+    const para_completar = salio && !completada ? [
+      !entregada && "entrega",
+      !facturada && "factura",
+      !pagada && (Number(v.monto_pagado) > 0 ? `pago (saldo $${saldo.toLocaleString("es-CL")})` : "pago"),
+    ].filter(Boolean) : [];
+    // Revisión final de gerencia (desde que está completada)
+    const gerencia = completada ? (v.cierre_gerencia ? { cerrada: true, ...v.cierre_gerencia } : { cerrada: false }) : null;
+    out.set(v.id, { forma, forma_texto: FORMAS[forma], checks, faltan, apagados, completada, apta_factoring: factoring, para_completar, gerencia });
   }
   return out;
 }

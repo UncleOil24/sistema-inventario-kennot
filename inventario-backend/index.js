@@ -9,6 +9,7 @@ const morgan = require("morgan");
 
 const sequelize = require("./config/database");
 require("./src/models/Producto");
+require("./src/models/SolicitudGerencia");
 require("./src/models/Cotizacion");
 require("./src/models/Cliente");
 require("./src/models/Proveedor");
@@ -73,6 +74,13 @@ app.get("/", (req, res) => {
   res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas" });
 });
 
+// Para saber si el servidor está despierto (público, sin datos)
+app.get("/api/salud", (req, res) => res.json({ ok: true, hora: new Date().toISOString() }));
+// Render duerme el servidor tras 15 min sin visitas: se visita a sí mismo cada 10 min para que no se pegue al volver a usarlo
+if (process.env.RENDER_EXTERNAL_URL) {
+  setInterval(() => { fetch(`${process.env.RENDER_EXTERNAL_URL}/api/salud`).catch(() => {}); }, 10 * 60e3);
+}
+
 // Login es público; todo lo demás bajo /api exige sesión
 app.use("/api/auth", authRoutes);
 app.use("/api/tareas", tareasRoutes); // tareas programadas (públicas, sin efecto si no corresponde)
@@ -94,6 +102,7 @@ app.use("/api/gastos", gastosRoutes);
 app.use("/api/parametros", parametrosRoutes);
 app.use("/api/ia", iaRoutes);
 app.use("/api/bandeja", require("./src/routes/bandeja"));
+app.use("/api/solicitudes", require("./src/routes/solicitudes"));
 app.use("/api/mercado-publico", mercadoPublicoRoutes);
 app.use("/api/respaldo", respaldoRoutes);
 
