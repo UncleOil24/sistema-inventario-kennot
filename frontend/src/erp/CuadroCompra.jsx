@@ -146,7 +146,6 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         <button className="btn btn-ghost" onClick={imprimir}>🖨 Imprimir</button>
         <button className="btn btn-ghost" onClick={excelCuadro}>↓ Excel del cuadro</button>
         {!soloVer && borradores.length > 0 && <button className="btn btn-ghost" disabled={ocupado} onClick={descartar}>Descartar borradores ({borradores.length})</button>}
-        {!anulada && <button className="btn btn-gasto" onClick={() => setNuevoGasto(true)}>💲 Agregar gasto</button>}
         {!soloVer && <button className="btn btn-primary" onClick={() => setSubir(true)}>⇪ Subir facturas y boletas</button>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>

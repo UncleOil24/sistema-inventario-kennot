@@ -553,9 +553,9 @@ const styles = `
   .gerencia-cierre.hecha { border-color: #2f7d4f; background: rgba(47,125,79,.08); }
   .consumo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
   .consumo-grid > div { display: flex; flex-direction: column; gap: 6px; }
-  .btn-gasto { background: #b7791f; color: #fff; border: none; font-weight: 700; }
-  .btn-gasto:hover { filter: brightness(1.08); }
-  .btn-gasto .mini { color: #fff; opacity: .85; text-transform: none; letter-spacing: 0; }
+  .btn-gasto { background: rgba(214,158,46,.14); color: #7a5410; border: 1px solid rgba(214,158,46,.55); font-weight: 600; }
+  .btn-gasto:hover { background: rgba(214,158,46,.24); }
+  .btn-gasto .mini { color: #7a5410; opacity: .8; text-transform: none; letter-spacing: 0; }
   .cuadro-cerrado { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 2px solid #2f7d4f; background: rgba(47,125,79,.08); }
   .visor-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 3000; display: flex; align-items: center; justify-content: center; }
   .visor { background: var(--surface, #fff); width: min(1100px, 96vw); height: 92vh; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
