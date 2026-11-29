@@ -151,21 +151,30 @@ function estadoLineas(items, ordenes) {
   });
 }
 
-// Ventas (aún no confirmadas) cuyo material ya está todo comprado o en stock: se confirman "productos listos" desde Compras
-async function materialCompleto(ventaIds) {
+// Estado del material de cada venta: completo (todo comprado o en stock) o con productos que faltan por comprar o recibir
+async function revisarMaterial(ventaIds, etapas = ["registrada", "aceptada"]) {
   const Venta = require("../models/Venta"); const OrdenCompra = require("../models/OrdenCompra");
   const ids = [...new Set((ventaIds || []).filter(Boolean).map(Number))];
   if (!ids.length) return [];
-  const ventas = await Venta.findAll({ where: { id: ids, etapa: ["registrada", "aceptada"], estado: { [require("sequelize").Op.ne]: "anulada" } }, attributes: ["id", "numero", "items"] });
+  const ventas = await Venta.findAll({ where: { id: ids, etapa: etapas, estado: { [require("sequelize").Op.ne]: "anulada" } }, attributes: ["id", "numero", "items", "etapa"] });
   if (!ventas.length) return [];
   const ordenes = await OrdenCompra.findAll({ where: { venta_id: ventas.map((v) => v.id) }, attributes: ["id", "venta_id", "estado", "items", "numero", "proveedor_nombre"] });
-  return ventas.filter((v) => {
-    const items = v.items || [];
-    if (!items.length) return false;
-    const est = estadoLineas(items, ordenes.filter((o) => o.venta_id === v.id));
-    return est.every((e) => e.estado === "comprado" || e.estado === "stock");
-  }).map((v) => ({ id: v.id, numero: v.numero }));
+  return ventas.filter((v) => (v.items || []).length).map((v) => {
+    const est = estadoLineas(v.items, ordenes.filter((o) => o.venta_id === v.id));
+    const faltan = est.filter((e) => e.estado !== "comprado" && e.estado !== "stock").length;
+    return { id: v.id, numero: v.numero, etapa: v.etapa, completo: faltan === 0, faltan };
+  });
+}
+
+// Ventas (aún no confirmadas) cuyo material ya está todo comprado o en stock: se confirman "productos listos" desde Compras
+async function materialCompleto(ventaIds) {
+  return (await revisarMaterial(ventaIds)).filter((x) => x.completo).map((x) => ({ id: x.id, numero: x.numero }));
+}
+
+// Ventas marcadas "productos listos" a las que les faltan productos (ej. se deshizo el registro de una factura)
+async function listasConFaltantes(ventaIds) {
+  return (await revisarMaterial(ventaIds, ["lista"])).filter((x) => !x.completo);
 }
 
 module.exports = {
-  materialCompleto, opcionesInterna, opcionesPorProducto, sugerir, estadoLineas, stockDe, costoItems, TOLERANCIA, SIN };
+  materialCompleto, revisarMaterial, listasConFaltantes, opcionesInterna, opcionesPorProducto, sugerir, estadoLineas, stockDe, costoItems, TOLERANCIA, SIN };

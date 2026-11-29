@@ -164,8 +164,9 @@ const getVentas = handler(async (req, res) => {
   }
   const resp = await require("../services/respaldoVenta").respaldos(data);
   const completas = new Set((await require("../services/cuadroCompra").materialCompleto(data.filter((v) => ["registrada", "aceptada"].includes(v.etapa) && compras.has(v.id)).map((v) => v.id)).catch(() => [])).map((x) => x.id));
+  const faltanL = new Map((await require("../services/cuadroCompra").listasConFaltantes(data.filter((v) => v.etapa === "lista").map((v) => v.id)).catch(() => [])).map((x) => [x.id, x.faltan]));
   res.json({ ok: true, data: data.map((v) => {
-    const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id) };
+    const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id), ...(faltanL.has(v.id) ? { faltan_compras: faltanL.get(v.id) } : {}) };
     return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null };
   }) });
 });
@@ -211,7 +212,8 @@ const getVenta = handler(async (req, res) => {
   const documentos = await DocumentoVenta.findAll({ where: { venta_id: venta.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "createdAt", "creado_por", "recepcionada", "recibido_por", "recepcion_fecha", "recepcion_lugar"], order: [["id", "ASC"]] });
   // Ficha de cierre: se guarda una vez, cuando la venta queda completada (entregada, facturada y pagada)
   if (respaldo?.completada && !venta.cierre) await venta.update({ cierre: await fichaCierre(venta, pagos) }).catch(() => {});
-  res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs, material_completo: ["registrada", "aceptada"].includes(venta.etapa) ? (await require("../services/cuadroCompra").materialCompleto([venta.id]).catch(() => [])).length > 0 : undefined }, ...extra } });
+  res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs, material_completo: ["registrada", "aceptada"].includes(venta.etapa) ? (await require("../services/cuadroCompra").materialCompleto([venta.id]).catch(() => [])).length > 0 : undefined,
+    faltan_compras: venta.etapa === "lista" ? (await require("../services/cuadroCompra").listasConFaltantes([venta.id]).catch(() => []))[0]?.faltan : undefined }, ...extra } });
 });
 
 // Ficha de cierre de una venta completada: vendido, comprado real, gastos, utilidad real, días y documentos
