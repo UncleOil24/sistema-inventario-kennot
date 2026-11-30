@@ -217,7 +217,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                     <td className="mini">{l.cantidad} {l.unidad}</td>
                     <td>
                       {real ? <span><strong>{real.proveedor}</strong> <span className="mini">· {fmt(real.precio)}</span></span> :
-                      <select className="select-linea" style={{ minWidth: 170 }} disabled={bloqueada || ocupado} value={l.proveedor} onChange={(e) => cambiarLinea(l, e.target.value)}>
+                      <select className="select-linea" style={{ minWidth: 170 }} disabled={bloqueada || ocupado} title={bloqueada ? "No se puede cambiar el proveedor: ver el aviso de abajo" : undefined} value={l.proveedor} onChange={(e) => cambiarLinea(l, e.target.value)}>
                         {!l.opciones.some((o) => o.proveedor === l.proveedor) && <option value={l.proveedor}>{l.proveedor === "SIN PROVEEDOR" ? "— Elegir —" : l.proveedor}</option>}
                         {l.opciones.map((o, k) => (
                           <option key={o.proveedor} value={o.proveedor}>{o.proveedor} · {fmt(o.precio)}{k === 0 ? " ★" : ""}{marcas(o).length ? ` · ${marcas(o).join(" · ")}` : ""}</option>
@@ -229,6 +229,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       </select>}
                       {!real && l.cotizar_ref && ["COTIZAR", "OTROS"].includes(l.proveedor) && <div className="mini ref-cotizar" title="Precio del proveedor que tenía, para comparar cuando llegue la cotización">
                         ref. {l.cotizar_ref.proveedor} {fmt(l.cotizar_ref.precio)}{l.cotizar_ref.motivo ? ` · ${l.cotizar_ref.motivo}` : ""}</div>}
+                      {bloqueada && <div className="mini" style={{ color: "var(--warn)", whiteSpace: "nowrap" }} title={soloVer ? "La venta está lista: para cambiar proveedores usa ✎ Editar compras" : l.estado === "stock" ? "Se cubre con stock de bodega: no se compra" : "Ya está comprado: para corregir cantidad o precio abre la compra (C-…) y usa ✎ Modificar"}>
+                        🔒 {soloVer ? "venta lista" : l.estado === "stock" ? "sale de bodega" : "ya comprado"}</div>}
                       {!real && !bloqueada && <button className="link mini" style={{ display: "block" }} title="Todos los precios de este producto y de productos parecidos del catálogo" onClick={() => setBuscar(l.indice)}>🔍 buscar precio</button>}
                       {!real && (() => { const o = l.opciones.find((x) => x.proveedor === l.proveedor); if (!o) return null; const v = vigencia(o); return <div className="mini">{o.fecha ? `precio del ${o.fecha.split("-").reverse().join("-")}` : "precio cotizado"}{l.opciones.length > 1 ? ` · ${l.opciones.length} opciones` : ""}
                         {v && <div style={{ color: "var(--danger)" }} title={`Cotización válida hasta ${o.valido_hasta}`}>⚠ cotización {v}: confirmar precio</div>}
