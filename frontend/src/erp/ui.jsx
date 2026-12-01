@@ -460,7 +460,14 @@ function parecidoA(desc, nombre) {
 
 export function prepararLineas(lineas, items, productos) {
   const usados = new Set();
-  const libre = (pid) => items.find((x) => x.producto_id === pid && !usados.has(x.clave));
+  // Si varias líneas tienen el mismo producto, va a la que más se parece por nombre y cantidad (no a la primera)
+  const libre = (pid, l) => {
+    const cand = items.filter((x) => x.producto_id === pid && !usados.has(x.clave));
+    if (cand.length < 2) return cand[0];
+    const cant = (Number(l.cantidad) || 0) * (Number(l.factor) || 1);
+    const pts = (x) => { const pa = parecidoA(l.descripcion, x.nombre); return pa.comunes + (pa.sustantivo ? 3 : 0) + (Math.abs(Number(x.cantidad) - cant) < 0.001 ? 2 : 0); };
+    return cand.reduce((a, b) => (pts(b) > pts(a) ? b : a));
+  };
   const conectar = (l, it, prod) => {
     usados.add(it.clave);
     const base = { ...l, accion: "existente", producto: prod, calce: prod?.id === l.producto?.id ? l.calce : "parecido" };
@@ -469,7 +476,7 @@ export function prepararLineas(lineas, items, productos) {
   // 1° lo exacto: la línea trae el mismo producto que está en el pedido o la venta
   const salida = lineas.map((l) => {
     if (!l.producto || l.calce === "parecido") return null;
-    const it = libre(l.producto.id);
+    const it = libre(l.producto.id, l);
     return it ? conectar(l, it, l.producto) : null;
   });
   // 2° lo parecido: la línea del pedido o la venta que más se parece por su descripción (lo que pidió el cliente);
@@ -545,6 +552,8 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
             ? <div className="aviso-fuera" style={{ color: "var(--success)" }}>✓ Ya llegaron {it.recibido} de {it.cantidad} en {rec.map((c) => c.numero).join(", ")}: esta factura suma al resto</div>
             : <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Ya se compró en {rec.map((c) => `${c.numero} (${c.proveedor || "—"})`).join(", ")}: revisa que no se esté comprando dos veces.</div>)}
         </>; })()}
+      {(() => { const it = items.find((x) => x.clave === l.para); if (!it || !l.descripcion) return null; const pa = parecidoA(l.descripcion, it.nombre);
+        return pa.comunes <= 1 && !pa.sustantivo ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ «{it.nombre}» no se parece a esta línea de la factura: revisa «Es para»</div> : null; })()}
       {String(l.para || "").startsWith("c") && <div className="complemento-elegido">★ COMPLEMENTO de «{complementos.find((x) => `c${x.k}` === l.para)?.nombre}»: se agrega a la venta sin precio para el cliente; su costo es de la venta.</div>}
       {l.accion === "existente" && l.producto && <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
         1 de la factura = <input className="qty-input" style={{ width: 54 }} type="number" min="0.01" step="any" value={l.factor ?? 1} onChange={(e) => onChange({ factor: e.target.value })} /> {u || "un"}
