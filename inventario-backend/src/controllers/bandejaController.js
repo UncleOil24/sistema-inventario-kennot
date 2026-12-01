@@ -156,6 +156,9 @@ const actualizar = handler(async (req, res) => {
   // "Es documento de venta": se cambia de clase y se lee como factura / guía emitida
   let leerVenta = false;
   if (b.clase === "venta" && d.clase !== "venta" && d.estado === "por_procesar") { Object.assign(cambios, { clase: "venta", leyendo: true, error_lectura: null, sugerencia: null }); leerVenta = true; }
+  // "Es documento de compra": vuelve a compras y se lee como factura de proveedor
+  let leerCompra = false;
+  if (b.clase === "compra" && d.clase === "venta" && d.estado === "por_procesar") { Object.assign(cambios, { clase: "compra", leyendo: true, error_lectura: null, sugerencia: null }); leerCompra = true; }
   if (b.estado === "descartado" || b.estado === "por_procesar") {
     if (d.estado === "procesado") throw new ErrorNegocio("Ya está procesado (tiene su compra registrada)");
     cambios.estado = b.estado;
@@ -182,6 +185,7 @@ const actualizar = handler(async (req, res) => {
   }
   await d.update(cambios);
   if (leerVenta) require("../services/documentoVentaBandeja").leerEnFondo(d.id, firma(req));
+  if (leerCompra) leerEnFondo(d.id, firma(req));
   res.json({ ok: true, data: d });
 });
 
