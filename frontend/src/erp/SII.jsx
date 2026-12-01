@@ -105,7 +105,7 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, band
   const conLectura = (r) => {
     const firmado = !!r.acuse?.firmado;
     setD({ ...r, copia: inicial?.copia || r.copia || "original", tipo: inicial?.tipo && r.tipo !== "nota_credito" ? inicial.tipo : r.tipo,
-      recepcionada: inicial?.recepcionada ?? firmado, recibido_por: r.acuse?.nombre || "", recepcion_fecha: r.acuse?.fecha || "", recepcion_lugar: r.acuse?.recinto || "",
+      recepcionada: inicial?.recepcionada ?? firmado, comentario: "",
       nc_efecto: "reemplaza", referencia: r.referencia_factura || "" });
   };
   // Documento subido por 📥 Documentos: se usa su lectura (ya hecha al subirlo)
@@ -138,7 +138,7 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, band
     setGuardando(true);
     try {
       const r = await api(`/ventas/${venta.id}/sii/registrar`, { method: "POST", body: { tipo: d.tipo, folio: d.folio, fecha: d.fecha, monto: d.total, archivo_token: d.archivo_token,
-        copia: d.copia, recepcionada: d.recepcionada, recibido_por: d.recibido_por, recepcion_fecha: d.recepcion_fecha, recepcion_lugar: d.recepcion_lugar,
+        copia: d.copia, recepcionada: d.recepcionada, recibido_por: "", recepcion_fecha: d.fecha, recepcion_lugar: (d.comentario || "").trim(),
         nc_efecto: d.nc_efecto, referencia: d.referencia, bandeja_id: bandeja?.id || d.bandeja_id || null } });
       notify(`✓ ${TIPOS[d.tipo]} N° ${d.folio}${d.copia === "cedible" ? " (cedible)" : ""} registrada en ${venta.numero}`);
       // Acuse firmado y venta despachada: ¿se marca "Cliente recibió" con los datos del acuse?
@@ -187,11 +187,8 @@ export function SubirSII({ venta, notify, onClose, onHecho, inicial = null, band
           </div></div>}
         {d.tipo !== "nota_credito" && <label className="mini" style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0 8px" }}>
           <input type="checkbox" checked={!!d.recepcionada} onChange={(e) => set({ recepcionada: e.target.checked })} /> Trae el acuse de recibo firmado (recepcionada)</label>}
-        {d.recepcionada && d.tipo !== "nota_credito" && <div className="fields-row tres">
-          <div className="field"><label>Recibió</label><input value={d.recibido_por || ""} onChange={(e) => set({ recibido_por: e.target.value })} /></div>
-          <div className="field"><label>Fecha de recepción</label><input type="date" value={d.recepcion_fecha || ""} onChange={(e) => set({ recepcion_fecha: e.target.value })} /></div>
-          <div className="field"><label>Lugar</label><input value={d.recepcion_lugar || ""} onChange={(e) => set({ recepcion_lugar: e.target.value })} /></div>
-        </div>}
+        {d.tipo !== "nota_credito" && <div className="field"><label>Comentario (opcional)</label>
+          <input value={d.comentario || ""} placeholder="Ej.: entregado en bodega" onChange={(e) => set({ comentario: e.target.value })} /></div>}
         {d.tipo === "nota_credito" && <div className="field"><label>¿Qué hace la nota de crédito?</label>
           <div className="empresa-btns" style={{ flexWrap: "wrap" }}>
             {chip(d.nc_efecto === "reemplaza", "Anula o corrige una factura (se emite otra)", () => set({ nc_efecto: "reemplaza" }))}
