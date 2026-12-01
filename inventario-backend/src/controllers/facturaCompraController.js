@@ -151,7 +151,7 @@ const leer = handler(async (req, res) => {
   // Venta de esta compra (la de la venta desde donde se sube, o la de la orden) para mostrarla arriba
   const ventaTitulo = venta || (orden?.venta_id ? await Venta.findByPk(orden.venta_id, { attributes: ["id", "numero", "empresa", "cliente_nombre", "items"] }) : null);
   // Otras compras de esa venta: para avisar si una línea de la venta ya está pedida en otra compra
-  const otrasCompras = ventaTitulo ? await OrdenCompra.findAll({ where: { venta_id: ventaTitulo.id, estado: { [Op.ne]: "anulada" }, ...(orden ? { id: { [Op.ne]: orden.id } } : {}) }, attributes: ["id", "numero", "estado", "items"] }) : [];
+  const otrasCompras = ventaTitulo ? await OrdenCompra.findAll({ where: { venta_id: ventaTitulo.id, estado: { [Op.ne]: "anulada" }, ...(orden ? { id: { [Op.ne]: orden.id } } : {}) }, attributes: ["id", "numero", "estado", "items", "proveedor_nombre"] }) : [];
   // Compras abiertas de esta venta y de este proveedor (para elegir en "Es para:" línea por línea)
   const condAbiertas = [...(ventaTitulo ? [{ venta_id: ventaTitulo.id }] : []), ...(prov ? [{ proveedor_id: prov.id }] : [])];
   const abiertas = condAbiertas.length ? await OrdenCompra.findAll({ where: { estado: { [Op.notIn]: ["anulada", "recibida"] }, [Op.or]: condAbiertas, ...(orden ? { id: { [Op.ne]: orden.id } } : {}) },
@@ -162,6 +162,8 @@ const leer = handler(async (req, res) => {
     return { id: o.id, numero: o.numero, estado: o.estado, proveedor: o.proveedor_nombre, es_proveedor: !!prov && o.proveedor_id === prov.id, venta_id: o.venta_id, venta: v ? `${v.numero} · ${v.cliente_nombre || ""}`.trim() : "sin venta",
       items: (o.items || []).map((it, k) => ({ k, producto_id: it.producto_id, nombre: it.nombre, unidad: it.unidad, cantidad: Number(it.cantidad) })) };
   });
+  // Lo que ya llegó de cada línea de la venta (compras recibidas, repartido de arriba hacia abajo): la factura completa el resto
+  const estVenta = ventaTitulo ? require("../services/cuadroCompra").estadoLineas(ventaTitulo.items || [], otrasCompras.filter((o) => o.estado === "recibida")) : [];
   const enCompra = (pid) => otrasCompras.filter((o) => (o.items || []).some((it) => Number(it.producto_id) === Number(pid))).map((o) => ({ numero: o.numero, recibida: o.estado === "recibida", estado: o.estado, proveedor: o.proveedor_nombre,
     queda_vacia: o.estado !== "recibida" && (o.items || []).every((it) => Number(it.producto_id) === Number(pid)) }));
   res.json({
@@ -179,7 +181,7 @@ const leer = handler(async (req, res) => {
       // Para asociar a mano una línea de la factura con una línea del pedido o de la venta ("Es para:")
       orden_items: orden ? orden.items.map((it, k) => ({ k, producto_id: it.producto_id, nombre: it.descripcion_cliente || it.nombre, unidad: it.unidad, cantidad: Number(it.cantidad) })) : [],
       venta_items: ventaTitulo ? (ventaTitulo.items || []).map((it, k) => ({ k, producto_id: it.producto_id, nombre: it.descripcion_cliente || it.nombre, unidad: it.unidad, cantidad: Number(it.cantidad),
-        complemento: !!it.complemento_de, en_compra: it.producto_id ? enCompra(it.producto_id) : [] })).filter((x) => !x.complemento) : [],
+        complemento: !!it.complemento_de, en_compra: it.producto_id ? enCompra(it.producto_id) : [], recibido: Number(estVenta[k]?.recibido) || 0 })).filter((x) => !x.complemento) : [],
       // Líneas de la venta de esta compra, para marcar un producto como "complemento de" una de ellas
       complementos: ventaTitulo ? (ventaTitulo.items || []).map((it, k) => ({ k, nombre: it.descripcion_cliente || it.nombre, complemento: !!it.complemento_de })).filter((x) => !x.complemento) : [],
     },
