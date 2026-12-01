@@ -257,6 +257,9 @@ function autoRecorte(canvas) {
   for (let x = 0; x < W; x += 4) borde.push(px(x, 0), px(x, H - 1));
   for (let y = 0; y < H; y += 4) borde.push(px(0, y), px(W - 1, y));
   const med = [0, 1, 2].map((c) => borde.map((p) => p[c]).sort((a, b) => a - b)[borde.length >> 1]);
+  // Orillas claras y sin color = el papel llena la foto: no se recorta (antes se comía los márgenes y las partes con poco texto)
+  const luz = (med[0] + med[1] + med[2]) / 3, color = Math.max(...med) - Math.min(...med);
+  if (luz > 150 && color < 40) return null;
   const distinto = (p) => Math.abs(p[0] - med[0]) + Math.abs(p[1] - med[1]) + Math.abs(p[2] - med[2]) > 60;
   const filaOk = (y) => { let n = 0; for (let x = 0; x < W; x += 2) if (distinto(px(x, y))) n++; return n > W / 2 * 0.25; };
   const colOk = (x) => { let n = 0; for (let y = 0; y < H; y += 2) if (distinto(px(x, y))) n++; return n > H / 2 * 0.25; };
@@ -265,7 +268,11 @@ function autoRecorte(canvas) {
   while (b > t && !filaOk(b)) b--;
   while (l < r && !colOk(l)) l++;
   while (r > l && !colOk(r)) r--;
-  if ((r - l) < W * 0.2 || (b - t) < H * 0.2) return null;
+  // Muy chico (probablemente se equivocó): se deja la foto entera
+  if ((r - l) < W * 0.4 || (b - t) < H * 0.4) return null;
+  // Margen de seguridad de 3% por lado para no cortar texto de las orillas
+  const mx = Math.round(W * 0.03), my = Math.round(H * 0.03);
+  l = Math.max(0, l - mx); r = Math.min(W - 1, r + mx); t = Math.max(0, t - my); b = Math.min(H - 1, b + my);
   return { x: l / W, y: t / H, w: (r - l + 1) / W, h: (b - t + 1) / H };
 }
 
