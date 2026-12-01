@@ -162,7 +162,7 @@ const registrar = handler(async (req, res) => {
       const recep = !!b.recepcionada;
       await DocumentoVenta.create({ venta_id: v.id, tipo: tipoDoc, folio, fecha, monto: Math.round(Number(b.monto) || 0) || null,
         recepcionada: recep, recibido_por: recep ? String(b.recibido_por || "").trim().slice(0, 150) || null : null,
-        recepcion_fecha: recep && /^\d{4}-\d{2}-\d{2}$/.test(b.recepcion_fecha || "") ? b.recepcion_fecha : null, recepcion_lugar: recep ? String(b.recepcion_lugar || "").trim().slice(0, 150) || null : null,
+        recepcion_fecha: recep && /^\d{4}-\d{2}-\d{2}$/.test(b.recepcion_fecha || "") ? b.recepcion_fecha : null, recepcion_lugar: String(b.recepcion_lugar || "").trim().slice(0, 150) || null, // comentario del documento
         nombre_archivo: String(archivo.nombre || `${tipo}_${folio}.pdf`).slice(0, 200), mime: archivo.mime, datos: archivo.buf, creado_por: firma(req) }, { transaction: t });
       pendientes.delete(b.archivo_token);
       // Subido por 📥 Documentos: queda procesado y enlazado a la venta
