@@ -309,6 +309,23 @@ const registrarFactura = handler(async (req, res) => {
         if (archivoFactura) await DocumentoCompra.create({ gasto_id: g.id, folio, fecha, monto: total, nombre_archivo: archivoFactura.nombre, mime: archivoFactura.mime, datos: archivoFactura.buf, creado_por: usuario }, { transaction: t });
         await registrar({ usuario, tabla: "gastos", registro_id: g.id, campo: "creado", despues: `${g.descripcion} ${pesos(gT)}`, motivo: `Desde ${doc} (línea de la factura)${vG ? ` · venta ${vG.numero}` : ""}` }, t);
         gastos.push({ id: g.id, descripcion: g.descripcion, monto: gT, iva: gI, venta: vG?.numero || null });
+        // "Dejar en catálogo": el producto y su precio de este proveedor quedan en el catálogo, sin cargarlo a una venta
+        if (d.catalogo && (Number(l.producto_id) || l.nuevo?.nombre)) {
+          let pc;
+          if (Number(l.producto_id)) pc = await Producto.findByPk(Number(l.producto_id), { transaction: t, lock: t.LOCK.UPDATE });
+          else {
+            pc = await Producto.create({ codigo: siguiente++, nombre: String(l.nuevo.nombre).trim().toUpperCase(), categoria: "POR CLASIFICAR",
+              unidad: unidadDeProducto(l.nuevo.nombre, l.nuevo.unidad || l.unidad), revisar: `Agregado desde ${doc} ${proveedor} por ${usuario} (gasto, sin venta)`.slice(0, 250) }, { transaction: t });
+            await registrar({ usuario, tabla: "productos", registro_id: pc.id, campo: "creado", despues: pc.nombre, motivo: `Desde ${doc} ${proveedor} (gasto)` }, t);
+            resumen.productos_nuevos++;
+          }
+          if (pc) {
+            const r = await precioDesdeFactura(pc, { proveedor: ficha.nombre, precio: Number(l.precio), fecha, documento: doc, cantidad: Number(l.cantidad), unidad: pc.unidad,
+              descripcion: l.descripcion, calce: l.calce, origen, usuario, motivo: `Desde ${doc} (gasto sin venta)` }, t);
+            resumen.precios++;
+            if (r?.alza) resumen.alzas.push(r.alza);
+          }
+        }
       }
       resumen.gastos = gastos;
       if (sinCompra) {
