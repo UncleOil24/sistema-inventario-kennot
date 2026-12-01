@@ -211,8 +211,9 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
           })(),
           lineas: activas.map((l) => {
             const d = l.destino || {};
-            if (d.tipo === "gasto") return { destino: { tipo: "gasto", gasto_tipo: d.gasto_tipo || "general", venta_id: d.venta_id || null, descripcion: d.descripcion || "" },
-              descripcion: l.descripcion, cantidad: Number(l.cantidad), precio: Number(l.precio_neto) };
+            if (d.tipo === "gasto") return { destino: { tipo: "gasto", gasto_tipo: d.gasto_tipo || "general", venta_id: d.venta_id || null, descripcion: d.descripcion || "", catalogo: !!d.catalogo },
+              descripcion: l.descripcion, cantidad: Number(l.cantidad), precio: Number(l.precio_neto),
+              ...(d.catalogo ? (l.accion === "existente" && l.producto ? { producto_id: l.producto.id, calce: l.calce } : l.accion === "nuevo" && l.nuevo?.nombre ? { nuevo: l.nuevo, unidad: l.unidad } : {}) : {}) };
             // "Es para" una línea de esta venta (o de su compra): todo queda en esta venta, aunque otra venta use ese N° del catálogo
             const it = mapa.its.find((x) => x.clave === l.para);
             const deEsta = it && (it.clave.startsWith("o") || it.clave.startsWith("v") || (it.clave.startsWith("q") && (it.orden_venta || null) === mapa.V));
@@ -404,9 +405,18 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
                           <button className="link" onClick={() => set(l.i, { cantidad: e.cantidad, precio_neto: e.precio, envase_ok: true })}>Convertir</button>{" · "}
                           <button className="link" onClick={() => set(l.i, { envase_ok: true })}>Está bien así</button></div>) : null; })()}
                       </>}
+                      {esGasto(l) && l.destino?.catalogo && <>
+                        <select className="select-linea" value={l.accion} onChange={(e) => set(l.i, { accion: e.target.value })} style={{ margin: "4px 0" }}>
+                          <option value="existente">Producto del catálogo</option>
+                          <option value="nuevo">Producto nuevo (POR CLASIFICAR)</option>
+                        </select>
+                        {l.accion === "existente"
+                          ? <SelectorProducto valor={l.producto} candidatos={l.candidatos} productos={productos} precioDe={(p) => p.precio_compra} onChange={(p) => set(l.i, { producto: p, calce: "exacto" })} />
+                          : <input className="qty-input" style={{ width: "100%", textAlign: "left" }} value={l.nuevo?.nombre || ""} onChange={(e) => set(l.i, { nuevo: { ...(l.nuevo || {}), nombre: e.target.value.toUpperCase() } })} />}
+                      </>}
                     </td>
                     <td className="mini">
-                      {esGasto(l) ? "no va al catálogo" : l.accion === "existente" && l.producto ? (Number(l.producto.precio_compra) > 0 ? <>{fmt(l.producto.precio_compra)} {l.producto.proveedor}
+                      {esGasto(l) ? (l.destino?.catalogo ? "va al catálogo (sin venta)" : "no va al catálogo") : l.accion === "existente" && l.producto ? (Number(l.producto.precio_compra) > 0 ? <>{fmt(l.producto.precio_compra)} {l.producto.proveedor}
                         {l.alza && <div style={{ color: "var(--danger)" }}>▲ alza {l.alza}%</div>}
                         {Number(l.precio_neto) < Number(l.producto.precio_compra) && <div style={{ color: "var(--success)" }}>más barato</div>}</> : <>
                         <span style={{ color: "var(--success)" }}>sin precio en el catálogo: se llena con esta factura</span>
@@ -495,7 +505,10 @@ function DestinoLinea({ l, ventas, ventaActual, onChange }) {
           <option value="">Gasto general (sin venta)</option>
           {otras.map((v) => <option key={v.id} value={v.id}>{corto(v)}</option>)}
         </select>
-        <div className="mini">No crea producto ni cambia precios; su IVA queda como crédito de la empresa de la factura.</div>
+        <label className="mini" style={{ display: "flex", gap: 6, alignItems: "center", flexBasis: "100%" }}>
+          <input type="checkbox" checked={!!d.catalogo} onChange={(e) => onChange({ ...d, catalogo: e.target.checked })} />
+          📦 Dejar en catálogo (guarda el precio de este proveedor, sin cargarlo a una venta)</label>
+        <div className="mini">{d.catalogo ? "El costo va como gasto (IVA crédito) y el producto con su precio queda en el catálogo para cotizar después." : "No crea producto ni cambia precios; su IVA queda como crédito de la empresa de la factura."}</div>
       </>}
       {d.tipo === "complemento" && <div className="mini">Se agrega a esa venta sin precio para el cliente; su costo es de esa venta.</div>}
     </div>
