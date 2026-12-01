@@ -33,7 +33,16 @@ function compraDeLineas(res, lineas, ordenProp) {
 // o se crea una compra nueva. Los precios entran al catálogo con la fecha de la factura y el PDF queda en la compra.
 // props: orden (compra existente, opcional), gasto (si viene de Gastos, opcional),
 // bandeja (documento de la bandeja: ya está subido y leído; se lee solo al abrir)
-export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, onListo, proveedores = [] }) {
+// ---- Borradores: lo que se está revisando se guarda solo en este equipo, para recuperarlo si se cierra la ventana ----
+const CLAVE_BORR = "borradores_factura_compra";
+const leerBorradores = () => { try { const o = JSON.parse(localStorage.getItem(CLAVE_BORR) || "{}"); const ahora = Date.now();
+  return Object.fromEntries(Object.entries(o).filter(([, b]) => ahora - b.t < 2 * 86400e3)); } catch { return {}; } };
+const escribirBorradores = (o) => { try { localStorage.setItem(CLAVE_BORR, JSON.stringify(o)); } catch { /* lleno o bloqueado: no se guarda */ } };
+const quitarBorrador = (id) => { const o = leerBorradores(); delete o[id]; escribirBorradores(o); };
+const haceCuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} día(s)`; };
+
+// venta: si se sube desde el cuadro de compra de una venta (las líneas se calzan con esa venta)
+export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, onClose, onListo, proveedores = [] }) {
   // Al abrir se cargan de nuevo los productos: así los precios son los de hoy (aunque el detalle se haya subido en otro equipo)
   useState(() => invalidarProductos());
   const productos = useProductos();
@@ -58,6 +67,43 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
   const [ventas, setVentas] = useState([]); // para mandar líneas a otra venta, como complemento o como gasto
   useEffect(() => { api("/ventas").then((vs) => setVentas((vs || []).filter((v) => v.estado !== "anulada"))).catch(() => {}); }, []);
 
+  // Borradores de este mismo lugar (este documento de la bandeja, esta compra, esta venta o una factura suelta)
+  const lugar = (b) => (bandeja ? b.bandeja_id === bandeja.id : orden ? b.orden_id === orden.id : venta ? b.venta_id === venta.id && !b.orden_id && !b.bandeja_id : !b.orden_id && !b.bandeja_id && !b.venta_id);
+  const [borradores, setBorradores] = useState(() => Object.entries(leerBorradores()).map(([id, b]) => ({ id, ...b })).filter(lugar).sort((a, b) => b.t - a.t));
+  const [faltaArchivo, setFaltaArchivo] = useState(false);
+  const [archivoNuevo, setArchivoNuevo] = useState(null);
+  // Cada cambio se guarda (sin esperar a registrar)
+  useEffect(() => {
+    if (!res?.archivo_token || resultado) return;
+    const t = setTimeout(() => {
+      const o = leerBorradores();
+      o[res.archivo_token] = { t: Date.now(), proveedor: enc?.proveedor || "", documento: enc?.documento || "", archivo: res.archivo || bandeja?.nombre_archivo || "",
+        bandeja_id: bandeja?.id || null, orden_id: orden?.id || null, venta_id: venta?.id || null, res, enc, lineas };
+      escribirBorradores(o);
+    }, 700);
+    return () => clearTimeout(t);
+  }, [res, enc, lineas, resultado]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recuperar = async (b) => {
+    setRes(b.res); setEnc(b.enc); setLineas(b.lineas); setBorradores([]);
+    try {
+      const v = await api("/ordenes-compra/factura/archivo", { method: "POST", body: { token: b.res.archivo_token } });
+      if (v.vivo) return;
+      if (b.bandeja_id) {
+        const n = await api("/ordenes-compra/factura/archivo", { method: "POST", body: { bandeja_id: b.bandeja_id } });
+        quitarBorrador(b.id); setRes({ ...b.res, archivo_token: n.archivo_token });
+      } else setFaltaArchivo(true);
+    } catch { setFaltaArchivo(true); }
+  };
+  const adjuntarDeNuevo = async () => {
+    if (!archivoNuevo) return;
+    try {
+      const n = await subirArchivo("/ordenes-compra/factura/archivo", archivoNuevo);
+      quitarBorrador(res.archivo_token); setRes({ ...res, archivo_token: n.archivo_token, archivo: n.archivo }); setFaltaArchivo(false);
+      notify("Archivo adjuntado: sigue donde quedaste");
+    } catch (e) { notify(e.message, "danger"); }
+  };
+  const descartar = (b) => { quitarBorrador(b.id); setBorradores((x) => x.filter((y) => y.id !== b.id)); };
+
   const leer = async () => {
     if (!archivo && !bandeja) return;
     setLeyendo(true);
@@ -72,7 +118,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
         const d = await resp.json();
         if (!d.ok) throw new Error(d.error || "No se pudo leer");
         r = d.data;
-      } else r = await subirArchivo("/ordenes-compra/factura/leer", archivo);
+      } else r = await subirArchivo("/ordenes-compra/factura/leer", archivo, venta ? { venta_id: venta.id } : {});
       const prods = await cargarProductos().catch(() => productos);
       setRes(r);
       const e = r.encabezado;
@@ -89,7 +135,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
     finally { setLeyendo(false); }
   };
 
-  useEffect(() => { if (bandeja) leer(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (bandeja && !borradores.length) leer(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (i, c) => setLineas((ls) => ls.map((l) => (l.i === i ? { ...l, ...c } : l)));
   // Dividir una línea en dos (ej. 3 potes: 1 para esta venta y 2 para otra): cada parte elige su destino
   const [dividiendo, setDividiendo] = useState(null); // { i, cant }
@@ -157,7 +203,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
       const r = await api("/ordenes-compra/factura/registrar", {
         method: "POST",
         body: {
-          ...enc, archivo_token: res.archivo_token, orden_id: enc.orden_id || null, gasto_id: gasto?.id || null, bandeja_id: res.bandeja_id || null,
+          ...enc, archivo_token: res.archivo_token, orden_id: enc.orden_id || null, gasto_id: gasto?.id || null, bandeja_id: res.bandeja_id || null, ...(venta ? { venta_id: venta.id } : {}),
           ...(() => { // la compra que recibe se decide por lo elegido en cada línea
             const opv = { ...mapa.porVenta, ...Object.fromEntries(activas.filter((l) => l.destino?.tipo === "venta" && l.destino.orden_id).map((l) => [l.destino.venta_id, l.destino.orden_id])) };
             return { orden_id: orden?.id || mapa.principal || null, ordenes_por_venta: opv };
@@ -191,6 +237,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
         },
       });
       invalidarProductos();
+      quitarBorrador(res.archivo_token);
       setResultado(r);
       notify(r.orden ? `✓ Factura registrada en ${r.orden.numero}${r.gastos?.length ? ` + ${r.gastos.length} gasto(s)` : ""}` : `✓ Factura registrada como ${r.gastos?.length || 0} gasto(s)`);
     } catch (e) { notify(e.message, "danger"); }
@@ -200,7 +247,8 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
   if (resultado) {
     return (
       <Modal titulo={`// Factura registrada${resultado.orden ? ` · ${resultado.orden.numero}` : " como gasto"}`} onClose={() => { onListo?.(resultado.orden); onClose(); }} ancho={760}
-        footer={<button className="btn btn-primary" onClick={() => { onListo?.(resultado.orden); onClose(); }}>Listo</button>}>
+        footer={<>{!bandeja && !orden && <button className="btn btn-ghost" onClick={() => { onListo?.(resultado.orden); setResultado(null); setRes(null); setEnc(null); setLineas([]); setArchivo(null); }}>⇪ Subir otra factura</button>}
+          <button className="btn btn-primary" onClick={() => { onListo?.(resultado.orden); onClose(); }}>Listo</button></>}>
         {resultado.ventas_completas?.length > 0 && <ConfirmarListas ventas={resultado.ventas_completas} notify={notify} />}
         {resultado.gastos?.length > 0 && <div className="mini" style={{ marginBottom: 6 }}>Gastos: {resultado.gastos.map((g) => `${g.descripcion} ${fmt(g.monto)} (IVA crédito ${fmt(g.iva)})${g.venta ? ` → ${g.venta}` : " → gasto general"}`).join(" · ")}</div>}
         {resultado.orden && <div className="mini">
@@ -228,14 +276,14 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
   }
 
   return (
-    <Modal titulo={`// Subir factura de compra${orden ? ` · ${orden.numero}` : ""}${res?.venta ? ` · para ${res.venta.numero}${res.venta.cliente ? ` · ${res.venta.cliente}` : ""}` : ""}`} onClose={onClose} ancho="min(1600px, 98vw)"
+    <Modal titulo={`// Subir factura de compra${orden ? ` · ${orden.numero}` : ""}${res?.venta ? ` · para ${res.venta.numero}${res.venta.cliente ? ` · ${res.venta.cliente}` : ""}` : venta ? ` · para ${venta.numero}${venta.cliente_nombre ? ` · ${venta.cliente_nombre}` : ""}` : ""}`} onClose={onClose} ancho="min(1600px, 98vw)"
       footer={res ? <>
         <span className="mini" style={{ marginRight: "auto" }}>{activas.length} de {lineas.length} líneas · neto {fmt(neto)}</span>
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
         {!enc.empresa && <span className="mini" style={{ color: "var(--danger)" }}>Elige la empresa que compra</span>}
         {destinoIncompleto && <span className="mini" style={{ color: "var(--warn)" }}>Falta elegir la venta o la línea de destino</span>}
         {activas.some((l) => l.decidir && !esGasto(l)) && <span className="mini" style={{ color: "var(--warn)" }}>Define en las líneas marcadas si es el mismo producto o uno nuevo</span>}
-        <button className="btn btn-primary" disabled={!activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l))} onClick={registrar}>
+        <button className="btn btn-primary" disabled={faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l))} onClick={registrar}>
           {guardando ? "Guardando..." : "Registrar factura"}
         </button>
       </> : <>
@@ -244,6 +292,15 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
       </>}>
       {!res ? (
         <>
+          {borradores.length > 0 && <div className="aviso" style={{ marginBottom: 10 }}>
+            <strong>Tienes {borradores.length === 1 ? "una factura sin terminar" : `${borradores.length} facturas sin terminar`}</strong> (se cerró la ventana antes de registrar):
+            {borradores.map((b) => <div key={b.id} style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4, flexWrap: "wrap" }}>
+              <span>{b.documento ? `N° ${b.documento}` : b.archivo || "factura"}{b.proveedor ? ` de ${b.proveedor}` : ""} · {(b.lineas || []).length} líneas · {haceCuanto(b.t)}</span>
+              <button className="btn btn-primary btn-sm" onClick={() => recuperar(b)}>Recuperar</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => descartar(b)}>Descartar</button>
+            </div>)}
+            {bandeja && <div className="mini" style={{ marginTop: 4 }}>O <button className="link" onClick={() => { borradores.forEach(descartar); leer(); }}>leer el documento de nuevo</button>.</div>}
+          </div>}
           <div className="mini">
             Sube el PDF o la foto de la factura del proveedor. El sistema lee el N°, la fecha, los montos y cada producto, {orden ? `lo compara con la compra ${orden.numero}` : "la asocia a una compra pendiente o crea una compra nueva"} y
             pasa los precios al catálogo con la fecha de la factura. Nada se guarda hasta que confirmes.
@@ -255,6 +312,12 @@ export default function FacturaCompra({ orden, gasto, bandeja, notify, onClose, 
         </>
       ) : (
         <>
+          {faltaArchivo && <div className="aviso" style={{ marginBottom: 8 }}>
+            <strong>Recuperaste lo trabajado, pero el archivo ya no está en el servidor.</strong> Adjunta de nuevo la factura (no se vuelve a leer, tus líneas quedan igual):
+            <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4, flexWrap: "wrap" }}>
+              <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xml" onChange={(e) => setArchivoNuevo(e.target.files?.[0] || null)} />
+              <button className="btn btn-primary btn-sm" disabled={!archivoNuevo} onClick={adjuntarDeNuevo}>Adjuntar</button>
+            </div></div>}
           <AvisoCamposClave />
           {(() => {
             // Productos que también necesitan otras ventas: se dice cuáles, para no confundir proyectos
