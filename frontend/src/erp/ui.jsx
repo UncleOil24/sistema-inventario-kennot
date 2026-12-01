@@ -215,26 +215,30 @@ export function SelectorProducto({ valor, candidatos = [], productos, onChange, 
   const sugerencias = useMemo(() => {
     const palabras = sinTildes(q).trim().split(/\s+/).filter(Boolean);
     if (!palabras.length) return [];
-    return productos.filter((p) => { const t = sinTildes(`${p.codigo ?? ""} ${p.nombre}`); return palabras.every((w) => t.includes(w)); }).slice(0, 10);
+    return (productos || []).filter((p) => { const t = sinTildes(`${p.codigo ?? ""} ${p.nombre}`); return palabras.every((w) => t.includes(w)); }).slice(0, 10);
   }, [q, productos]);
   const opciones = [...candidatos];
   if (valor && !opciones.some((c) => c.id === valor.id)) opciones.unshift(valor);
 
   if (buscando) {
+    const cerrar = () => { setBuscando(false); setQ(""); };
     return (
       <div style={{ position: "relative", minWidth: 260 }}>
-        <input autoFocus className="qty-input" style={{ width: "100%", textAlign: "left" }} value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar en el catálogo..." onBlur={() => setTimeout(() => setBuscando(false), 200)} />
-        {sugerencias.length > 0 && (
-          <div className="sugerencias">
-            {sugerencias.map((p) => (
-              <button key={p.id} className="sugerencia" onMouseDown={() => { onChange(p); setBuscando(false); setQ(""); }}>
+        <div style={{ display: "flex", gap: 4 }}>
+          <input autoFocus className="qty-input" style={{ flex: 1, textAlign: "left" }} value={q} onChange={(e) => setQ(e.target.value)}
+            placeholder="🔍 Escribe nombre o N° del producto…" onKeyDown={(e) => { if (e.key === "Escape") cerrar(); if (e.key === "Enter" && sugerencias[0]) { onChange(sugerencias[0]); cerrar(); } }} />
+          <button type="button" className="btn btn-ghost btn-sm" title="Volver a la lista" onClick={cerrar}>✕</button>
+        </div>
+        <div className="sugerencias">
+          {!q.trim() ? <div className="mini" style={{ padding: "6px 10px", color: "var(--text3)" }}>Escribe para buscar en todo el catálogo ({(productos || []).length} productos)</div>
+            : !sugerencias.length ? <div className="mini" style={{ padding: "6px 10px", color: "var(--text3)" }}>{(productos || []).length ? "No hay productos con esas palabras" : "Cargando catálogo…"}</div>
+            : sugerencias.map((p) => (
+              <button type="button" key={p.id} className="sugerencia" onMouseDown={(e) => { e.preventDefault(); onChange(p); cerrar(); }}>
                 <span><span className="mini">{p.codigo}</span> {p.nombre}</span>
                 {precioDe && <span className="sug-meta">{fmt(precioDe(p))}</span>}
               </button>
             ))}
-          </div>
-        )}
+        </div>
       </div>
     );
   }
