@@ -167,6 +167,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
             {esAdmin && <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setEditarLista(!editarLista)}>{editarLista ? "Volver al detalle" : "✎ Editar compras"}</button>}
           </div>;
         })()}
+        {lineas.some((l) => l.sobra > 0) && <div className="aviso" style={{ color: "var(--danger)", margin: "6px 0" }}>⚠ Llegó más de lo pedido en {lineas.filter((l) => l.sobra > 0).length} producto(s) ({lineas.filter((l) => l.sobra > 0).map((l) => l.nombre).slice(0, 3).join(", ")}{lineas.filter((l) => l.sobra > 0).length > 3 ? "…" : ""}): revisa si hay una compra o factura repetida. El gasto de más baja la utilidad.</div>}
         {venta.orden_compra_cliente && <div className="mini">OC del cliente: <strong>{venta.orden_compra_cliente}</strong></div>}
 
         {!soloVer && totales.todo_comprado && ["registrada", "aceptada"].includes(venta.etapa) && (
@@ -255,6 +256,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                     <td>
                       <span className={`estado estado-${tono}`}>{txt}</span>
                       {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
+                      {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}</div>}
                       {l.stock > 0 && <div className="mini">{l.stock} de stock{l.stock < l.cantidad ? ` · faltan ${l.cantidad - l.stock}` : ""}{!soloVer && <> · <button className="link mini" onClick={() => quitarStock(l)}>deshacer</button></>}</div>}
                       {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" title="Se cubre con lo que hay en bodega (va en gastos generales: costo $0 para la venta)" onClick={() => okStock(l)}>OK stock</button></div>}
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})

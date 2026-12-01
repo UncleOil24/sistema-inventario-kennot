@@ -163,6 +163,15 @@ const leer = handler(async (req, res) => {
   }
   const sugeridas = !orden && donde ? await OrdenCompra.findAll({ where: donde, attributes: ["id", "numero", "fecha", "total", "venta_id", "proveedor_nombre"], order: [["id", "DESC"]], limit: 15, raw: true }) : [];
   const neto = lineas.reduce((s, l) => s + Math.round(l.precio_neto * l.cantidad), 0);
+  // Mismo proveedor y mismo monto pero otro N° (ej. la factura subida de nuevo con el N° de la guía): se avisa antes de registrar
+  const totalDoc = Number(r.control?.total_documento) || neto + Math.round(neto * 0.19);
+  const mismoMonto = prov && totalDoc > 0 ? (await OrdenCompra.findAll({ where: { proveedor_id: prov.id, estado: "recibida", total: { [Op.between]: [totalDoc - 2, totalDoc + 2] },
+    ...(orden ? { id: { [Op.ne]: orden.id } } : {}) }, attributes: ["id", "numero", "documento", "fecha_factura", "venta_id", "total"], order: [["id", "DESC"]], limit: 5, raw: true }))
+    .filter((o) => !yaRegistrada.some((y) => y.id === o.id)) : [];
+  if (mismoMonto.length) {
+    const vs = await Venta.findAll({ where: { id: mismoMonto.map((o) => o.venta_id).filter(Boolean) }, attributes: ["id", "numero"], raw: true });
+    for (const o of mismoMonto) o.venta = vs.find((x) => x.id === o.venta_id)?.numero || "sin venta";
+  }
   // Venta de esta compra (la de la venta desde donde se sube, o la de la orden) para mostrarla arriba
   const ventaTitulo = venta || (orden?.venta_id ? await Venta.findByPk(orden.venta_id, { attributes: ["id", "numero", "empresa", "cliente_nombre", "items"] }) : null);
   // Otras compras de esa venta: para avisar si una línea de la venta ya está pedida en otra compra
@@ -189,7 +198,7 @@ const leer = handler(async (req, res) => {
         // A nombre de quién viene el documento: su IVA va a esa empresa
         empresa_documento: empresaCompradora(e.cliente_rut, e.cliente_razon_social, await getParametros()) },
       proveedor_existente: prov ? { id: prov.id, nombre: prov.nombre } : null,
-      control: r.control, truncado: r.truncado, lineas, faltan, sugeridas, ya_registrada: yaRegistrada, compras_abiertas,
+      control: r.control, truncado: r.truncado, lineas, faltan, sugeridas, ya_registrada: yaRegistrada, mismo_monto: mismoMonto, compras_abiertas,
       totales: { neto, iva: Math.round(neto * 0.19), total: neto + Math.round(neto * 0.19) },
       orden: orden ? { id: orden.id, numero: orden.numero, total: Number(orden.total), estado: orden.estado, documento: orden.documento } : null,
       venta: ventaTitulo ? { id: ventaTitulo.id, numero: ventaTitulo.numero, empresa: ventaTitulo.empresa, cliente: ventaTitulo.cliente_nombre || "" } : null,

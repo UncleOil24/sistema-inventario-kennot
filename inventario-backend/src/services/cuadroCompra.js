@@ -133,7 +133,8 @@ function estadoLineas(items, ordenes) {
   // Líneas con el mismo producto: lo comprado se reparte de arriba hacia abajo (se avisa en el cuadro)
   const lineasDe = new Map();
   items.forEach((i, n) => { if (i.producto_id) lineasDe.set(i.producto_id, [...(lineasDe.get(i.producto_id) || []), n + 1]); });
-  return items.map((i, n) => {
+  const totalRecibido = new Map(recibido);
+  const salida = items.map((i, n) => {
     const comparte = (lineasDe.get(i.producto_id) || []).filter((x) => x !== n + 1);
     const base = comparte.length ? { comparte } : {};
     // Lo que se cubre con stock de bodega no se compra
@@ -149,6 +150,12 @@ function estadoLineas(items, ordenes) {
     const estado = (usaR >= necesita || casi(usaR)) && necesita > 0 ? "comprado" : (usaR + usaP >= necesita || casi(usaR + usaP)) && necesita > 0 ? "pedido" : usaR + usaP > 0 ? "parcial" : "por_comprar";
     return { ...base, estado, recibido: usaR, pedido: usaP, necesita, stock, compras: docs.get(i.producto_id) || [] };
   });
+  // Llegó más de lo que pide la venta (ej. la misma factura registrada dos veces): se avisa en el cuadro para revisar el gasto
+  return salida.map((e, n) => {
+    const pid = items[n].producto_id; const sobra = Math.round((recibido.get(pid) || 0) * 1000) / 1000;
+    return pid && sobra > 0 && e.estado !== "stock" ? { ...e, sobra, llego_total: Math.round((totalRecibido.get(pid) || 0) * 1000) / 1000 } : e;
+  });
+
 }
 
 // Estado del material de cada venta: completo (todo comprado o en stock) o con productos que faltan por comprar o recibir

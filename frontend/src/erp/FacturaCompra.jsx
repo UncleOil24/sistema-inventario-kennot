@@ -198,6 +198,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
 
   const registrar = async () => {
     if (res.ya_registrada?.length && !(await confirmar(`Este documento ya está registrado: ${res.ya_registrada.map((o) => `${o.numero} (${o.venta})`).join(", ")}.\n\nGuardarlo otra vez DUPLICA el monto (dos compras y doble IVA). Si parte de la factura era para otra venta, no la subas de nuevo: abre la compra ya registrada y usa "Repartir entre ventas".`, { titulo: "Documento ya registrado", boton: "Guardar igual", peligro: true }))) return;
+    if (!res.ya_registrada?.length && res.mismo_monto?.length && !(await confirmar(`Ya hay una compra de ${enc.proveedor} por el mismo monto (${fmt(res.mismo_monto[0].total)}): ${res.mismo_monto.map((o) => `${o.numero} · doc ${o.documento || "—"} · ${o.venta}`).join(", ")}.\n\n¿Es otra factura de verdad? Si es la misma (o su guía), no la registres: duplica el gasto y baja la utilidad.`, { titulo: "¿Compra repetida?", boton: "Es otra factura: registrar", peligro: true }))) return;
     setGuardando(true);
     try {
       const r = await api("/ordenes-compra/factura/registrar", {
@@ -351,6 +352,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
             {res.control.precios_incluyen_iva && <span className="estado estado-info">Precios venían con IVA: ya se dividieron por 1,19</span>}
             <CuadreDocumento control={res.control} lineas={lineas} onAplicar={(f) => { const nl = aplicarFactorPrecios(lineas, f); setLineas(nl); setEnc({ ...enc, ...montosTrasFactor(nl, res.control) }); }} />
           </div>
+          {!res.ya_registrada?.length && res.mismo_monto?.length > 0 && <div className="aviso" style={{ color: "var(--danger)" }}>⚠ Ya hay una compra de este proveedor por el mismo monto: {res.mismo_monto.map((o) => `${o.numero} (doc ${o.documento || "—"}, ${o.venta})`).join(", ")}. Revisa que no sea la misma factura o su guía.</div>}
           {res.ya_registrada?.length > 0 && <div className="aviso" style={{ color: "var(--danger)" }}>⚠ Este documento ya está registrado: {res.ya_registrada.map((o) => `${o.numero} (${o.venta})`).join(", ")}. Guardarlo otra vez duplica el monto; para pasar parte a otra venta usa "Repartir entre ventas" en esa compra.</div>}
           {res.orden && res.faltan.length > 0 && <div className="aviso">En la compra {res.orden.numero} y no en la factura: {res.faltan.map((f) => `${f.nombre} (${f.cantidad})`).join(" · ")}</div>}
           {res.truncado && <div className="aviso">La factura es muy larga y la lectura pudo quedar incompleta.</div>}
