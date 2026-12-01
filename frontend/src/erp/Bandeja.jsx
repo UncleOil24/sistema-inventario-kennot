@@ -191,6 +191,7 @@ export default function Bandeja({ notify, puedeOperar, esGerencia, proveedores =
               <div className="bandeja-doc-acciones">
                 <button className="btn btn-ghost btn-sm" onClick={() => ver(d)}>Ver</button>
                 {puedeOperar && d.estado === "por_procesar" && d.clase === "venta" && !d.leyendo && <button className="btn btn-primary btn-sm" onClick={() => setAVenta(d)}>Registrar en la venta</button>}
+                {puedeOperar && d.estado === "por_procesar" && d.clase === "venta" && !d.leyendo && <button className="btn btn-ghost btn-sm" title="Es una factura de un proveedor (una compra): vuelve a compras y se lee de nuevo" onClick={() => cambiar(d, { clase: "compra" }, "Se lee como documento de compra")}>Es documento de compra</button>}
                 {puedeOperar && d.clase === "cotizacion" && d.estado === "por_procesar" && <button className="btn btn-primary btn-sm" onClick={() => abrirCotizacion(d)}>Procesar cotización</button>}
                 {puedeOperar && d.clase === "compra" && ["por_procesar", "duplicado"].includes(d.estado) && !d.leyendo && <button className="btn btn-primary btn-sm" onClick={() => abrirProcesar(d)}>Procesar compra</button>}
                 {puedeOperar && d.clase === "compra" && d.estado === "por_procesar" && !d.leyendo && <button className="btn btn-ghost btn-sm" title="Es una factura, guía o NC que emitimos (no una compra): se lee como documento de venta" onClick={() => cambiar(d, { clase: "venta" }, "Se lee como documento de venta")}>Es documento de venta</button>}
