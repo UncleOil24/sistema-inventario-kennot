@@ -159,7 +159,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>
                       {(() => { // Despachada o entregada y facturada: el proceso terminó (solo falta el pago) → "Ver detalle"
                         const hacer = v.estado !== "anulada" && !v.respaldo?.completada && !(["despachada", "entregada"].includes(v.etapa) && v.estado_factura === "facturada");
-                        return <button className={`btn btn-sm ${hacer ? "btn-primary" : "btn-ghost"}`} onClick={() => verDetalle(v.id)}>{hacer ? "Gestionar" : "Ver detalle"}</button>; })()}
+                        return <button className={`btn btn-sm ${hacer ? "btn-gestionar" : "btn-ghost"}`} onClick={() => verDetalle(v.id)}>{hacer ? "Gestionar" : "Ver detalle"}</button>; })()}
                     </div></td>
                   </tr>
                 );

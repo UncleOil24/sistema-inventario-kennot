@@ -553,6 +553,8 @@ const styles = `
   .gerencia-cierre.hecha { border-color: #2f7d4f; background: rgba(47,125,79,.08); }
   .consumo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
   .consumo-grid > div { display: flex; flex-direction: column; gap: 6px; }
+  .btn-gestionar { background: rgba(31,110,116,.13); color: #1c5f64; border: 1px solid rgba(31,110,116,.5); font-weight: 700; }
+  .btn-gestionar:hover { background: rgba(31,110,116,.22); }
   .btn-gasto { background: rgba(214,158,46,.14); color: #7a5410; border: 1px solid rgba(214,158,46,.55); font-weight: 600; }
   .btn-gasto:hover { background: rgba(214,158,46,.24); }
   .btn-gasto .mini { color: #7a5410; opacity: .8; text-transform: none; letter-spacing: 0; }
