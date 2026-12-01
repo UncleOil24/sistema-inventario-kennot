@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, GastoVenta } from "./ui";
 import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo, TIPOS_GASTO } from "./lib";
-import SubirDocumentosVenta from "./SubirDocumentosVenta";
+import FacturaCompra from "./FacturaCompra";
 import { conConfirmacion } from "./Recorrido";
 import { DetalleOrden } from "./Compras";
 
@@ -330,7 +330,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
       {compra && <DetalleOrden orden={compra} esAdmin={esAdmin} puedeOperar notify={notify} onClose={() => { setCompra(null); cargar(); }}
         onEditar={() => { const id = compra.id; setCompra(null); irACompra?.(id); }} onCambio={() => verCompra(compra.id)} onEliminada={() => { setCompra(null); cargar(); }} />}
       {buscar != null && <BuscarPrecio ventaId={ventaId} indice={buscar} notify={notify} onClose={() => setBuscar(null)} onHecho={() => { setBuscar(null); cargar(); }} />}
-      {subir && <SubirDocumentosVenta venta={venta} lineas={lineas} ordenes={ordenes} proveedores={data.proveedores} notify={notify} onClose={() => { setSubir(false); cargar(); }} />}
+      {/* Mismo registro de facturas que 📥 Documentos y Compras: "→ Esta compra / Otra venta / Gasto", ✂ dividir, "Es para" */}
+      {subir && <FacturaCompra venta={venta} proveedores={data.proveedores} notify={notify} onListo={() => cargar()} onClose={() => { setSubir(false); cargar(); }} />}
     </Modal>
   );
 }

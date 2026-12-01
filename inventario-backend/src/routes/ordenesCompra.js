@@ -7,6 +7,7 @@ const c = require("../controllers/ordenesCompraController");
 const fc = require("../controllers/facturaCompraController");
 const subirFactura = require("multer")({ storage: require("multer").memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 router.post("/factura/leer", operativo, subirFactura.single("archivo"), fc.leer);
+router.post("/factura/archivo", operativo, subirFactura.single("archivo"), fc.archivoPendiente);
 router.post("/factura/registrar", operativo, fc.registrarFactura);
 router.post("/factura/gasto", operativo, fc.registrarGasto);
 router.get("/gastos/:gastoId/documento", operativo, fc.descargarGasto);

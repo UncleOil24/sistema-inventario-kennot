@@ -26,11 +26,11 @@ const sumarDias = (f, n) => { const d = new Date(`${String(f).slice(0, 10)}T12:0
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
 const numeroCompra = (id) => `C-${String(id).padStart(4, "0")}`;
 
-// Archivos leídos esperando que se registre la factura (30 min)
+// Archivos leídos esperando que se registre la factura (8 horas: se puede recuperar el trabajo si se cerró la ventana)
 const pendientes = new Map();
 const guardarPendiente = (file) => {
   const ahora = Date.now();
-  for (const [k, x] of pendientes) if (ahora - x.t > 30 * 60e3) pendientes.delete(k);
+  for (const [k, x] of pendientes) if (ahora - x.t > 8 * 3600e3) pendientes.delete(k);
   const token = crypto.randomUUID();
   pendientes.set(token, { buf: file.buffer, nombre: file.originalname, mime: file.mimetype || "application/pdf", t: ahora });
   return token;
@@ -56,6 +56,21 @@ async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cant
   }
   return { antes, despues: Number(p.precio_compra) || 0, alza };
 }
+
+// POST /api/ordenes-compra/factura/archivo   { token } → ¿sigue guardado?  |  archivo o { bandeja_id } → nuevo token (sin volver a leer)
+// Para recuperar una factura que se estaba revisando cuando se cerró la ventana
+const archivoPendiente = handler(async (req, res) => {
+  const token = String(req.body?.token || "");
+  if (token && !req.file && !Number(req.body?.bandeja_id)) return res.json({ ok: true, data: { vivo: pendientes.has(token) } });
+  let file = req.file;
+  if (!file && Number(req.body?.bandeja_id)) {
+    const bd = await require("../models/DocumentoBandeja").findByPk(Number(req.body.bandeja_id));
+    if (!bd) throw new ErrorNegocio("Documento de la bandeja no encontrado", 404);
+    file = { buffer: bd.datos, originalname: bd.nombre_archivo, mimetype: bd.mime };
+  }
+  if (!file) throw new ErrorNegocio("Adjunta el archivo de la factura");
+  res.json({ ok: true, data: { archivo_token: guardarPendiente(file), archivo: file.originalname } });
+});
 
 // POST /api/ordenes-compra/factura/leer   (multipart: archivo, orden_id opcional)
 const leer = handler(async (req, res) => {
@@ -599,4 +614,4 @@ const descargar = handler(async (req, res) => {
   res.end(d.datos);
 });
 
-module.exports = { verRegistro, deshacerRegistro, leer, registrarFactura, registrarGasto, descargar, descargarGasto, precioDesdeFactura };
+module.exports = { verRegistro, deshacerRegistro, leer, archivoPendiente, registrarFactura, registrarGasto, descargar, descargarGasto, precioDesdeFactura };
