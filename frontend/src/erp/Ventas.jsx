@@ -154,7 +154,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                     {modo === "finanzas" && <td className="price-cell" style={{ color: saldo > 0.5 ? "var(--text)" : "var(--text3)" }}>{fmt(saldo)}</td>}
                     {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}</td>}
                     {modo === "finanzas" && <td><Estado valor={v.estado === "anulada" ? "anulada" : v.estado_pago} /></td>}
-                    {modo === "operativo" && <td>{["despachada", "entregada"].includes(v.etapa) ? <span className="mini" style={{ color: "var(--text3)" }}>✓ compras completas</span>
+                    {modo === "operativo" && <td>{["despachada", "entregada"].includes(v.etapa) ? <span className="estado-compras ec-ok">✓ Compras completas</span>
                       : (() => { const e = estadoCompras(v, v.compras); return <span className={`estado-compras ec-${e.clase}`} style={{ minWidth: 0 }}>{e.texto}{e.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(e.avance * 100)}%` }} /></span>}</span>; })()}</td>}
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>
                       {(() => { const hacer = v.estado !== "anulada" && !v.respaldo?.completada;
@@ -599,6 +599,7 @@ function EstadoVenta({ v }) {
     {r.gerencia && (r.gerencia.cerrada
       ? <span className="estado estado-ok" style={{ background: "#2f7d4f", color: "#fff" }} title={`${r.gerencia.por} · ${fecha(r.gerencia.fecha)}${r.gerencia.nota ? ` · ${r.gerencia.nota}` : ""}`}>✓ Cerrada por gerencia</span>
       : <span className="estado estado-warn">Gerencia: pendiente</span>)}
-    {r.para_completar?.length > 0 && <span className="falta-completar">Falta: {r.para_completar.join(", ")}</span>}
+    {/* Lo que falta para completar: el pago en rojo (entrega y factura ya se ven en sus propios avisos) */}
+    {(r.para_completar || []).filter((x) => x.startsWith("pago")).map((x) => <span key={x} className="estado estado-danger" title="Falta que el cliente pague">{x.includes("saldo") ? `Pago pendiente ${x.slice(x.indexOf("("))}` : "Pago pendiente"}</span>)}
   </div>;
 }

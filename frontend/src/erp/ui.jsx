@@ -264,7 +264,7 @@ export const ETAPAS_VENTA = [
   ["despachada", "Despachada", "Salió hacia el cliente"],
   ["entregada", "Entregada", "El cliente la recibió"],
 ];
-const TONO_ETAPA = { registrada: "warn", aceptada: "info", lista: "ok", despachada: "info", entregada: "neutral" };
+const TONO_ETAPA = { registrada: "warn", aceptada: "info", lista: "ok", despachada: "info", entregada: "ok" };
 const FACTURA = { sin_factura: ["Por facturar", "warn"], parcial: ["Factura parcial", "warn"], facturada: ["Facturada", "ok"] };
 export function Etapa({ valor }) {
   const e = ETAPAS_VENTA.find(([k]) => k === valor);
