@@ -528,7 +528,7 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
               .sort((a, b) => (a.x.clave === l.para ? -1 : b.x.clave === l.para ? 1 : (a.u.length && a.quedan <= 0) - (b.u.length && b.quedan <= 0)))
               .map(({ x, u, quedan }) => {
                 const lleno = u.length > 0 && quedan <= 0 && x.clave !== l.para;
-                return <option key={x.clave} value={x.clave} disabled={lleno}>{lleno ? "✓ " : ""}{x.etiqueta}: {x.nombre} · {x.cantidad} {x.unidad || ""}{x.en_compra?.length ? ` (pedido en ${x.en_compra.map((c) => c.numero).join(", ")})` : ""}{lleno ? ` — ya elegida (fila ${u.map((z) => z.fila).join(", ")})` : u.length ? ` (quedan ${quedan})` : ""}</option>;
+                return <option key={x.clave} value={x.clave} disabled={lleno}>{lleno ? "✓ " : ""}{x.etiqueta}: {x.nombre} · {x.cantidad} {x.unidad || ""}{x.recibido > 0 ? ` (ya llegaron ${x.recibido} en ${x.en_compra.filter((c) => c.recibida).map((c) => c.numero).join(", ")}: faltan ${Math.max(0, Math.round((x.cantidad - x.recibido) * 1000) / 1000)})` : x.en_compra?.length ? ` (pedido en ${x.en_compra.map((c) => c.numero).join(", ")})` : ""}{lleno ? ` — ya elegida (fila ${u.map((z) => z.fila).join(", ")})` : u.length ? ` (quedan ${quedan})` : ""}</option>;
               });
             return g ? <optgroup key={g} label={g}>{op}</optgroup> : op;
           })}
@@ -541,7 +541,9 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         return <>
           {pend.length > 0 && <div className="aviso-fuera" style={{ color: "var(--success)" }}>✓ Se compra aquí · se quita de {pend.map((c) => `${c.numero} (${c.proveedor || "—"}, ${c.estado === "borrador" ? "borrador" : "enviada"})`).join(", ")}
             {pend.some((c) => c.queda_vacia) && <> · {pend.filter((c) => c.queda_vacia).map((c) => c.numero).join(", ")} queda vacía y {pend.some((c) => c.queda_vacia && c.estado !== "borrador") ? "se pide a gerencia anularla (avisar al proveedor)" : "se elimina"}</>}</div>}
-          {rec.length > 0 && <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Ya se compró en {rec.map((c) => `${c.numero} (${c.proveedor || "—"})`).join(", ")}: revisa que no se esté comprando dos veces.</div>}
+          {rec.length > 0 && (it.recibido > 0 && it.recibido < it.cantidad
+            ? <div className="aviso-fuera" style={{ color: "var(--success)" }}>✓ Ya llegaron {it.recibido} de {it.cantidad} en {rec.map((c) => c.numero).join(", ")}: esta factura suma al resto</div>
+            : <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Ya se compró en {rec.map((c) => `${c.numero} (${c.proveedor || "—"})`).join(", ")}: revisa que no se esté comprando dos veces.</div>)}
         </>; })()}
       {String(l.para || "").startsWith("c") && <div className="complemento-elegido">★ COMPLEMENTO de «{complementos.find((x) => `c${x.k}` === l.para)?.nombre}»: se agrega a la venta sin precio para el cliente; su costo es de la venta.</div>}
       {l.accion === "existente" && l.producto && <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
@@ -550,7 +552,9 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         {f !== 1 && <strong style={{ color: "var(--accent)" }}>{cant} × {f} = {cant * f} {u} · {fmt(Math.round((Number(l.precio_neto) || 0) / f))} por {u.toLowerCase() || "unidad"}</strong>}
         {l.aprendido && <span title="Lo recordó de una factura anterior de este proveedor">· aprendido</span>}
       </div>}
-      {(() => { const it = items.find((x) => x.clave === l.para) || (l.producto && items.find((x) => x.producto_id === l.producto.id)); if (!it) return null; const c = Math.round(cant * f * 1000) / 1000;
+      {(() => { const it0 = items.find((x) => x.clave === l.para) || (l.producto && items.find((x) => x.producto_id === l.producto.id)); if (!it0) return null; const c = Math.round(cant * f * 1000) / 1000;
+        // Lo que ya llegó en otra compra se descuenta: se compara con lo que falta
+        const it = it0.recibido > 0 && it0.recibido < it0.cantidad ? { ...it0, cantidad: Math.round((it0.cantidad - it0.recibido) * 1000) / 1000 } : it0;
         if (c < it.cantidad && !Number.isInteger(c) && c >= it.cantidad * 0.97) return <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({String(c).replace(".", ",")} de {it.cantidad}, por la presentación)</div>;
         return c > it.cantidad ? <div style={{ color: "var(--warn)" }}>⚠ se compraron {c} {u.toLowerCase()}, se pidieron {it.cantidad}: lo que sobra es compra extra</div>
           : c < it.cantidad ? <div style={{ color: "var(--warn)" }}>faltan {it.cantidad - c}: siguen "por comprar"</div> : <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({it.cantidad})</div>; })()}
