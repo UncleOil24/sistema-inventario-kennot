@@ -460,7 +460,14 @@ function parecidoA(desc, nombre) {
 
 export function prepararLineas(lineas, items, productos) {
   const usados = new Set();
-  const libre = (pid) => items.find((x) => x.producto_id === pid && !usados.has(x.clave));
+  // Si varias líneas tienen el mismo producto, va a la que más se parece por nombre y cantidad (no a la primera)
+  const libre = (pid, l) => {
+    const cand = items.filter((x) => x.producto_id === pid && !usados.has(x.clave));
+    if (cand.length < 2) return cand[0];
+    const cant = (Number(l.cantidad) || 0) * (Number(l.factor) || 1);
+    const pts = (x) => { const pa = parecidoA(l.descripcion, x.nombre); return pa.comunes + (pa.sustantivo ? 3 : 0) + (Math.abs(Number(x.cantidad) - cant) < 0.001 ? 2 : 0); };
+    return cand.reduce((a, b) => (pts(b) > pts(a) ? b : a));
+  };
   const conectar = (l, it, prod) => {
     usados.add(it.clave);
     const base = { ...l, accion: "existente", producto: prod, calce: prod?.id === l.producto?.id ? l.calce : "parecido" };
@@ -469,7 +476,7 @@ export function prepararLineas(lineas, items, productos) {
   // 1° lo exacto: la línea trae el mismo producto que está en el pedido o la venta
   const salida = lineas.map((l) => {
     if (!l.producto || l.calce === "parecido") return null;
-    const it = libre(l.producto.id);
+    const it = libre(l.producto.id, l);
     return it ? conectar(l, it, l.producto) : null;
   });
   // 2° lo parecido: la línea del pedido o la venta que más se parece por su descripción (lo que pidió el cliente);
@@ -520,18 +527,27 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
           else onChange(elegirPara(l, items.find((x) => x.clave === v), productos));
         }}>
           <option value="">— como está —</option>
-          {[...new Set(items.map((x) => x.grupo || ""))].map((g) => {
-            // Lo ya elegido en otras filas: completo → bloqueado (al final); a medias → "quedan N"
-            const info = (x) => { const u = usados[x.clave] || []; const cub = u.reduce((s2, z) => s2 + z.cant, 0); return { u, quedan: Math.round((Number(x.cantidad) - cub) * 1000) / 1000 }; };
-            const op = items.filter((x) => (x.grupo || "") === g)
-              .map((x) => ({ x, ...info(x) }))
-              .sort((a, b) => (a.x.clave === l.para ? -1 : b.x.clave === l.para ? 1 : (a.u.length && a.quedan <= 0) - (b.u.length && b.quedan <= 0)))
-              .map(({ x, u, quedan }) => {
-                const lleno = u.length > 0 && quedan <= 0 && x.clave !== l.para;
-                return <option key={x.clave} value={x.clave} disabled={lleno}>{lleno ? "✓ " : ""}{x.etiqueta}: {x.nombre} · {x.cantidad} {x.unidad || ""}{x.recibido > 0 ? ` (ya llegaron ${x.recibido} en ${x.en_compra.filter((c) => c.recibida).map((c) => c.numero).join(", ")}: faltan ${Math.max(0, Math.round((x.cantidad - x.recibido) * 1000) / 1000)})` : x.en_compra?.length ? ` (pedido en ${x.en_compra.map((c) => c.numero).join(", ")})` : ""}{lleno ? ` — ya elegida (fila ${u.map((z) => z.fila).join(", ")})` : u.length ? ` (quedan ${quedan})` : ""}</option>;
-              });
-            return g ? <optgroup key={g} label={g}>{op}</optgroup> : op;
-          })}
+          {(() => {
+            // Pendientes arriba (por grupo); lo ya elegido en otras filas o ya comprado completo va abajo, separado y SIN bloquear (se puede corregir)
+            const info = (x) => { const u = usados[x.clave] || []; const cub = u.reduce((s2, z) => s2 + z.cant, 0); return { u, quedan: Math.round((Number(x.cantidad) - (Number(x.recibido) || 0) - cub) * 1000) / 1000 }; };
+            const todos = items.map((x) => ({ x, ...info(x) }));
+            const hecho = (o) => o.x.clave !== l.para && ((o.u.length > 0 && o.quedan <= 0) || (Number(o.x.recibido) > 0 && Number(o.x.recibido) >= Number(o.x.cantidad)));
+            const texto = (o) => { const { x, u, quedan } = o;
+              const extra = x.recibido > 0 ? ` (ya llegaron ${x.recibido} en ${x.en_compra.filter((c) => c.recibida).map((c) => c.numero).join(", ")})` : x.en_compra?.length ? ` (pedido en ${x.en_compra.map((c) => c.numero).join(", ")})` : "";
+              const fila = u.length ? ` — en fila ${u.map((z) => z.fila).join(", ")}` : "";
+              const resto = (u.length || x.recibido > 0) && quedan > 0 ? ` · quedan ${quedan}` : "";
+              return `${hecho(o) ? "✓ " : ""}${x.etiqueta}: ${x.nombre} · ${x.cantidad} ${x.unidad || ""}${extra}${resto}${fila}`; };
+            const pend = todos.filter((o) => !hecho(o)), listos = todos.filter(hecho);
+            return <>
+              {[...new Set(pend.map((o) => o.x.grupo || ""))].map((g) => {
+                const op = pend.filter((o) => (o.x.grupo || "") === g).map((o) => <option key={o.x.clave} value={o.x.clave}>{texto(o)}</option>);
+                return g ? <optgroup key={g} label={g}>{op}</optgroup> : op;
+              })}
+              {listos.length > 0 && <optgroup label="━━ Ya elegidas en otra fila o ya compradas (se pueden elegir igual) ━━">
+                {listos.map((o) => <option key={o.x.clave} value={o.x.clave}>{texto(o)}</option>)}
+              </optgroup>}
+            </>;
+          })()}
           {complementos.length > 0 && <optgroup label="━━ ★ COMPLEMENTO DE… (producto EXTRA que va con esa línea, sin precio al cliente) ━━">
             {complementos.map((x) => <option key={`c${x.k}`} value={`c${x.k}`}>★ complemento de: {x.nombre}</option>)}
           </optgroup>}
@@ -545,6 +561,11 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
             ? <div className="aviso-fuera" style={{ color: "var(--success)" }}>✓ Ya llegaron {it.recibido} de {it.cantidad} en {rec.map((c) => c.numero).join(", ")}: esta factura suma al resto</div>
             : <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Ya se compró en {rec.map((c) => `${c.numero} (${c.proveedor || "—"})`).join(", ")}: revisa que no se esté comprando dos veces.</div>)}
         </>; })()}
+      {l.para && (usados[l.para] || []).length > 0 && (() => { const it = items.find((x) => x.clave === l.para); const u = usados[l.para];
+        const cub = u.reduce((s2, z) => s2 + z.cant, 0) + (Number(it?.recibido) || 0) + cant * f;
+        return it && cub > Number(it.cantidad) + 0.001 ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Esta línea ya está en la fila {u.map((z) => z.fila).join(", ")}: revisa que no se compre dos veces</div> : null; })()}
+      {(() => { const it = items.find((x) => x.clave === l.para); if (!it || !l.descripcion) return null; const pa = parecidoA(l.descripcion, it.nombre);
+        return pa.comunes <= 1 && !pa.sustantivo ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ «{it.nombre}» no se parece a esta línea de la factura: revisa «Es para»</div> : null; })()}
       {String(l.para || "").startsWith("c") && <div className="complemento-elegido">★ COMPLEMENTO de «{complementos.find((x) => `c${x.k}` === l.para)?.nombre}»: se agrega a la venta sin precio para el cliente; su costo es de la venta.</div>}
       {l.accion === "existente" && l.producto && <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
         1 de la factura = <input className="qty-input" style={{ width: 54 }} type="number" min="0.01" step="any" value={l.factor ?? 1} onChange={(e) => onChange({ factor: e.target.value })} /> {u || "un"}
