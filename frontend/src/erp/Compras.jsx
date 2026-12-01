@@ -97,8 +97,8 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
           <thead><tr><th colSpan={3}>Venta y cliente</th><th>Órdenes de compra</th><th>Total compras</th><th>Estado de compras</th><th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={7}><span className="spinner"></span>Cargando...</td></tr>
-              : ordenes.length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin órdenes de compra</td></tr>
-              : periodos(ordenes, periodo).map((p, i) => {
+              : periodos(ordenes, periodo, filtro === "anulada").length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin órdenes de compra</td></tr>
+              : periodos(ordenes, periodo, filtro === "anulada").map((p, i) => {
                 const buscando = !!busqueda.trim();
                 const abierto = buscando || periodo === "todo" || (i === 0) !== abiertos.has(p.clave);
                 const total = p.grupos.reduce((s, g) => s + g.ordenes.filter((o) => o.estado !== "anulada").reduce((a, o) => a + Number(o.total), 0), 0);
@@ -149,10 +149,13 @@ function clavePeriodo(f, modo) {
 }
 
 // Cada venta va en el período de su compra más reciente (así no se repite); las compras sueltas, por su propia fecha
-function periodos(ordenes, modo) {
+// conAnuladas=false: no se muestran las ventas anuladas ni las que tienen todas sus órdenes anuladas (se ven con el filtro «Anuladas»)
+function periodos(ordenes, modo, conAnuladas = false) {
   const mapa = new Map();
   const poner = (per, g) => { if (!mapa.has(per.clave)) mapa.set(per.clave, { ...per, grupos: [] }); mapa.get(per.clave).grupos.push(g); };
-  for (const g of grupos(ordenes)) {
+  for (const g0 of grupos(ordenes)) {
+    const g = conAnuladas || g0.venta ? g0 : { ...g0, ordenes: g0.ordenes.filter((o) => o.estado !== "anulada") };
+    if (!conAnuladas && (g.venta?.estado === "anulada" || !g.ordenes.some((o) => o.estado !== "anulada"))) continue;
     if (g.venta) {
       // La venta queda en el período de su fecha (no se mueve al llegar compras nuevas)
       poner(clavePeriodo(g.venta.fecha || g.ordenes[0]?.fecha, modo), g);

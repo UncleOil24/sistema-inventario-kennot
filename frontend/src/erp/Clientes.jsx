@@ -204,7 +204,7 @@ function FichaCliente({ id, esAdmin, notify, onClose, onEditar }) {
           <table className="table table-compacta">
             <thead><tr><th>N°</th><th>Fecha</th><th>OC / ID</th><th>Etapa</th><th>Factura</th><th>Total</th>{esAdmin && <th>Saldo</th>}{esAdmin && <th>Vence</th>}</tr></thead>
             <tbody>
-              {d.ventas.length === 0 ? <tr className="empty-row"><td colSpan={8}>// sin ventas</td></tr> : d.ventas.map((v) => (
+              {d.ventas.filter((v) => v.estado !== "anulada").length === 0 ? <tr className="empty-row"><td colSpan={8}>// sin ventas</td></tr> : d.ventas.filter((v) => v.estado !== "anulada").map((v) => (
                 <tr key={v.id} className={v.estado === "anulada" ? "fila-anulada" : ""}>
                   <td className="id-cell">{v.numero}</td><td className="mini">{fecha(v.fecha)}</td>
                   <td className="mini">{v.orden_compra_cliente || "—"}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>

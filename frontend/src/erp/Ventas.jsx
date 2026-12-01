@@ -17,10 +17,10 @@ function rangoPeriodo(p) {
   return [null, null];
 }
 
-// Filtros de la lista (se cuentan sobre lo cargado). Por defecto "Todas".
+// Filtros de la lista (se cuentan sobre lo cargado). Por defecto "Todas" (sin las anuladas: se ven con el filtro «Anuladas»).
 const anul = (v) => v.estado === "anulada";
 const FILTROS = {
-  todas: ["Todas", () => true],
+  todas: ["Todas", (v) => !anul(v)],
   por_ejecutar: ["Por ejecutar", (v) => !anul(v) && ["registrada", "aceptada"].includes(v.etapa)],
   en_compra: ["En compra", (v) => !anul(v) && v.etapa === "aceptada"],
   listas: ["Listas para salir", (v) => !anul(v) && v.etapa === "lista"],
@@ -29,6 +29,7 @@ const FILTROS = {
   por_aceptar: ["Por aceptar", (v) => !anul(v) && v.etapa === "registrada"],
   por_facturar: ["Por facturar", (v) => !anul(v) && v.estado_factura !== "facturada"],
   por_revisar: ["Por revisar (gerencia)", (v) => !anul(v) && v.respaldo?.gerencia && !v.respaldo.gerencia.cerrada],
+  anuladas: ["Anuladas", anul],
 };
 const FILTROS_MODO = {
   comercial: ["todas", "por_facturar", "por_ejecutar", "en_compra", "listas", "despachadas", "entregadas"],
@@ -85,7 +86,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
   const activas = ventas.filter((v) => v.estado !== "anulada");
   const porCobrar = activas.reduce((s, v) => s + Number(v.total) - Number(v.monto_pagado), 0);
   const cuenta = (...e) => activas.filter((v) => e.includes(v.etapa)).length;
-  const filtros = [...(FILTROS_MODO[modo] || FILTROS_MODO.comercial), ...(esAdmin ? ["por_revisar"] : [])];
+  const filtros = [...(FILTROS_MODO[modo] || FILTROS_MODO.comercial), ...(esAdmin ? ["por_revisar"] : []), "anuladas"];
   const conFaltantes = activas.filter((v) => v.respaldo?.faltan?.length).length;
   // Orden fijo por N° de venta, la más antigua arriba (cada venta se termina a su ritmo, la lista no se reordena)
   const nroV = (v) => Number(String(v.numero || "").replace(/\D/g, "")) || 0;
