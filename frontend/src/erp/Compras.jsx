@@ -20,9 +20,9 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
   const [documento, setDocumento] = useState(false);
   const [facturaNueva, setFacturaNueva] = useState(false);
   const [agrupar, setAgrupar] = useState(false);
-  // Una sola vista: por período (semana, mes o todo) y dentro, por venta. Lo antiguo queda cerrado.
-  const [periodo, setPeriodo] = useState(() => { try { return localStorage.getItem("compras_periodo") || "mes"; } catch { return "mes"; } });
-  const cambiarPeriodo = (v) => { setPeriodo(v); setAbiertos(new Set()); try { localStorage.setItem("compras_periodo", v); } catch { /* */ } };
+  // Una sola lista por N° de venta; se filtra por en qué va cada venta (ya no por semana o mes)
+  const periodo = "todo";
+  const [ventasSinOrden, setVentasSinOrden] = useState([]);
   const [abiertos, setAbiertos] = useState(new Set()); // períodos abiertos a mano (además del más reciente)
   const [ventasAbiertas, setVentasAbiertas] = useState(new Set());
   const alternar = (set, fn, k) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); fn(n); };
@@ -32,16 +32,32 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
     try {
       const p = new URLSearchParams();
       if (filtro === "porpagar") { p.append("estado", "recibida"); }
-      else if (filtro) p.append("estado", filtro);
       if (busqueda) p.append("busqueda", busqueda);
-      let data = await api(`/ordenes-compra?${p}`);
+      const [data0, vs] = await Promise.all([api(`/ordenes-compra?${p}`), busqueda ? Promise.resolve([]) : api("/ventas").catch(() => [])]);
+      let data = data0;
       if (filtro === "porpagar") data = data.filter((o) => o.estado_pago !== "pagada");
       setOrdenes(data);
+      // Ventas activas sin ninguna orden todavía (pendientes por comprar): también se muestran
+      const conOrden = new Set(data0.map((o) => o.venta_id).filter(Boolean));
+      setVentasSinOrden((vs || []).filter((v) => v.estado !== "anulada" && ["registrada", "aceptada"].includes(v.etapa) && !conOrden.has(v.id)));
     } catch (e) { notify(e.message, "danger"); }
     finally { setLoading(false); }
   }, [filtro, busqueda, notify]);
 
   useEffect(() => { const t = setTimeout(cargar, 250); return () => clearTimeout(t); }, [cargar]);
+
+  // Cada venta en su grupo: por comprar · en compra · completadas · anuladas
+  const base = periodos(ordenes, "todo", true, ventasSinOrden)[0]?.grupos || [];
+  const conteo = { "": 0, por_comprar: 0, en_compra: 0, completadas: 0, anuladas: 0 };
+  for (const g of base) { const c = categoriaCompra(g); conteo[c] = (conteo[c] || 0) + 1; if (c !== "anuladas") conteo[""]++; }
+  const lista = (() => {
+    if (filtro === "porpagar") return periodos(ordenes, "todo", false);
+    const gs = base.filter((g) => {
+      const c = categoriaCompra(g);
+      return filtro === "" ? c !== "anuladas" : c === filtro;
+    }).map((g) => (filtro === "anuladas" || !g.venta ? g : { ...g }));
+    return gs.length ? [{ clave: "todo", titulo: "Todas", grupos: gs }] : [];
+  })();
 
   const verDetalle = async (id) => {
     try { setDetalle(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); }
@@ -71,13 +87,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder="Buscar por N° de orden, proveedor, factura o N° de venta..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
         </div>
-        <select className="filter-select" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
-          <option value="">Todas</option>
-          <option value="borrador">Borradores (por recibir)</option>
-          <option value="recibida">Recibidas</option>
-          {esAdmin && <option value="porpagar">Recibidas sin pagar</option>}
-          <option value="anulada">Anuladas</option>
-        </select>
+
         {puedeOperar && <button className="btn btn-ghost" onClick={() => setAgrupar(true)} title="Junta lo que falta comprar (o lo pedido) de varias ventas: imprimir, Excel y crear órdenes por proveedor">Agrupar compras</button>}
         {puedeOperar && <button className="btn btn-primary" onClick={() => setFacturaNueva(true)} title="Factura de un proveedor: se asocia a una compra pendiente o crea una nueva, y los precios pasan al catálogo">⇪ Subir factura de compra</button>}
         {puedeOperar && <button className="btn btn-ghost" onClick={() => setDocumento(true)} title="Cotización del proveedor: actualiza el historial de precios">⇪ Cotización proveedor</button>}
@@ -88,8 +98,8 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
       {puedeOperar && proveedores.length === 0 && <div className="aviso">Para crear órdenes de compra primero registra al menos un proveedor en la pestaña Proveedores.</div>}
 
       <div className="chips" style={{ marginBottom: 10 }}>
-        {[["semana", "Por semana"], ["mes", "Por mes"], ["todo", "Todo junto"]].map(([v, t]) => (
-          <button key={v} className={`chip ${periodo === v ? "activo" : ""}`} onClick={() => cambiarPeriodo(v)}>{t}</button>
+        {FILTROS_COMPRAS.filter(([v]) => v !== "porpagar" || esAdmin).map(([v, t, ayuda]) => (
+          <button key={v || "todas"} className={`chip ${filtro === v ? "activo" : ""}`} title={ayuda} onClick={() => setFiltro(v)}>{t}{v !== "porpagar" && <span className="chip-n"> {conteo[v] ?? 0}</span>}</button>
         ))}
       </div>
       <div className="table-wrap">
@@ -97,8 +107,8 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
           <thead><tr><th colSpan={3}>Venta y cliente</th><th>Órdenes de compra</th><th>Total compras</th><th>Estado de compras</th><th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={7}><span className="spinner"></span>Cargando...</td></tr>
-              : periodos(ordenes, periodo, filtro === "anulada").length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin órdenes de compra</td></tr>
-              : periodos(ordenes, periodo, filtro === "anulada").map((p, i) => {
+              : lista.length === 0 ? <tr className="empty-row"><td colSpan={7}>// no hay ventas en «{(FILTROS_COMPRAS.find(([v]) => v === filtro) || [])[1]}»</td></tr>
+              : lista.map((p, i) => {
                 const buscando = !!busqueda.trim();
                 const abierto = buscando || periodo === "todo" || (i === 0) !== abiertos.has(p.clave);
                 const total = p.grupos.reduce((s, g) => s + g.ordenes.filter((o) => o.estado !== "anulada").reduce((a, o) => a + Number(o.total), 0), 0);
@@ -136,6 +146,25 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
   );
 }
 
+// Filtros de Compras: por en qué va cada venta
+const FILTROS_COMPRAS = [
+  ["", "Todas", "Todas las ventas activas (sin las anuladas)"],
+  ["por_comprar", "Por comprar", "Sin órdenes, o con productos que aún no tienen compra"],
+  ["en_compra", "En compra", "Órdenes hechas, esperando que lleguen"],
+  ["completadas", "Completadas", "Todo comprado y recibido (listas, despachadas o entregadas)"],
+  ["anuladas", "Anuladas", "Ventas anuladas o con todas sus compras anuladas"],
+  ["porpagar", "Sin pagar al proveedor", "Compras recibidas que falta pagar"],
+];
+function categoriaCompra(g) {
+  const vivas = g.ordenes.filter((o) => o.estado !== "anulada");
+  if (g.venta?.estado === "anulada" || (g.ordenes.length > 0 && !vivas.length)) return "anuladas";
+  if (!g.venta) return vivas.some((o) => o.estado !== "recibida") ? "en_compra" : "completadas";
+  const est = estadoCompras(g.venta, { ordenes: vivas.length, recibidas: vivas.filter((o) => o.estado === "recibida").length, material_completo: g.venta.material_completo });
+  if (est.clase === "warn") return "por_comprar";
+  if (["lista", "despachada", "entregada"].includes(g.venta.etapa) || est.clase === "ok-claro") return "completadas";
+  return "en_compra";
+}
+
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const dia = (f) => { const d = new Date(String(f || "").slice(0, 10) + "T12:00:00"); return isNaN(d) ? new Date() : d; };
 function clavePeriodo(f, modo) {
@@ -150,12 +179,14 @@ function clavePeriodo(f, modo) {
 
 // Cada venta va en el período de su compra más reciente (así no se repite); las compras sueltas, por su propia fecha
 // conAnuladas=false: no se muestran las ventas anuladas ni las que tienen todas sus órdenes anuladas (se ven con el filtro «Anuladas»)
-function periodos(ordenes, modo, conAnuladas = false) {
+function periodos(ordenes, modo, conAnuladas = false, ventasSinOrden = []) {
   const mapa = new Map();
   const poner = (per, g) => { if (!mapa.has(per.clave)) mapa.set(per.clave, { ...per, grupos: [] }); mapa.get(per.clave).grupos.push(g); };
+  for (const v of ventasSinOrden) poner(clavePeriodo(v.fecha, modo), { clave: `v${v.id}`, venta: v, ordenes: [] });
   for (const g0 of grupos(ordenes)) {
     const g = conAnuladas || g0.venta ? g0 : { ...g0, ordenes: g0.ordenes.filter((o) => o.estado !== "anulada") };
     if (!conAnuladas && (g.venta?.estado === "anulada" || !g.ordenes.some((o) => o.estado !== "anulada"))) continue;
+    if (!g.ordenes.length) continue;
     if (g.venta) {
       // La venta queda en el período de su fecha (no se mueve al llegar compras nuevas)
       poner(clavePeriodo(g.venta.fecha || g.ordenes[0]?.fecha, modo), g);
@@ -312,7 +343,7 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
         <td className="price-cell">{fmt(total)}{esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
         <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}>
-          {puedeCuadro && <button className={`btn btn-sm ${accion ? (est.clase === "ok-claro" ? "btn-success" : "btn-primary") : "btn-ghost"}`} title={accion ? est.accion : "Abrir el cuadro de compra"} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Gestionar</button>}
+          {puedeCuadro && <button className="btn btn-sm btn-gestionar" title={accion ? est.accion : "Abrir el cuadro de compra"} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Gestionar</button>}
           <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{abierto ? "Cerrar" : "Ver detalle"}</button>
         </div></td>
       </tr>

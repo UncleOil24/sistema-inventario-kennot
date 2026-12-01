@@ -273,7 +273,7 @@ export function estadoCompras(venta, compras = {}) {
     if (n) return { texto: `⚠ Marcada lista, pero faltan ${n} producto${n === 1 ? "" : "s"} por comprar o recibir`, clase: "warn", accion: "Abrir cuadro de compra" };
     return { texto: "Material listo", clase: "ok", accion: "Ver" };
   }
-  if (venta.etapa === "despachada") return { texto: "Despachada", clase: "ok-oscuro", accion: "Ver" };
-  if (venta.etapa === "entregada") return { texto: "Entregada", clase: "ok-oscuro", accion: "Ver" };
+  if (venta.etapa === "despachada") return { texto: "✓ Despachada", clase: "ok", accion: "Ver" };
+  if (venta.etapa === "entregada") return { texto: "✓ Entregada", clase: "ok", accion: "Ver" };
   return { texto: venta.etapa || "—", clase: "neutral", accion: "Ver" };
 }
