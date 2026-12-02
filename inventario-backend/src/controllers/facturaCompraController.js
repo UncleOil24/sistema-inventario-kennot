@@ -356,7 +356,7 @@ const registrarFactura = handler(async (req, res) => {
     const venta = ventaId ? await Venta.findByPk(ventaId, { transaction: t, attributes: ["id", "empresa", "numero"] }) : null;
     const empresa = ["kenott", "tactics"].includes(b.empresa) ? b.empresa : venta?.empresa || null;
     const nota = partes.length > 1 ? ` (1 de ${partes.length})` : "";
-    const tipoPago = ["contado", "credito_empresa", "credito_proveedor"].includes(b.tipo_pago) ? b.tipo_pago : "contado";
+    const tipoPago = ["contado", "credito_empresa", "credito_proveedor"].includes(b.tipo_pago) ? b.tipo_pago : "credito_empresa";
     // "Es para:" una línea del pedido o de la venta. Si lo comprado quedó en otro producto del catálogo (se decidió crear
     // uno nuevo o guardar en otro), la línea de la venta pasa a ese producto (la descripción del cliente no cambia),
     // así queda comprada y el catálogo guarda el precio en el producto que de verdad se compró.
