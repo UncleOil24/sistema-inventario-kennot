@@ -76,7 +76,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
 
   return (
     <>
-      <PanelCompras recargar={ordenes} esAdmin={esAdmin} />
+      <PanelCompras recargar={ordenes} esAdmin={esAdmin} mes={mesSel} />
 
       <div className="toolbar">
         <div className="search-wrap">
@@ -98,10 +98,8 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
         </select>
         {mesSel && (() => { // Resumen del mes: qué quedó pendiente
           const vs = base.filter((g) => g.venta && g.venta.estado !== "anulada");
-          const real = vs.reduce((a, g) => a + g.ordenes.filter((o) => o.estado === "recibida").reduce((b, o) => b + Number(o.subtotal || 0), 0), 0);
-          const plan = vs.reduce((a, g) => a + (Number(g.venta.costo_cotizado) || 0), 0);
           return <span className="mini">{vs.length} venta(s) del mes · por comprar {conteo.por_comprar || 0} · en compra {conteo.en_compra || 0} · completadas {conteo.completadas || 0}
-            {esAdmin && plan > 0 && <> · comprado <strong>{fmt(real)}</strong> de <strong>{fmt(plan)}</strong> proyectado</>}</span>; })()}
+</span>; })()}
       </div>
       <div className="chips" style={{ marginBottom: 10 }}>
         {FILTROS_COMPRAS.filter(([v]) => v !== "porpagar" || esAdmin).map(([v, t, ayuda]) => (
@@ -172,16 +170,17 @@ function categoriaCompra(g) {
 }
 
 // Recuadros de arriba: ventas por etapa (sin montos) · costo de materiales realizado vs proyectado · cómo se pagaron las compras del mes
-function PanelCompras({ recargar, esAdmin }) {
+function PanelCompras({ recargar, esAdmin, mes }) {
   const [d, setD] = useState(null);
-  useEffect(() => { api("/ordenes-compra/panel").then(setD).catch(() => {}); }, [recargar]);
+  useEffect(() => { api(`/ordenes-compra/panel${mes ? `?mes=${mes}` : ""}`).then(setD).catch(() => {}); }, [recargar, mes]);
+  const nombreMes = mes ? (ultimosMeses().find(([v]) => v === mes) || [])[1] : null;
   if (!d) return <div className="stats"><div className="stat-card"><span className="spinner"></span></div></div>;
   const v = d.ventas, c = d.costo, p = d.pago;
   const fila = (t, n, color) => <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{t}</span><strong style={{ color }}>{n}</strong></div>;
   const pct = c && c.proyectado ? Math.round((c.realizado / c.proyectado) * 100) : 0;
   return (
     <div className="stats panel-compras">
-      <div className="stat-card"><div className="stat-label">Ventas · {v.total} activas</div>
+      <div className="stat-card"><div className="stat-label">Ventas · {v.total} {nombreMes ? `de ${nombreMes}` : "activas"}</div>
         <div className="mini" style={{ marginTop: 6 }}>
           {fila("📝 Por aceptar", v.registrada, "var(--warn)")}
           {fila("🛒 En compra", v.aceptada, "var(--accent)")}
@@ -189,14 +188,14 @@ function PanelCompras({ recargar, esAdmin }) {
           {fila("🚚 Despachadas", v.despachada)}
           {fila("✓ Entregadas", v.entregada, "var(--success)")}
         </div></div>
-      {esAdmin && c && <div className="stat-card"><div className="stat-label">Costo de materiales · {c.ventas} ventas en curso</div>
+      {esAdmin && c && <div className="stat-card"><div className="stat-label">Costo de materiales · {c.ventas} ventas {c.todas ? `de ${nombreMes}` : "en curso"}</div>
         <div className="mini" style={{ marginTop: 6 }}>
           {fila("Comprado (realizado)", fmt(c.realizado))}
           {fila("Proyectado (cuadros)", fmt(c.proyectado))}
           <div className="barra-avance" title={`${pct}% de lo proyectado ya está comprado`}><div style={{ width: `${Math.min(100, pct)}%` }} /></div>
           {c.sin_precio > 0 ? <div style={{ color: "var(--warn)", marginTop: 4 }}>⚠ {c.sin_precio} producto(s) sin precio: el proyectado queda corto</div> : <div style={{ marginTop: 4 }}>neto, sin IVA</div>}
         </div></div>}
-      {esAdmin && p && <div className="stat-card"><div className="stat-label">Forma de pago de compras · este mes</div>
+      {esAdmin && p && <div className="stat-card"><div className="stat-label">Forma de pago de compras · {nombreMes || "este mes"}</div>
         <div className="mini" style={{ marginTop: 6 }}>
           {fila("💳 Crédito empresa", fmt(p.credito_empresa))}
           {fila("💵 Contado", fmt(p.contado))}
@@ -388,7 +387,7 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
             const plan = Number(g.venta.costo_cotizado) || 0, real = vivas.reduce((a, o) => a + Number(o.subtotal || 0), 0);
             if (!plan || !real || plan > Number(g.venta.subtotal || 0)) return null;
             const pct = Math.round((real / plan - 1) * 100);
-            return <div className="mini" title="Costo cotizado (neto) vs lo comprado (neto)" style={{ color: pct > 5 ? "var(--danger)" : pct < -5 ? "var(--success)" : "var(--text3)" }}>plan {fmt(plan)} · real {fmt(real)} ({pct > 0 ? "+" : ""}{pct}%)</div>; })()}
+            return <div className="mini" title="Costo cotizado (neto) vs lo comprado (neto)" style={{ color: pct > 5 ? "var(--danger)" : pct < -5 ? "var(--success)" : "var(--text3)" }}>cotizado {fmt(plan)} · comprado {fmt(real)} ({pct > 0 ? "+" : ""}{pct}%)</div>; })()}
           {esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
         <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}>

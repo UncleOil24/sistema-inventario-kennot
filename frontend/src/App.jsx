@@ -568,6 +568,7 @@ const styles = `
   .modal-body .table-wrap { overflow-x: auto; max-width: 100%; }
   .col-estado { min-width: 150px; max-width: 210px; }
   .barra-avance { height: 6px; background: var(--surface2); border-radius: 3px; margin-top: 6px; overflow: hidden; } .barra-avance > div { height: 100%; background: var(--accent); }
+  .panel-compras { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
   .panel-compras .stat-card { min-width: 0; }
   .select-plan { border-style: dashed !important; color: var(--text2); background: transparent !important; }
   .resumen-cuadro .chip-warn { color: #8a5a00; } .resumen-cuadro .chip-info { color: #2b5c8a; } .resumen-cuadro .chip-ok { color: #1f7a45; } .resumen-cuadro .chip-danger { color: #b03030; border-color: rgba(176,48,48,.5); }
