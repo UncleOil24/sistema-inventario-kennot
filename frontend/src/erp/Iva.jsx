@@ -67,6 +67,27 @@ export default function Iva({ notify }) {
         })}
       </div>
 
+      {/* Proyección: para guardar la plata del IVA antes de que llegue el mes */}
+      <div className="grid-2" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 14, marginBottom: 14 }}>
+        {["kenott", "tactics"].map((e) => {
+          const p = d.empresas[e]?.proyeccion;
+          if (!p) return null;
+          return (
+            <div key={e} className="panel" style={{ margin: 0, borderStyle: "dashed" }}>
+              <div className="panel-titulo">🔮 {EMP[e]} · IVA que viene (proyección)</div>
+              <table className="table table-compacta"><tbody>
+                <tr><td>Débito por facturar pronto ({p.ventas_pronto} venta(s) listas, despachadas o entregadas sin facturar)</td><td className="price-cell">{fmt(p.debito_pronto)}</td></tr>
+                <tr><td>Débito más adelante ({p.ventas_despues} venta(s) por aceptar o en compra)</td><td className="price-cell">{fmt(p.debito_despues)}</td></tr>
+                <tr><td>− Crédito que viene (compras pedidas{p.compras_pedidas ? ` (${p.compras_pedidas})` : ""} y lo que falta comprar)</td><td className="price-cell">{fmt(p.credito_viene)}</td></tr>
+                {p.mes_actual && <tr><td>{p.mes_actual.remanente > 0 ? `− Remanente que queda de ${p.mes_actual.nombre}` : `IVA de ${p.mes_actual.nombre} en curso (va aparte: ver su pestaña arriba)`}</td><td className="price-cell">{fmt(p.mes_actual.remanente > 0 ? p.mes_actual.remanente : p.mes_actual.a_pagar)}</td></tr>}
+                <tr style={{ fontWeight: 700 }}><td>IVA aprox. a pagar cuando se facture todo</td><td className="price-cell" style={{ color: p.estimado > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(p.estimado)}</td></tr>
+              </tbody></table>
+              <div className="mini" style={{ marginTop: 6 }}>Aproximado: se calcula con lo que falta facturar de cada venta y el costo proyectado de lo que falta comprar. Sirve para guardar la plata del IVA: lo que compras un mes baja ese mes, y lo que facturas después sube el siguiente.</div>
+            </div>
+          );
+        })}
+      </div>
+
       {det.faltan.length > 0 && (
         <div className="aviso">
           {det.faltan.length} compra(s) recibidas este mes no suman crédito porque les falta el N° de factura o la empresa:{" "}
