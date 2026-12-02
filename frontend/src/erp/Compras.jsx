@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { verArchivo } from "./Visor";
 import { DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
-import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras } from "./lib";
+import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras , ultimosMeses } from "./lib";
 import DocumentoProveedor from "./DocumentoProveedor";
 import FacturaCompra from "./FacturaCompra";
 import AgruparCompras from "./AgruparCompras";
@@ -23,6 +23,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
   // Una sola lista por N° de venta; se filtra por en qué va cada venta (ya no por semana o mes)
   const periodo = "todo";
   const [ventasSinOrden, setVentasSinOrden] = useState([]);
+  const [mesSel, setMesSel] = useState(""); // "" = todos los meses; "2026-12" = ventas de ese mes (para ir cerrando meses)
   const [abiertos, setAbiertos] = useState(new Set()); // períodos abiertos a mano (además del más reciente)
   const [ventasAbiertas, setVentasAbiertas] = useState(new Set());
   const alternar = (set, fn, k) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); fn(n); };
@@ -47,11 +48,12 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
   useEffect(() => { const t = setTimeout(cargar, 250); return () => clearTimeout(t); }, [cargar]);
 
   // Cada venta en su grupo: por comprar · en compra · completadas · anuladas
-  const base = periodos(ordenes, "todo", true, ventasSinOrden)[0]?.grupos || [];
+  const delMes = (g) => !mesSel || String(g.venta ? g.venta.fecha : g.ordenes[0]?.fecha || "").startsWith(mesSel);
+  const base = (periodos(ordenes, "todo", true, ventasSinOrden)[0]?.grupos || []).filter(delMes);
   const conteo = { "": 0, por_comprar: 0, en_compra: 0, completadas: 0, anuladas: 0 };
   for (const g of base) { const c = categoriaCompra(g); conteo[c] = (conteo[c] || 0) + 1; if (c !== "anuladas") conteo[""]++; }
   const lista = (() => {
-    if (filtro === "porpagar") return periodos(ordenes, "todo", false);
+    if (filtro === "porpagar") return periodos(ordenes, "todo", false).map((p) => ({ ...p, grupos: p.grupos.filter(delMes) }));
     const gs = base.filter((g) => {
       const c = categoriaCompra(g);
       return filtro === "" ? c !== "anuladas" : c === filtro;
@@ -85,12 +87,22 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
         {puedeOperar && <button className="btn btn-ghost" onClick={() => setAgrupar(true)} title="Junta lo que falta comprar (o lo pedido) de varias ventas: imprimir, Excel y crear órdenes por proveedor">Agrupar compras</button>}
         {puedeOperar && <button className="btn btn-primary" onClick={() => setFacturaNueva(true)} title="Factura de un proveedor: se asocia a una compra pendiente o crea una nueva, y los precios pasan al catálogo">⇪ Subir factura de compra</button>}
         {puedeOperar && <button className="btn btn-ghost" onClick={() => setDocumento(true)} title="Cotización del proveedor: actualiza el historial de precios">⇪ Cotización proveedor</button>}
-        {puedeOperar && <button className="btn btn-ghost" onClick={() => setEditando("nueva")} disabled={proveedores.length === 0}
-          title={proveedores.length === 0 ? "Primero crea un proveedor" : ""}>+ Nueva orden</button>}
       </div>
       {!puedeOperar && <div className="mini" style={{ marginBottom: 10 }}>Vista de consulta: las compras las gestiona el departamento Operativo.</div>}
       {puedeOperar && proveedores.length === 0 && <div className="aviso">Para crear órdenes de compra primero registra al menos un proveedor en la pestaña Proveedores.</div>}
 
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+        <select className="filter-select" style={{ maxWidth: 220 }} value={mesSel} onChange={(e) => setMesSel(e.target.value)} title="Ventas de un mes (por la fecha de la venta), para ir cerrando meses">
+          <option value="">Todos los meses</option>
+          {ultimosMeses().map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        </select>
+        {mesSel && (() => { // Resumen del mes: qué quedó pendiente
+          const vs = base.filter((g) => g.venta && g.venta.estado !== "anulada");
+          const real = vs.reduce((a, g) => a + g.ordenes.filter((o) => o.estado === "recibida").reduce((b, o) => b + Number(o.subtotal || 0), 0), 0);
+          const plan = vs.reduce((a, g) => a + (Number(g.venta.costo_cotizado) || 0), 0);
+          return <span className="mini">{vs.length} venta(s) del mes · por comprar {conteo.por_comprar || 0} · en compra {conteo.en_compra || 0} · completadas {conteo.completadas || 0}
+            {esAdmin && plan > 0 && <> · comprado <strong>{fmt(real)}</strong> de <strong>{fmt(plan)}</strong> proyectado</>}</span>; })()}
+      </div>
       <div className="chips" style={{ marginBottom: 10 }}>
         {FILTROS_COMPRAS.filter(([v]) => v !== "porpagar" || esAdmin).map(([v, t, ayuda]) => (
           <button key={v || "todas"} className={`chip ${filtro === v ? "activo" : ""}`} title={ayuda} onClick={() => setFiltro(v)}>{t}{v !== "porpagar" && <span className="chip-n"> {conteo[v] ?? 0}</span>}</button>

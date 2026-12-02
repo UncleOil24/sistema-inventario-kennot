@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes, GastoVenta, conAvisoDuplicado } from "./ui";
-import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo, estadoCompras } from "./lib";
+import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo, estadoCompras , ultimosMeses } from "./lib";
 import CuadroCompra, { imprimirCuadro } from "./CuadroCompra";
 import { cuerpoOrden } from "./Compras";
 import { AccionesVenta, PanelFacturas, HistorialVenta, conConfirmacion } from "./Recorrido";
@@ -14,6 +14,7 @@ function rangoPeriodo(p) {
   if (p === "mes") return [iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), iso(hoy)];
   if (p === "mes_pasado") return [iso(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), iso(new Date(hoy.getFullYear(), hoy.getMonth(), 0))];
   if (p === "anio") return [iso(new Date(hoy.getFullYear(), 0, 1)), iso(hoy)];
+  if (/^\d{4}-\d{2}$/.test(p)) { const [y, m] = p.split("-").map(Number); return [`${p}-01`, iso(new Date(y, m, 0))]; } // un mes en particular (cierre de mes)
   return [null, null];
 }
 
@@ -116,6 +117,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         </div>
         <select className="filter-select" value={periodo} onChange={(e) => setPeriodo(e.target.value)} title="Período de las ventas listadas">
           {PERIODOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+          <optgroup label="Por mes (cierre)">{ultimosMeses().map(([v, t]) => <option key={v} value={v}>{t}</option>)}</optgroup>
         </select>
         {modo === "finanzas" && (
           <select className="filter-select" value={filtroPago} onChange={(e) => setFiltroPago(e.target.value)}>
@@ -393,7 +395,14 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
       <SolicitudesPendientes venta_id={venta.id} esGerencia={esAdmin} notify={notify} onCambio={onCambio} />
       {venta.estado === "anulada" && venta.motivo_anulacion && <div className="aviso">Anulada{venta.anulada_por ? ` por ${venta.anulada_por}` : ""}{venta.anulada_fecha ? ` el ${fecha(venta.anulada_fecha)}` : ""}: {venta.motivo_anulacion}</div>}
       <div className="hist-meta">
-        <span>{fecha(venta.fecha)}</span>
+        <span title="Fecha de la venta: define en qué mes se ve (cierre de mes). La OC del cliente y las facturas tienen sus propias fechas">{fecha(venta.fecha)}
+          {esAdmin && venta.estado !== "anulada" && <button className="link mini" style={{ marginLeft: 4 }} onClick={async () => {
+            const f = await pedirTexto(`Nueva fecha de la venta ${venta.numero} (AAAA-MM-DD). Solo cambia el mes en que se ve la venta; el IVA se calcula con las fechas de las facturas.`, { titulo: "Cambiar fecha de la venta", valor: String(venta.fecha).slice(0, 10) });
+            if (!f) return;
+            const motivo = await pedirTexto("¿Por qué se cambia? (queda en el historial)", { titulo: "Motivo", valor: "Se cotizó y registró en este mes" });
+            if (!motivo) return;
+            try { await api(`/ventas/${venta.id}/fecha`, { method: "PUT", body: { fecha: f.trim(), motivo } }); notify("✓ Fecha de la venta cambiada"); onCambio(); } catch (e) { notify(e.message, "danger"); }
+          }}>✎</button>}</span>
         <span>{venta.cliente_nombre || "Sin cliente"}</span>
         {venta.id_solicitud && <span className="id-solicitud">ID {venta.id_solicitud}</span>}
         {venta.plazo_pago_dias != null && <span>Plazo {Number(venta.plazo_pago_dias) === 0 ? "contado" : `${venta.plazo_pago_dias} días desde ${venta.base_vencimiento === "recepcion" ? "la recepción" : "la factura"}`}</span>}
