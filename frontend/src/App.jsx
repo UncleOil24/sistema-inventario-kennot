@@ -226,7 +226,8 @@ const styles = `
   .panel-titulo { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: 0.08em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .table-compacta td, .table-compacta th { padding: 7px 10px; font-size: 12px; }
   .table-compacta th { cursor: default; }
-  .id-cell, .price-cell, .stock-cell, td.mini { white-space: nowrap; }
+  .id-cell, .price-cell, .stock-cell { white-space: nowrap; }
+  td.mini { white-space: normal; }
   .pago-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .pago-form input, .pago-form select { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-family: var(--mono); font-size: 12px; color: var(--text); outline: none; flex: 1; min-width: 110px; }
   .pago-form input:focus { border-color: var(--accent); }
@@ -316,7 +317,7 @@ const styles = `
   }
 
   /* ---------- Ventas y cotizaciones ---------- */
-  .col-desc { min-width: 300px; }
+  .col-desc { min-width: 220px; }
   .textarea { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 9px 12px; font-family: var(--sans); font-size: 12px; color: var(--text); outline: none; width: 100%; resize: vertical; }
   .select-linea { background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font-family: var(--mono); font-size: 11px; color: var(--text); max-width: 340px; width: 100%; }
   .nav-btn { padding: 6px 10px; }
@@ -411,7 +412,7 @@ const styles = `
   .vigente-principal strong { font-size: 20px; color: var(--accent); }
   .vigente-principal .estado { align-self: flex-start; margin-top: 4px; }
   .ok-confirm { color: var(--success); margin-left: 4px; font-size: 11px; }
-  .revisar-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .revisar-cell { max-width: 140px; min-width: 90px; white-space: normal; font-size: 10px; }
   .fields-row.tres { grid-template-columns: 1fr 1fr 1fr; }
   tfoot td { border-top: 1px solid var(--border2); background: var(--surface2); }
   tr.clickable { cursor: pointer; }
@@ -553,6 +554,17 @@ const styles = `
   .gerencia-cierre.hecha { border-color: #2f7d4f; background: rgba(47,125,79,.08); }
   .consumo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
   .consumo-grid > div { display: flex; flex-direction: column; gap: 6px; }
+  /* ---- Ajuste a la pantalla: el contenido baja (se envuelve) en vez de salirse hacia la derecha ---- */
+  .table td, .modal-body, .panel, .aviso { overflow-wrap: break-word; }
+  .table td { max-width: 460px; }
+  select, .select-linea { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+  .tabla-documento td { max-width: 420px; }
+  .tabla-documento .select-linea { width: 100%; }
+  .aviso .btn, .btn-ajustable { white-space: normal; text-align: left; height: auto; line-height: 1.35; overflow-wrap: anywhere; }
+  .modal-body { overflow-x: hidden; }
+  .table td .actions { flex-wrap: wrap; max-width: 190px; justify-content: flex-end; }
+  .table-compacta td .actions { max-width: 96px; }
+  .modal-body .table-wrap { overflow-x: auto; max-width: 100%; }
   .col-estado { min-width: 150px; max-width: 210px; }
   .select-plan { border-style: dashed !important; color: var(--text2); background: transparent !important; }
   .resumen-cuadro .chip-warn { color: #8a5a00; } .resumen-cuadro .chip-info { color: #2b5c8a; } .resumen-cuadro .chip-ok { color: #1f7a45; } .resumen-cuadro .chip-danger { color: #b03030; border-color: rgba(176,48,48,.5); }
