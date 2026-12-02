@@ -130,6 +130,33 @@ async function movimientosIva(empresa, desde, hasta) {
   return { deb: m(deb), cred: m(cred), gas: m(gas), ncc: m(ncc) };
 }
 
+// Proyección para controlar el IVA: lo que falta facturar (débito que viene) y lo que falta comprar (crédito que viene).
+// Ej.: se compra en noviembre (más crédito, se paga menos) y se factura en diciembre (más débito): aquí se ve antes.
+async function proyeccionIva(empresa, mesActual) {
+  const [porFacturar] = await sequelize.query(`SELECT etapa, COUNT(*)::int AS n, SUM(GREATEST(total - COALESCE(monto_facturado, 0), 0))::float AS pendiente
+    FROM ventas WHERE empresa = :empresa AND estado <> 'anulada' AND COALESCE(estado_factura, '') <> 'facturada' GROUP BY etapa`, { replacements: { empresa } });
+  const pronto = porFacturar.filter((x) => ["lista", "despachada", "entregada"].includes(x.etapa));
+  const despues = porFacturar.filter((x) => ["registrada", "aceptada"].includes(x.etapa));
+  const suma = (l) => l.reduce((a, x) => a + (x.pendiente || 0), 0);
+  // Crédito que viene: compras pedidas aún sin factura + lo que falta comprar de las ventas en curso (costo proyectado − comprado)
+  const [[pedidas]] = await sequelize.query(`SELECT COALESCE(SUM(o.subtotal), 0)::float AS neto, COUNT(*)::int AS n FROM ordenes_compra o JOIN ventas v ON v.id = o.venta_id
+    WHERE v.empresa = :empresa AND v.estado <> 'anulada' AND o.estado NOT IN ('recibida', 'anulada')`, { replacements: { empresa } });
+  const [[falta]] = await sequelize.query(`SELECT COALESCE(SUM(GREATEST(v.costo_total - COALESCE(c.neto, 0), 0)), 0)::float AS neto FROM ventas v
+    LEFT JOIN (SELECT venta_id, SUM(subtotal) AS neto FROM ordenes_compra WHERE estado <> 'anulada' GROUP BY venta_id) c ON c.venta_id = v.id
+    WHERE v.empresa = :empresa AND v.estado <> 'anulada' AND v.etapa IN ('registrada', 'aceptada')`, { replacements: { empresa } });
+  const debitoPronto = Math.round(suma(pronto) * 19 / 119), debitoDespues = Math.round(suma(despues) * 19 / 119);
+  const creditoViene = Math.round(((pedidas.neto || 0) + (falta.neto || 0)) * 0.19);
+  const remanente = mesActual ? mesActual.remanente_siguiente - mesActual.a_pagar : 0; // + remanente que queda / − lo que ya se debe del mes en curso
+  return {
+    debito_pronto: debitoPronto, ventas_pronto: pronto.reduce((a, x) => a + x.n, 0),
+    debito_despues: debitoDespues, ventas_despues: despues.reduce((a, x) => a + x.n, 0),
+    credito_viene: creditoViene, compras_pedidas: pedidas.n,
+    mes_actual: mesActual ? { a_pagar: mesActual.a_pagar, remanente: mesActual.remanente_siguiente, nombre: mesActual.nombre } : null,
+    // Si se factura todo lo listo/entregado y se compra lo que falta: cuánto IVA más habría que pagar (aprox.)
+    estimado: Math.max(0, debitoPronto + debitoDespues - creditoViene - Math.max(remanente, 0)),
+  };
+}
+
 async function calcularIva({ empresa, mes } = {}) {
   const params = await getParametros();
   const hoy = hoyISO();
@@ -166,7 +193,7 @@ async function calcularIva({ empresa, mes } = {}) {
       });
       remanente = Math.max(-neto, 0);
     }
-    resultado[e] = { meses: meses.reverse(), actual: meses.find((x) => x.mes === objetivo) };
+    resultado[e] = { meses: meses.reverse(), actual: meses.find((x) => x.mes === objetivo), proyeccion: await proyeccionIva(e, meses.find((x) => x.mes === actual)) };
   }
 
   // Detalle del mes elegido: qué facturas suman a cada lado
