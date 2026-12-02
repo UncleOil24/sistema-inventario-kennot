@@ -553,6 +553,7 @@ const styles = `
   .gerencia-cierre.hecha { border-color: #2f7d4f; background: rgba(47,125,79,.08); }
   .consumo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
   .consumo-grid > div { display: flex; flex-direction: column; gap: 6px; }
+  .col-estado { min-width: 150px; max-width: 210px; }
   .select-plan { border-style: dashed !important; color: var(--text2); background: transparent !important; }
   .resumen-cuadro .chip-warn { color: #8a5a00; } .resumen-cuadro .chip-info { color: #2b5c8a; } .resumen-cuadro .chip-ok { color: #1f7a45; } .resumen-cuadro .chip-danger { color: #b03030; border-color: rgba(176,48,48,.5); }
   .btn-gestionar { background: rgba(31,110,116,.13); color: #1c5f64; border: 1px solid rgba(31,110,116,.5); font-weight: 700; }
