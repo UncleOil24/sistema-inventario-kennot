@@ -14,6 +14,7 @@ router.get("/gastos/:gastoId/documento", operativo, fc.descargarGasto);
 router.get("/registros", operativo, fc.verRegistro);
 router.post("/registros/:id/deshacer", soloAdmin, fc.deshacerRegistro);
 router.get("/:id/documentos/:docId", fc.descargar);
+router.get("/panel", c.panel);
 router.get("/", c.getOrdenes);
 router.get("/:id", c.getOrden);
 router.post("/", operativo, c.crearOrden);

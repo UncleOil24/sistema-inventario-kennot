@@ -429,7 +429,37 @@ const modificarLinea = handler(async (req, res) => {
   res.json({ ok: true, data: { texto: out.texto, antes: out.antes, despues: out.despues } });
 });
 
-module.exports = { modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
+// GET /api/ordenes-compra/panel   Recuadros de arriba de Compras:
+// ventas (cuántas en cada etapa, sin montos) · costo de materiales realizado vs proyectado · cómo se pagaron las compras del mes
+const panel = handler(async (req, res) => {
+  const ventas = await Venta.findAll({ where: { estado: { [Op.ne]: "anulada" } }, attributes: ["id", "etapa", "items", "costo_total"], raw: true });
+  const etapas = { registrada: 0, aceptada: 0, lista: 0, despachada: 0, entregada: 0 };
+  for (const v of ventas) if (v.etapa in etapas) etapas[v.etapa]++;
+  const out = { ventas: { total: ventas.length, ...etapas } };
+  if (require("../middlewares/auth").veCostos(req)) {
+    // Ventas en curso (sin entregar): lo comprado (recibido, neto) vs lo proyectado (costo de todas sus líneas)
+    const enCurso = ventas.filter((v) => v.etapa !== "entregada");
+    const ids = enCurso.map((v) => v.id);
+    const recibidas = ids.length ? await OrdenCompra.findAll({ where: { venta_id: ids, estado: "recibida" }, attributes: ["subtotal"], raw: true }) : [];
+    const stockDe = require("../services/cuadroCompra").stockDe;
+    let sinPrecio = 0;
+    for (const v of enCurso) for (const it of v.items || []) if (!it.complemento_de && !(Number(it.costo) > 0) && stockDe(it) < Number(it.cantidad)) sinPrecio++;
+    out.costo = { ventas: enCurso.length, realizado: Math.round(recibidas.reduce((a, o) => a + Number(o.subtotal), 0)),
+      proyectado: Math.round(enCurso.reduce((a, v) => a + Number(v.costo_total || 0), 0)), sin_precio: sinPrecio };
+    // Compras recibidas del mes (con IVA), según cómo se pagaron; las del inventario aparte
+    const hoy = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+    const mes = hoy.slice(0, 7);
+    const delMes = await OrdenCompra.findAll({ where: { estado: "recibida", fecha_factura: { [Op.gte]: `${mes}-01` } }, attributes: ["total", "tipo_pago", "destino"], raw: true });
+    const pago = { credito_empresa: 0, contado: 0, credito_proveedor: 0, inventario: 0 };
+    for (const o of delMes) { const k = o.destino === "inventario" ? "inventario" : o.tipo_pago in pago ? o.tipo_pago : "contado"; pago[k] += Number(o.total); }
+    for (const k of Object.keys(pago)) pago[k] = Math.round(pago[k]);
+    out.pago = { mes, ...pago, total: Object.values(pago).reduce((a, b) => a + b, 0) };
+  }
+  res.json({ ok: true, data: out });
+});
+
+module.exports = {
+  panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };

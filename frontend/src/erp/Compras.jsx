@@ -71,16 +71,10 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
   }, [abrirOrdenId]);
 
   const activas = ordenes.filter((o) => o.estado === "recibida");
-  const porPagar = activas.reduce((s, o) => s + Number(o.total) - Number(o.monto_pagado), 0);
 
   return (
     <>
-      <div className="stats">
-        <div className="stat-card"><div className="stat-label">Borradores</div><div className="stat-value">{ordenes.filter((o) => o.estado === "borrador").length}</div></div>
-        <div className="stat-card"><div className="stat-label">Recibidas</div><div className="stat-value">{activas.length}</div></div>
-        <div className="stat-card"><div className="stat-label">Comprado (con IVA)</div><div className="stat-value accent">{fmt(activas.reduce((s, o) => s + Number(o.total), 0))}</div></div>
-        {esAdmin && <div className="stat-card"><div className="stat-label">Por pagar</div><div className="stat-value" style={{ color: porPagar > 0 ? "var(--danger)" : "var(--success)", fontSize: 16 }}>{fmt(porPagar)}</div></div>}
-      </div>
+      <PanelCompras recargar={ordenes} esAdmin={esAdmin} />
 
       <div className="toolbar">
         <div className="search-wrap">
@@ -163,6 +157,43 @@ function categoriaCompra(g) {
   if (est.clase === "warn") return "por_comprar";
   if (["lista", "despachada", "entregada"].includes(g.venta.etapa) || est.clase === "ok-claro") return "completadas";
   return "en_compra";
+}
+
+// Recuadros de arriba: ventas por etapa (sin montos) · costo de materiales realizado vs proyectado · cómo se pagaron las compras del mes
+function PanelCompras({ recargar, esAdmin }) {
+  const [d, setD] = useState(null);
+  useEffect(() => { api("/ordenes-compra/panel").then(setD).catch(() => {}); }, [recargar]);
+  if (!d) return <div className="stats"><div className="stat-card"><span className="spinner"></span></div></div>;
+  const v = d.ventas, c = d.costo, p = d.pago;
+  const fila = (t, n, color) => <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{t}</span><strong style={{ color }}>{n}</strong></div>;
+  const pct = c && c.proyectado ? Math.round((c.realizado / c.proyectado) * 100) : 0;
+  return (
+    <div className="stats panel-compras">
+      <div className="stat-card"><div className="stat-label">Ventas · {v.total} activas</div>
+        <div className="mini" style={{ marginTop: 6 }}>
+          {fila("📝 Por aceptar", v.registrada, "var(--warn)")}
+          {fila("🛒 En compra", v.aceptada, "var(--accent)")}
+          {fila("✓ Material listo", v.lista)}
+          {fila("🚚 Despachadas", v.despachada)}
+          {fila("✓ Entregadas", v.entregada, "var(--success)")}
+        </div></div>
+      {esAdmin && c && <div className="stat-card"><div className="stat-label">Costo de materiales · {c.ventas} ventas en curso</div>
+        <div className="mini" style={{ marginTop: 6 }}>
+          {fila("Comprado (realizado)", fmt(c.realizado))}
+          {fila("Proyectado (cuadros)", fmt(c.proyectado))}
+          <div className="barra-avance" title={`${pct}% de lo proyectado ya está comprado`}><div style={{ width: `${Math.min(100, pct)}%` }} /></div>
+          {c.sin_precio > 0 ? <div style={{ color: "var(--warn)", marginTop: 4 }}>⚠ {c.sin_precio} producto(s) sin precio: el proyectado queda corto</div> : <div style={{ marginTop: 4 }}>neto, sin IVA</div>}
+        </div></div>}
+      {esAdmin && p && <div className="stat-card"><div className="stat-label">Forma de pago de compras · este mes</div>
+        <div className="mini" style={{ marginTop: 6 }}>
+          {fila("💳 Crédito empresa", fmt(p.credito_empresa))}
+          {fila("💵 Contado", fmt(p.contado))}
+          {fila("📅 Crédito proveedor", fmt(p.credito_proveedor))}
+          {fila("📦 Para inventario", fmt(p.inventario))}
+          <div style={{ marginTop: 4 }}>total {fmt(p.total)} con IVA · no incluye gastos</div>
+        </div></div>}
+    </div>
+  );
 }
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
