@@ -19,11 +19,18 @@ export const vigencia = (o) => (!o?.valido_hasta ? null : o.valido_hasta < hoyTx
 const porConfirmar = (o) => o?.calce === "parecido" || o?.calce === "equivalente";
 const marcas = (o) => [vigencia(o), o?.pack ? `pack x${o.pack}` : null, porConfirmar(o) ? "⚠ por confirmar" : null].filter(Boolean);
 const textoPack = (cant, pack) => { const n = Math.ceil(cant / pack); const sobra = n * pack - cant; return `${cant} un = ${n} pack${n > 1 ? "s" : ""} de ${pack}${sobra ? ` (sobran ${sobra})` : ""}`; };
+// Proveedor de relleno o precio de internet: no es dónde se compra (hay que elegir la tienda real)
+const PROV_GENERICO = new Set(["WEB", "INTERNET", "OTRO", "OTROS", "COTIZAR", "POR COTIZAR", "VARIOS", "PENDIENTE", "POR DEFINIR", "SIN PROVEEDOR"]);
+const esProvGenerico = (p) => PROV_GENERICO.has(String(p || "").trim().toUpperCase());
+// Grupos del resumen de arriba (también filtran la tabla)
+const GRUPO_LINEA = (l) => (l.sobra > 0 ? "sobra" : ["por_comprar", "parcial"].includes(l.estado) ? "por_comprar" : l.estado === "pedido" ? "pedido" : ["comprado", "stock"].includes(l.estado) ? "comprado" : "otro");
+const diasDesde = (f) => Math.floor((Date.now() - new Date(String(f).slice(0, 10) + "T12:00:00")) / 86400e3);
 const fmtCant = (n) => (Number.isInteger(n) ? n : Math.round(n * 100) / 100).toLocaleString("es-CL");
 
 export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAdmin }) {
   const [data, setData] = useState(null);
   const [sel, setSel] = useState(new Set());
+  const [verGrupo, setVerGrupo] = useState(""); // filtro del resumen: "", por_comprar, pedido, comprado, sobra
   const [ocupado, setOcupado] = useState(false);
   const [subir, setSubir] = useState(false);
   const [buscar, setBuscar] = useState(null); // índice de la línea donde se busca precio
@@ -99,6 +106,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     if (!sel.size) return notify(AVISO_SEL, "danger");
     const ls = sinOrden(marcadas);
     if (!ls.length) return notify("Los productos marcados ya tienen orden de compra o están comprados: no se duplican", "danger");
+    const genericos = ls.filter((l) => l.proveedor && l.proveedor !== "SIN PROVEEDOR" && !["COTIZAR", "OTROS"].includes(l.proveedor) && esProvGenerico(l.proveedor));
+    if (genericos.length) return notify(`"${genericos[0].proveedor}" es un precio de internet, no una tienda: elige el proveedor real de ${genericos.slice(0, 3).map((l) => l.nombre).join(", ")}${genericos.length > 3 ? ` y ${genericos.length - 3} más` : ""} (o usa "Asignar proveedor…")`, "danger");
     const sinProv = ls.filter((l) => !l.proveedor || l.proveedor === "SIN PROVEEDOR");
     if (sinProv.length) return notify(`Elige el proveedor de: ${sinProv.slice(0, 3).map((l) => l.nombre).join(", ")}${sinProv.length > 3 ? ` y ${sinProv.length - 3} más` : ""}`, "danger");
     const grupos = new Map();
@@ -168,6 +177,14 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>;
         })()}
         {lineas.some((l) => l.sobra > 0) && <div className="aviso" style={{ color: "var(--danger)", margin: "6px 0" }}>⚠ Llegó más de lo pedido en {lineas.filter((l) => l.sobra > 0).length} producto(s) ({lineas.filter((l) => l.sobra > 0).map((l) => l.nombre).slice(0, 3).join(", ")}{lineas.filter((l) => l.sobra > 0).length > 3 ? "…" : ""}): revisa si hay una compra o factura repetida. El gasto de más baja la utilidad.</div>}
+        {(() => { // Resumen: qué falta, qué está pedido, qué llegó (toca para ver solo esas líneas)
+          const n = { por_comprar: 0, pedido: 0, comprado: 0, sobra: 0 };
+          for (const l of lineas) { const g = GRUPO_LINEA(l); if (g in n) n[g]++; if (g === "sobra") n.comprado++; }
+          const chips = [["", `Todo ${lineas.length}`, ""], ["por_comprar", `📝 Por comprar ${n.por_comprar}`, "warn"], ["pedido", `🕒 Pedido ${n.pedido}`, "info"], ["comprado", `✓ Comprado ${n.comprado}`, "ok"], ...(n.sobra ? [["sobra", `⚠ Sobra ${n.sobra}`, "danger"]] : [])];
+          return <div className="chips resumen-cuadro" style={{ margin: "6px 0" }}>{chips.map(([v, t, tono]) => <button key={v || "todo"} className={`chip chip-${tono} ${verGrupo === v ? "activo" : ""}`} onClick={() => setVerGrupo(verGrupo === v ? "" : v)}>{t}</button>)}</div>;
+        })()}
+        {(() => { const viejos = ordenes.filter((o) => o.estado === "borrador" && diasDesde(o.fecha || o.createdAt) >= 3);
+          return !soloVer && viejos.length > 0 && <div className="aviso" style={{ margin: "6px 0" }}>⏳ {viejos.length === 1 ? "Compra en borrador" : `${viejos.length} compras en borrador`} hace días: {viejos.map((o) => <button key={o.id} className="link" onClick={() => verCompra(o.id)}>{o.numero} {o.proveedor_nombre} ({diasDesde(o.fecha || o.createdAt)} días)</button>).reduce((a, b) => [a, ", ", b])}. ¿Se pidió, se compró en otro lado o se descarta?</div>; })()}
         {venta.orden_compra_cliente && <div className="mini">OC del cliente: <strong>{venta.orden_compra_cliente}</strong></div>}
 
         {!soloVer && totales.todo_comprado && ["registrada", "aceptada"].includes(venta.etapa) && (
@@ -205,7 +222,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
               <th className="col-desc">Producto</th><th>Cant.</th><th>Comprar con</th><th>Compra unit.</th><th>Total compra</th><th>Venta unit.</th><th>Margen</th><th>Estado</th>
             </tr></thead>
             <tbody>
-              {lineas.map((l) => {
+              {lineas.filter((l) => !verGrupo || GRUPO_LINEA(l) === verGrupo || (verGrupo === "comprado" && GRUPO_LINEA(l) === "sobra")).map((l) => {
                 const [txt, tono] = ESTADO_LINEA[l.estado] || [l.estado, "neutral"];
                 const bloqueada = soloVer || l.estado === "comprado" || l.estado === "stock";
                 const real = l.estado === "comprado" ? l.compras.find((c) => c.estado === "recibida") : null;
@@ -218,7 +235,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                     <td className="mini">{l.cantidad} {l.unidad}</td>
                     <td>
                       {real ? <span><strong>{real.proveedor}</strong> <span className="mini">· {fmt(real.precio)}</span></span> :
-                      <select className="select-linea" style={{ minWidth: 170 }} disabled={bloqueada || ocupado} title={bloqueada ? "No se puede cambiar el proveedor: ver el aviso de abajo" : undefined} value={l.proveedor} onChange={(e) => cambiarLinea(l, e.target.value)}>
+                      <select className={`select-linea ${l.estado === "por_comprar" && !l.compras?.length ? "select-plan" : ""}`} style={{ minWidth: 170 }} disabled={bloqueada || ocupado} title={bloqueada ? "No se puede cambiar el proveedor: ver el aviso de abajo" : undefined} value={l.proveedor} onChange={(e) => cambiarLinea(l, e.target.value)}>
                         {!l.opciones.some((o) => o.proveedor === l.proveedor) && <option value={l.proveedor}>{l.proveedor === "SIN PROVEEDOR" ? "— Elegir —" : l.proveedor}</option>}
                         {l.opciones.map((o, k) => (
                           <option key={o.proveedor} value={o.proveedor}>{o.proveedor} · {fmt(o.precio)}{k === 0 ? " ★" : ""}{marcas(o).length ? ` · ${marcas(o).join(" · ")}` : ""}</option>
@@ -228,6 +245,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                         {l.proveedor !== "COTIZAR" && <option value="COTIZAR">📋 Dejar para COTIZAR (mantiene el precio de referencia)</option>}
                         {l.proveedor !== "OTROS" && <option value="OTROS">Otro proveedor (OTROS, con precio de referencia)</option>}
                       </select>}
+                      {!real && !bloqueada && esProvGenerico(l.proveedor) && !["COTIZAR", "OTROS", "SIN PROVEEDOR"].includes(l.proveedor) && <div className="mini" style={{ color: "var(--info, #2b6cb0)" }} title="Es un precio visto en internet: al crear la orden hay que elegir la tienda real">🌐 precio de internet: elige dónde comprar</div>}
                       {!real && l.cotizar_ref && ["COTIZAR", "OTROS"].includes(l.proveedor) && <div className="mini ref-cotizar" title="Precio del proveedor que tenía, para comparar cuando llegue la cotización">
                         ref. {l.cotizar_ref.proveedor} {fmt(l.cotizar_ref.precio)}{l.cotizar_ref.motivo ? ` · ${l.cotizar_ref.motivo}` : ""}</div>}
                       {bloqueada && <div className="mini" style={{ color: "var(--warn)", whiteSpace: "nowrap" }} title={soloVer ? "La venta está lista: para cambiar proveedores usa ✎ Editar compras" : l.estado === "stock" ? "Se cubre con stock de bodega: no se compra" : "Ya está comprado: para corregir cantidad o precio abre la compra (C-…) y usa ✎ Modificar"}>

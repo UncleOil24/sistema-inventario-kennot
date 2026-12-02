@@ -340,7 +340,13 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
           </> : <div className="venta-titulo">{abierto ? "▾" : "▸"} Compras sin venta</div>}
         </td>
         <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
-        <td className="price-cell">{fmt(total)}{esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
+        <td className="price-cell">{fmt(total)}
+          {esAdmin && g.venta && (() => { // Planeado (costo cotizado, neto) vs real (compras netas)
+            const plan = Number(g.venta.costo_cotizado) || 0, real = vivas.reduce((a, o) => a + Number(o.subtotal || 0), 0);
+            if (!plan || !real || plan > Number(g.venta.subtotal || 0)) return null;
+            const pct = Math.round((real / plan - 1) * 100);
+            return <div className="mini" title="Costo cotizado (neto) vs lo comprado (neto)" style={{ color: pct > 5 ? "var(--danger)" : pct < -5 ? "var(--success)" : "var(--text3)" }}>plan {fmt(plan)} · real {fmt(real)} ({pct > 0 ? "+" : ""}{pct}%)</div>; })()}
+          {esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
         <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}>
           {puedeCuadro && <button className="btn btn-sm btn-gestionar" title={accion ? est.accion : "Abrir el cuadro de compra"} onClick={(e) => { e.stopPropagation(); abrirCuadro(g.venta.id); }}>Gestionar</button>}
