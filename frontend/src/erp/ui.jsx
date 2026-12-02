@@ -727,11 +727,12 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
   const guardar = async () => {
     setGuardando(true);
     try {
-      await api("/ordenes-compra/factura/gasto", { method: "POST", body: {
+      const r = await conAvisoDuplicado((ok) => api("/ordenes-compra/factura/gasto", { method: "POST", body: {
         tipo: g.tipo, descripcion: g.descripcion, total, iva, tipo_documento: g.tipo_documento === "boleta" ? "boleta" : "factura",
         documento: g.tipo_documento === "ninguno" ? "" : g.documento, proveedor: g.proveedor, fecha: g.fecha,
-        empresa: g.empresa || venta?.empresa || "", venta_id: g.venta_id || null, bandeja_id: inicial.bandeja_id || null,
-      } });
+        empresa: g.empresa || venta?.empresa || "", venta_id: g.venta_id || null, bandeja_id: inicial.bandeja_id || null, confirmar_duplicado: ok,
+      } }));
+      if (!r) return;
       notify(`✓ Gasto registrado${venta ? ` en ${venta.numero}` : ""}: ${fmt(total)}`);
       onListo?.();
     } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
@@ -864,4 +865,13 @@ export function ResolverSolicitud({ s, notify, onHecho }) {
     <button className="btn btn-success btn-sm" disabled={enviando} onClick={() => resolver(true)}>✓ Aprobar</button>
     <button className="btn btn-ghost btn-sm" disabled={enviando} onClick={() => resolver(false)}>✕ Rechazar</button>
   </span>;
+}
+
+// Gasto o compra que podría estar repetido: el servidor responde "DUPLICADO: …"; se pregunta y, si es otro de verdad, se guarda igual
+export async function conAvisoDuplicado(enviar) {
+  try { return await enviar(false); } catch (e) {
+    if (!String(e.message || "").startsWith("DUPLICADO:")) throw e;
+    if (!(await confirmar(String(e.message).replace(/^DUPLICADO:\s*/, ""), { titulo: "¿Registro repetido?", boton: "Es otro: guardar igual", peligro: true }))) return null;
+    return enviar(true);
+  }
 }

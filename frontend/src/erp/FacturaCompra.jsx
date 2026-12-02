@@ -42,7 +42,7 @@ const quitarBorrador = (id) => { const o = leerBorradores(); delete o[id]; escri
 const haceCuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} día(s)`; };
 
 // venta: si se sube desde el cuadro de compra de una venta (las líneas se calzan con esa venta)
-export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, onClose, onListo, proveedores = [] }) {
+export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto, notify, onClose, onListo, proveedores = [] }) {
   // Al abrir se cargan de nuevo los productos: así los precios son los de hoy (aunque el detalle se haya subido en otro equipo)
   useState(() => invalidarProductos());
   const productos = useProductos();
@@ -130,7 +130,9 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
       const items = (r.orden_items || []).map((x) => ({ ...x, clave: `o${x.k}` }));
       // Se conectan solas con la compra (la elegida o la abierta de este proveedor para esta venta)
       const auto = itemsPara(r).filter((x) => x.clave.startsWith("o") || (x.clave.startsWith("q") && x.orden_venta === (r.venta?.id || null) && r.compras_abiertas.find((o) => o.id === x.orden_id)?.es_proveedor));
-      setLineas(prepararLineas(r.lineas.map((l) => ({ ...l, reparto_de: l.producto?.id, omitir: false, accion: l.producto && l.calce !== "parecido" ? "existente" : "nuevo", nuevo: { nombre: String(l.descripcion).toUpperCase(), unidad: (l.unidad || "UNIDAD").toUpperCase() } })), auto.length ? auto : items, prods));
+      const ls0 = prepararLineas(r.lineas.map((l) => ({ ...l, reparto_de: l.producto?.id, omitir: false, accion: l.producto && l.calce !== "parecido" ? "existente" : "nuevo", nuevo: { nombre: String(l.descripcion).toUpperCase(), unidad: (l.unidad || "UNIDAD").toUpperCase() } })), auto.length ? auto : items, prods);
+      // "Gasto con detalle" desde 📥 Documentos: todas las líneas parten como gasto general (se puede cambiar línea por línea)
+      setLineas(todoGasto ? ls0.map((l) => ({ ...l, destino: { tipo: "gasto", gasto_tipo: "general", venta_id: bandeja?.venta_id || "" }, para: "" })) : ls0);
     } catch (e) { notify(e.message, "danger"); }
     finally { setLeyendo(false); }
   };
@@ -170,6 +172,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
     for (const l of activas) {
       const d = l.destino || {};
       if (d.tipo === "gasto") { sumar(`gasto ${d.venta_id ? (ventas.find((v) => String(v.id) === String(d.venta_id))?.numero || "de venta") : "general"}`); continue; }
+      if (d.tipo === "inventario") { sumar("📦 inventario (bodega de materiales)"); continue; }
       if (d.tipo === "venta" || d.tipo === "complemento") { const vn = ventas.find((v) => String(v.id) === String(d.venta_id))?.numero || "otra venta"; sumar(d.orden_id ? `${num(d.orden_id) || "compra"} (${vn})` : `compra nueva de ${vn}`); continue; }
       const it = mapa.its.find((x) => x.clave === l.para);
       if (it?.clave.startsWith("q") && (it.orden_venta || null) !== mapa.V) { sumar(`${num(mapa.porVenta[it.orden_venta]) || "compra"} (otra venta)`); continue; }
@@ -189,6 +192,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
       const d = l.destino || {};
       const vn = (id) => ventas.find((x) => String(x.id) === String(id))?.numero || "otra venta";
       if (d.tipo === "gasto") sumar(`Gasto ${d.venta_id ? vn(d.venta_id) : "general"}`, v);
+      else if (d.tipo === "inventario") sumar("📦 Inventario", v);
       else if (d.tipo === "venta" || d.tipo === "complemento") sumar(vn(d.venta_id), v);
       else sumar(orden ? `Esta compra (${orden.numero})` : res?.venta ? `Esta compra (${res.venta.numero})` : "Esta compra", v);
     }
@@ -227,6 +231,12 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
               else { base.para = undefined; base.cubre_otra = { venta_id: it.orden_venta, producto_id: it.producto_id }; }
             }
             const otra = (d.tipo === "venta" || d.tipo === "complemento") && d.venta_id;
+            if (d.tipo === "inventario") return {
+              producto_id: l.accion === "existente" ? l.producto?.id : null, nuevo: l.accion === "nuevo" ? l.nuevo : null,
+              descripcion: l.descripcion, unidad: l.unidad, marca: l.marca, calce: l.calce, ...base, para: undefined, cubre_otra: undefined,
+              renombrar: l.accion === "existente" && l.producto && l.renombrar && l.renombrar.trim() && l.renombrar.trim() !== l.producto.nombre ? l.renombrar.trim() : null,
+              reparto: [{ inventario: true, cantidad: base.cantidad }],
+            };
             return {
               producto_id: l.accion === "existente" ? l.producto.id : null, nuevo: l.accion === "nuevo" ? l.nuevo : null,
               descripcion: l.descripcion, unidad: l.unidad, marca: l.marca, calce: l.calce, ...base,
@@ -374,7 +384,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
                     <td><input className="qty-input" style={{ width: 60 }} type="number" value={l.cantidad} onChange={(e) => set(l.i, { cantidad: e.target.value })} /></td>
                     <td><input className="qty-input" style={{ width: 90 }} type="number" value={l.precio_neto} onChange={(e) => set(l.i, { precio_neto: e.target.value })} /></td>
                     <td>
-                      {!l.omitir && <DestinoLinea l={l} ventas={ventas} ventaActual={ventaActual} onChange={(destino) => set(l.i, { destino })} />}
+                      {!l.omitir && <DestinoLinea l={l} ventas={ventas} ventaActual={ventaActual} onChange={(destino) => set(l.i, destino?.tipo === "inventario" ? { destino, para: "" } : { destino })} />}
                       {!esGasto(l) && <>
                       <select className="select-linea" value={l.accion} onChange={(e) => set(l.i, { accion: e.target.value })} style={{ marginBottom: 4 }}>
                         <option value="existente">Producto del catálogo</option>
@@ -391,7 +401,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
                         : <input className="qty-input" style={{ width: "100%", textAlign: "left" }} value={l.nuevo.nombre} onChange={(e) => set(l.i, { nuevo: { ...l.nuevo, nombre: e.target.value.toUpperCase() } })} />}
                       {l.accion === "existente" && <Estado valor={l.calce} />}
                       <PresentacionLinea l={l} productos={productos} complementos={res.complementos || []} onChange={(c) => set(l.i, c)}
-                        items={mapa.its} usados={usadosPor(l.i)} />
+                        items={l.destino?.tipo === "inventario" ? [] : mapa.its} usados={usadosPor(l.i)} />
                       {(() => {
                         if (l.destino?.tipo && l.destino.tipo !== "compra") return null;
                         const it = mapa.its.find((x) => x.clave === l.para);
@@ -457,6 +467,7 @@ function DestinoLinea({ l, ventas, ventaActual, onChange }) {
   }, [d.tipo, d.venta_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const cambiarTipo = (tipo) => onChange(tipo === "compra" ? null
     : tipo === "gasto" ? { tipo, gasto_tipo: "general", venta_id: ventaActual || "" }
+    : tipo === "inventario" ? { tipo }
     : { tipo, venta_id: "", orden_id: "", indice: "" });
   const corto = (v) => `${v.numero} · ${String(v.cliente_nombre || "").replace(/^(I\.?\s*)?MUNICIPALIDAD DE /i, "Muni ").slice(0, 28)}`;
   return (
@@ -466,7 +477,9 @@ function DestinoLinea({ l, ventas, ventaActual, onChange }) {
         <option value="venta">→ Otra venta</option>
         <option value="complemento">→ Complemento en otra venta</option>
         <option value="gasto">→ Gasto (recupera IVA)</option>
+        <option value="inventario">→ Inventario (bodega de materiales)</option>
       </select>
+      {d.tipo === "inventario" && <div className="mini">📦 Queda en el inventario (bodega de materiales, no la de documentos) con su costo. No es gasto todavía: pasa a costo de una venta cuando se use con "OK stock". Su IVA es crédito de la empresa.</div>}
       {(d.tipo === "venta" || d.tipo === "complemento") && (
         <select className="select-linea" aria-label="Venta de destino" value={d.venta_id || ""} onChange={(e) => onChange({ ...d, venta_id: e.target.value, orden_id: "", indice: "" })}>
           <option value="">— elige la venta —</option>

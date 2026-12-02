@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, confirmar } from "./ui";
+import { Modal, confirmar, conAvisoDuplicado } from "./ui";
+import { verArchivo } from "./Visor";
 import { api, fmt, fecha, hoyISO, TIPOS_GASTO } from "./lib";
 import FacturaCompra from "./FacturaCompra";
 
@@ -12,10 +13,12 @@ export default function Gastos({ notify }) {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
   const [materiales, setMateriales] = useState(null); // gasto que en realidad es compra de materiales (o "nuevo")
+  const [resumen, setResumen] = useState(null);
+  const [clase, setClase] = useState(""); // "" todos · venta · general
 
   const cargar = useCallback(async () => {
     setLoading(true);
-    try { setGastos(await api(`/gastos?mes=${mes}`)); } catch (e) { notify(e.message, "danger"); }
+    try { const [g, r] = await Promise.all([api(`/gastos?mes=${mes}`), api(`/gastos/resumen?mes=${mes}`).catch(() => null)]); setGastos(g); setResumen(r); } catch (e) { notify(e.message, "danger"); }
     finally { setLoading(false); }
   }, [mes, notify]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -25,7 +28,7 @@ export default function Gastos({ notify }) {
     try {
       const body = { ...form, monto: Number(form.monto), venta_id: form.venta_id || null, iva: Number(form.iva) || null };
       if (form.id) await api(`/gastos/${form.id}`, { method: "PUT", body });
-      else await api("/gastos", { method: "POST", body });
+      else if (!(await conAvisoDuplicado((ok) => api("/gastos", { method: "POST", body: { ...body, confirmar_duplicado: ok } })))) return;
       notify("✓ Gasto guardado");
       setForm(null);
       cargar();
@@ -43,11 +46,16 @@ export default function Gastos({ notify }) {
 
   return (
     <>
+      {/* Resumen del mes: tres cosas distintas — gastos de ventas, gastos generales y compras al inventario (que aún no son gasto) */}
       <div className="stats">
-        <div className="stat-card"><div className="stat-label">Gastos del mes</div><div className="stat-value accent">{fmt(total)}</div><div className="mini">{gastos.length} registros</div></div>
-        <div className="stat-card"><div className="stat-label">Asociados a ventas</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(asociados)}</div></div>
-        <div className="stat-card"><div className="stat-label">Generales del mes</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(total - asociados)}</div></div>
-        <div className="stat-card"><div className="stat-label">Por tipo</div><div className="mini">{porTipo.filter(([, v]) => v).map(([t, v]) => `${TIPOS_GASTO[t]} ${fmt(v)}`).join(" · ") || "—"}</div></div>
+        <div className="stat-card"><div className="stat-label">Gastos de ventas</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(resumen?.de_venta.monto ?? asociados)}</div><div className="mini">bajan la utilidad de cada venta · IVA {fmt(resumen?.de_venta.iva || 0)}</div></div>
+        <div className="stat-card"><div className="stat-label">Gastos generales</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(resumen?.generales.monto ?? total - asociados)}</div><div className="mini">bajan el resultado del mes · IVA {fmt(resumen?.generales.iva || 0)}</div></div>
+        <div className="stat-card"><div className="stat-label">📦 Compras al inventario</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(resumen?.inventario.compras || 0)}</div>
+          <div className="mini">no son gasto todavía · usado en ventas {fmt(resumen?.inventario.usado || 0)} · en bodega {fmt(resumen?.inventario.valor_bodega || 0)}</div></div>
+        <div className="stat-card"><div className="stat-label">IVA crédito (gastos + inventario)</div><div className="stat-value accent" style={{ fontSize: 18 }}>{fmt(resumen?.iva_credito || 0)}</div><div className="mini">{porTipo.filter(([, v]) => v).map(([t, v]) => `${TIPOS_GASTO[t]} ${fmt(v)}`).join(" · ") || "—"}</div></div>
+      </div>
+      <div className="chips" style={{ marginBottom: 8 }}>
+        {[["", `Todos ${gastos.length}`], ["venta", `De ventas ${gastos.filter((g) => g.venta_id).length}`], ["general", `Generales ${gastos.filter((g) => !g.venta_id).length}`]].map(([v, t]) => <button key={v || "t"} className={`chip ${clase === v ? "activo" : ""}`} onClick={() => setClase(v)}>{t}</button>)}
       </div>
       <div className="toolbar">
         <div className="field" style={{ minWidth: 160 }}>
@@ -64,14 +72,14 @@ export default function Gastos({ notify }) {
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={9}><span className="spinner"></span>Cargando...</td></tr>
               : gastos.length === 0 ? <tr className="empty-row"><td colSpan={9}>// sin gastos este mes</td></tr>
-              : gastos.map((g) => (
+              : gastos.filter((g) => !clase || (clase === "venta" ? g.venta_id : !g.venta_id)).map((g) => (
                 <tr key={g.id}>
                   <td className="mini">{fecha(g.fecha)}</td>
                   <td className="mini">{g.empresa === "kenott" ? "Kenott" : g.empresa === "tactics" ? "Tactics" : <span style={{ color: "var(--warn)" }}>sin empresa</span>}</td>
                   <td><span className="cat-badge">{TIPOS_GASTO[g.tipo] || g.tipo}</span></td>
-                  <td>{g.descripcion || "—"}</td>
+                  <td>{g.descripcion || "—"}<div className="mini" style={{ color: "var(--text3)" }}>{g.origen || "origen no registrado (anterior)"}</div></td>
                   <td className="mini">{g.venta_numero ? `${g.venta_numero} · ${g.venta_cliente || ""}` : "General"}</td>
-                  <td className="mini">{g.comprobante || "—"}</td>
+                  <td className="mini">{g.comprobante || "—"}{g.con_documento && <div><button className="link mini" onClick={() => verArchivo(`/ordenes-compra/gastos/${g.id}/documento`, g.comprobante || "documento")}>📎 ver</button></div>}</td>
                   <td className="price-cell">{fmt(g.monto)}{Number(g.iva) > 0 && <div className="mini">IVA {fmt(g.iva)}</div>}</td>
                   <td className="mini">{g.creado_por || ""}</td>
                   <td><div className="actions">

@@ -193,14 +193,14 @@ function periodos(ordenes, modo, conAnuladas = false, ventasSinOrden = []) {
     } else {
       const porPer = new Map();
       for (const o of g.ordenes) { const per = clavePeriodo(o.fecha, modo); if (!porPer.has(per.clave)) porPer.set(per.clave, { per, ordenes: [] }); porPer.get(per.clave).ordenes.push(o); }
-      for (const { per, ordenes: os } of porPer.values()) poner(per, { clave: "sueltas", venta: null, ordenes: os });
+      for (const { per, ordenes: os } of porPer.values()) poner(per, { clave: g.clave, venta: null, ordenes: os });
     }
   }
   const lista = [...mapa.values()].sort((a, b) => (a.clave < b.clave ? 1 : -1));
   // Orden fijo por N° de venta (la más antigua arriba); compras sin venta al final; órdenes por N° de compra
   const nro = (g) => Number(String(g.venta?.numero || "").replace(/\D/g, "")) || 0;
   for (const p of lista) {
-    p.grupos.sort((a, b) => (a.clave === "sueltas") - (b.clave === "sueltas") || nro(a) - nro(b));
+    p.grupos.sort((a, b) => (!a.venta) - (!b.venta) || nro(a) - nro(b));
     for (const g of p.grupos) g.ordenes.sort((a, b) => String(a.numero || "").localeCompare(String(b.numero || ""), "es", { numeric: true }));
   }
   return lista;
@@ -226,7 +226,7 @@ function PeriodoCompras({ p, total, abierto, conTitulo, onToggle, children }) {
 function grupos(ordenes) {
   const mapa = new Map();
   for (const o of ordenes) {
-    const clave = o.venta ? `v${o.venta.id}` : "sueltas";
+    const clave = o.venta ? `v${o.venta.id}` : o.destino === "inventario" ? "inventario" : "sueltas";
     if (!mapa.has(clave)) mapa.set(clave, { clave, venta: o.venta, ordenes: [] });
     mapa.get(clave).ordenes.push(o);
   }
@@ -337,7 +337,7 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
           {g.venta ? <>
             <div className="venta-titulo">{abierto ? "▾" : "▸"} <span className={g.venta.estado === "anulada" ? "tachado" : ""}>{g.venta.numero} · {g.venta.cliente_nombre || "Sin cliente"}</span></div>
             <div className="venta-sub">{sub}</div>
-          </> : <div className="venta-titulo">{abierto ? "▾" : "▸"} Compras sin venta</div>}
+          </> : <div className="venta-titulo">{abierto ? "▾" : "▸"} {g.clave === "inventario" ? "📦 Compras para el inventario (bodega de materiales)" : "Compras sin venta"}</div>}
         </td>
         <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
         <td className="price-cell">{fmt(total)}

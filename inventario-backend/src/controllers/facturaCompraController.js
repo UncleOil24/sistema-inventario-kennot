@@ -168,9 +168,14 @@ const leer = handler(async (req, res) => {
   const mismoMonto = prov && totalDoc > 0 ? (await OrdenCompra.findAll({ where: { proveedor_id: prov.id, estado: "recibida", total: { [Op.between]: [totalDoc - 2, totalDoc + 2] },
     ...(orden ? { id: { [Op.ne]: orden.id } } : {}) }, attributes: ["id", "numero", "documento", "fecha_factura", "venta_id", "total"], order: [["id", "DESC"]], limit: 5, raw: true }))
     .filter((o) => !yaRegistrada.some((y) => y.id === o.id)) : [];
-  if (mismoMonto.length) {
+  // También gastos por el mismo monto (ej. la boleta ya se registró como gasto)
+  if (totalDoc > 0) {
+    const gs = await Gasto.findAll({ where: { monto: { [Op.between]: [totalDoc - 2, totalDoc + 2] }, fecha: { [Op.gte]: new Date(Date.now() - 120 * 86400e3).toISOString().slice(0, 10) } }, attributes: ["id", "descripcion", "comprobante", "total_x"].slice(0, 3), limit: 3, raw: true });
+    for (const g of gs) mismoMonto.push({ id: `g${g.id}`, numero: "Gasto", documento: g.comprobante || "—", venta: g.descripcion || "gasto", total: totalDoc });
+  }
+  if (mismoMonto.some((o) => o.venta_id)) {
     const vs = await Venta.findAll({ where: { id: mismoMonto.map((o) => o.venta_id).filter(Boolean) }, attributes: ["id", "numero"], raw: true });
-    for (const o of mismoMonto) o.venta = vs.find((x) => x.id === o.venta_id)?.numero || "sin venta";
+    for (const o of mismoMonto) if (o.numero !== "Gasto") o.venta = vs.find((x) => x.id === o.venta_id)?.numero || "sin venta";
   }
   // Venta de esta compra (la de la venta desde donde se sube, o la de la orden) para mostrarla arriba
   const ventaTitulo = venta || (orden?.venta_id ? await Venta.findByPk(orden.venta_id, { attributes: ["id", "numero", "empresa", "cliente_nombre", "items"] }) : null);
@@ -305,6 +310,7 @@ const registrarFactura = handler(async (req, res) => {
           descripcion: [String(d.descripcion || l.descripcion || "").trim(), ficha.nombre].filter(Boolean).join(" · ").slice(0, 250),
           venta_id: vG?.id || null, empresa: ["kenott", "tactics"].includes(b.empresa) ? b.empresa : vG?.empresa || null,
           comprobante: `${boleta ? "BOL" : "FACT"} ${folio}`.slice(0, 100), creado_por: usuario,
+          origen: `Línea ${n + 1} de ${doc} · ${ficha.nombre}`.slice(0, 150),
         }, { transaction: t });
         if (archivoFactura) await DocumentoCompra.create({ gasto_id: g.id, folio, fecha, monto: total, nombre_archivo: archivoFactura.nombre, mime: archivoFactura.mime, datos: archivoFactura.buf, creado_por: usuario }, { transaction: t });
         await registrar({ usuario, tabla: "gastos", registro_id: g.id, campo: "creado", despues: `${g.descripcion} ${pesos(gT)}`, motivo: `Desde ${doc} (línea de la factura)${vG ? ` · venta ${vG.numero}` : ""}` }, t);
@@ -351,7 +357,7 @@ const registrarFactura = handler(async (req, res) => {
       return o;
     };
     // La compra desde donde se sube recibe su parte solo si le toca algo de la factura
-    const ordenP0 = ordenPrevia && Number(p0.venta_id || 0) === Number(ventaBase || 0) ? ordenPrevia : await ordenElegida(p0.venta_id);
+    const ordenP0 = p0.inventario ? null : ordenPrevia && Number(p0.venta_id || 0) === Number(ventaBase || 0) ? ordenPrevia : await ordenElegida(p0.venta_id);
     const ventaId = p0.venta_id;
     const venta = ventaId ? await Venta.findByPk(ventaId, { transaction: t, attributes: ["id", "empresa", "numero"] }) : null;
     const empresa = ["kenott", "tactics"].includes(b.empresa) ? b.empresa : venta?.empresa || null;
@@ -454,8 +460,8 @@ const registrarFactura = handler(async (req, res) => {
       orden = await OrdenCompra.create({
         proveedor_id: ficha.id, proveedor_nombre: ficha.nombre, venta_id: venta?.id || null, fecha,
         items: p0.items, subtotal: p0.neto, iva: p0.iva, total: p0.total, documento: boleta ? `BOL ${folio}` : folio, fecha_factura: fecha, empresa, tipo_pago: tipoPago,
-        estado: "recibida", fecha_recepcion: new Date(), fecha_vencimiento: vence,
-        notas: (b.gasto_id ? "Registrada desde Gastos (compra de materiales)" : `Registrada desde la ${boleta ? "boleta" : "factura"} del proveedor`) + nota, creado_por: usuario,
+        estado: "recibida", fecha_recepcion: new Date(), fecha_vencimiento: vence, destino: p0.inventario ? "inventario" : null,
+        notas: (p0.inventario ? "📦 Para inventario (bodega de materiales)" : b.gasto_id ? "Registrada desde Gastos (compra de materiales)" : `Registrada desde la ${boleta ? "boleta" : "factura"} del proveedor`) + nota, creado_por: usuario,
       }, { transaction: t });
       await orden.update({ numero: numeroCompra(orden.id) }, { transaction: t });
     }
@@ -495,7 +501,7 @@ const registrarFactura = handler(async (req, res) => {
       await orden.update({ factura_grupo: grupo }, { transaction: t });
       for (const [n, pt] of partes.slice(1).entries()) {
         const v2 = pt.venta_id ? await Venta.findByPk(pt.venta_id, { transaction: t, attributes: ["id", "empresa", "numero"] }) : null;
-        const abierta = await ordenElegida(pt.venta_id);
+        const abierta = pt.inventario ? null : await ordenElegida(pt.venta_id);
         if (abierta) {
           // Compra abierta de esa venta: recibe lo que vino; lo pedido que no vino vuelve a "por comprar"
           const llego = new Map(); const viejos = viejoEn.get(Number(pt.venta_id)) || new Map();
@@ -512,7 +518,8 @@ const registrarFactura = handler(async (req, res) => {
           proveedor_id: ficha.id, proveedor_nombre: ficha.nombre, venta_id: v2?.id || null, fecha,
           items: pt.items, subtotal: pt.neto, iva: pt.iva, total: pt.total, documento: boleta ? `BOL ${folio}` : folio, fecha_factura: fecha,
           empresa: empresa || v2?.empresa || null, estado: "recibida", fecha_recepcion: new Date(), fecha_vencimiento: vence, factura_grupo: grupo, tipo_pago: tipoPago,
-          notas: `${doc} repartida entre ventas (${n + 2} de ${partes.length})`, creado_por: usuario,
+          destino: pt.inventario ? "inventario" : null,
+          notas: pt.inventario ? `📦 Para inventario (bodega de materiales) · ${doc} (${n + 2} de ${partes.length})` : `${doc} repartida entre ventas (${n + 2} de ${partes.length})`, creado_por: usuario,
         }, { transaction: t });
         await o2.update({ numero: numeroCompra(o2.id) }, { transaction: t });
         otras.push(o2);
@@ -597,6 +604,7 @@ const registrarGasto = handler(async (req, res) => {
   const TIPOS = TIPOS_GASTO;
   const usuario = firma(req);
   const folio = String(b.documento || "").trim();
+  await require("../services/duplicados").revisarDuplicado(b, { monto: total, comprobante: folio, empresa: b.empresa || venta?.empresa });
   const g = await sequelize.transaction(async (t) => {
     const gasto = await Gasto.create({
       fecha, tipo: TIPOS.includes(b.tipo) ? b.tipo : "general", monto: total,
@@ -604,6 +612,7 @@ const registrarGasto = handler(async (req, res) => {
       descripcion: [String(b.descripcion || "").trim(), b.proveedor ? normProv(b.proveedor) : null].filter(Boolean).join(" · ").slice(0, 250) || "Gasto",
       venta_id: venta?.id || null, empresa: ["kenott", "tactics"].includes(b.empresa) ? b.empresa : venta?.empresa || null,
       comprobante: folio ? `${boleta ? "BOL" : "FACT"} ${folio}`.slice(0, 100) : null, creado_por: usuario,
+      origen: (Number(b.bandeja_id) ? "Documento como gasto (📥 Documentos)" : venta ? `Documento subido en ${venta.numero}` : "Documento como gasto").slice(0, 150),
     }, { transaction: t });
     let archivo = b.archivo_token ? pendientes.get(b.archivo_token) : null;
     // Gasto desde la bandeja de documentos: su archivo queda con el gasto

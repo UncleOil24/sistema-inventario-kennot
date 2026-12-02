@@ -8,6 +8,7 @@ import Cotizador from "./erp/Cotizador";
 import Cotizaciones from "./erp/Cotizaciones";
 import Clientes from "./erp/Clientes";
 import Gastos from "./erp/Gastos";
+import Inventario from "./erp/Inventario";
 import Reportes from "./erp/Reportes";
 import Config from "./erp/Config";
 import Licitaciones from "./erp/Licitaciones";
@@ -663,7 +664,7 @@ const DEPTOS = [
   { id: "comercial", nombre: "Comercial", area: "Área Comercial", roles: ["comercial", "usuario"], secciones: [
     ["inicio", "Inicio"], ["licitaciones", "Merc. Público"], ["cotizaciones", "Cotizaciones"], ["ventas", "Ventas"], ["bandeja", "📥 Documentos"], ["clientes", "Clientes"], ["catalogo", "Catálogo"]] },
   { id: "operativo", nombre: "Operativo", area: "Área Operativa", roles: ["operativo"], secciones: [
-    ["inicio", "Inicio"], ["ventas", "Ventas"], ["compras", "Compras"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
+    ["inicio", "Inicio"], ["ventas", "Ventas"], ["compras", "Compras"], ["inventario", "📦 Inventario"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
   { id: "finanzas", nombre: "Finanzas y Control", area: "Área Finanzas y Control", roles: [], secciones: [
     ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["libro", "Documentos emitidos"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
 ];
@@ -866,6 +867,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
               abrirOrdenId={ordenAbrir} onAbierta={() => setOrdenAbrir(null)} />
           )}
           {v === "bandeja" && <Bandeja notify={showNotif} puedeOperar={puedeOperar} esGerencia={esGerencia} proveedores={proveedores} compartidos={compartidos} onCompartidosUsados={() => setCompartidos(null)} />}
+          {v === "inventario" && <Inventario notify={showNotif} esGerencia={esGerencia} />}
           {v === "proveedores" && (
             <Proveedores esAdmin={esGerencia} proveedores={proveedores} loading={loadingProveedores} recargar={fetchProveedores} notify={showNotif} />
           )}
