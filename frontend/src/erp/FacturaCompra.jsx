@@ -13,7 +13,7 @@ function itemsPara(res) {
     grupo: `Compra ${o.numero} · ${o.proveedor || ""} · ${o.venta_id === res.venta?.id ? "esta venta" : o.venta}` })));
   const pedidos = new Set([...oc, ...ab.filter((x) => x.orden_venta === res?.venta?.id)].map((x) => Number(x.producto_id)));
   const vt = (res?.venta_items || []).filter((x) => !pedidos.has(Number(x.producto_id)))
-    .map((x) => ({ ...x, clave: `v${x.k}`, etiqueta: res.venta?.numero || "Venta", grupo: `De la venta ${res.venta?.numero || ""} (sin compra pendiente)` }));
+    .map((x) => ({ ...x, clave: `v${x.k}`, etiqueta: res.venta?.numero || "Venta", grupo: `Por comprar en ${res.venta?.numero || "la venta"} (aún sin orden de compra)` }));
   return [...oc, ...ab, ...vt];
 }
 // Qué compra recibe cada línea, según lo elegido en "Es para:" (para el resumen y para registrar)
