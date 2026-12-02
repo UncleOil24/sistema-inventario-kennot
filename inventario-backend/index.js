@@ -29,6 +29,7 @@ require("./src/models/Usuario");
 require("./src/models/PrecioProveedor");
 require("./src/models/Parametro");
 require("./src/models/Gasto");
+require("./src/models/AjusteInventario");
 require("./src/models/RegistroCambio");
 require("./src/models/AuditoriaIA");
 require("./src/models/Licitacion");
@@ -113,6 +114,7 @@ app.use("/api/parametros", parametrosRoutes);
 app.use("/api/ia", iaRoutes);
 app.use("/api/bandeja", require("./src/routes/bandeja"));
 app.use("/api/solicitudes", require("./src/routes/solicitudes"));
+app.use("/api/inventario", require("./src/routes/inventario"));
 app.use("/api/mercado-publico", mercadoPublicoRoutes);
 app.use("/api/respaldo", respaldoRoutes);
 

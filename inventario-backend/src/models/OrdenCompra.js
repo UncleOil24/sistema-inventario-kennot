@@ -29,6 +29,7 @@ const OrdenCompra = sequelize.define("OrdenCompra", {
   // Tipo de pago: contado (pagada al recibir) | credito_empresa (tarjeta o línea de la empresa: al proveedor queda pagada)
   //               | credito_proveedor (el proveedor da plazo: queda en Por pagar). Vacío = compras anteriores (como crédito proveedor)
   tipo_pago: { type: DataTypes.STRING(20), allowNull: true },
+  destino: { type: DataTypes.STRING(20), allowNull: true }, // "inventario": material comprado para la bodega de materiales (sin venta)
   notas: { type: DataTypes.TEXT, allowNull: true },
   creado_por: { type: DataTypes.STRING(100), allowNull: true }, // nombre del usuario que lo registró
 }, {
@@ -40,7 +41,7 @@ const OrdenCompra = sequelize.define("OrdenCompra", {
 const PAGO_AUTOMATICO = { contado: "contado", credito_empresa: "crédito empresa" };
 OrdenCompra.PAGO_AUTOMATICO = PAGO_AUTOMATICO;
 // Compras nuevas: contado por defecto
-OrdenCompra.beforeCreate((o) => { if (!o.tipo_pago) o.tipo_pago = "contado"; });
+OrdenCompra.beforeCreate((o) => { if (!o.tipo_pago) o.tipo_pago = "credito_empresa"; }); // lo más usado: crédito de la empresa
 // Al quedar recibida una compra de contado o con crédito de la empresa, queda pagada al proveedor (pago automático por el saldo)
 OrdenCompra.afterSave(async (o, opciones) => {
   if (o.estado !== "recibida" || !PAGO_AUTOMATICO[o.tipo_pago]) return;

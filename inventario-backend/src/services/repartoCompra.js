@@ -56,13 +56,13 @@ function repartoInicial(cantidad, candidatos = [], ventaActual = null) {
 // Devuelve [{ venta_id, items, neto, iva, total }] con la parte principal primero.
 function dividir(lineas, { neto, iva, total, principal = null, ventaPorDefecto = null }) {
   const partes = new Map();
-  const agregar = (vid, it) => { const k = vid ? Number(vid) : 0; if (!partes.has(k)) partes.set(k, []); partes.get(k).push(it); };
+  const agregar = (vid, it) => { const k = vid === -1 ? -1 : vid ? Number(vid) : 0; if (!partes.has(k)) partes.set(k, []); partes.get(k).push(it); };
   for (const l of lineas) {
     const { reparto, ...it } = l;
     const rep = (Array.isArray(reparto) ? reparto : []).filter((r) => Number(r.cantidad) > 0);
     const suma = rep.reduce((s, r) => s + Number(r.cantidad), 0);
     if (!rep.length || Math.abs(suma - Number(it.cantidad)) > 1e-6) { agregar(ventaPorDefecto, it); continue; }
-    for (const r of rep) agregar(r.venta_id, { ...it, cantidad: Number(r.cantidad) });
+    for (const r of rep) agregar(r.inventario ? -1 : r.venta_id, { ...it, cantidad: Number(r.cantidad) }); // -1 = inventario (bodega de materiales)
   }
   const netoLineas = [...partes.values()].flat().reduce((s, i) => s + i.precio * i.cantidad, 0) || 1;
   const claves = [...partes.keys()].sort((a, b) => (b === Number(principal || 0)) - (a === Number(principal || 0)) || a - b);
@@ -73,7 +73,7 @@ function dividir(lineas, { neto, iva, total, principal = null, ventaPorDefecto =
     const prop = items.reduce((s, i) => s + i.precio * i.cantidad, 0) / netoLineas;
     const pN = ultimo ? restoN : Math.round(neto * prop), pI = ultimo ? restoI : Math.round(iva * prop), pT = ultimo ? restoT : Math.round(total * prop);
     restoN -= pN; restoI -= pI; restoT -= pT;
-    return { venta_id: k || null, items, neto: pN, iva: pI, total: pT };
+    return { venta_id: k > 0 ? k : null, inventario: k === -1, items, neto: pN, iva: pI, total: pT };
   });
 }
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes, GastoVenta } from "./ui";
+import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes, GastoVenta, conAvisoDuplicado } from "./ui";
 import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo, estadoCompras } from "./lib";
 import CuadroCompra, { imprimirCuadro } from "./CuadroCompra";
 import { cuerpoOrden } from "./Compras";
@@ -512,7 +512,7 @@ function GastoRapido({ ventaId, notify, onCreado }) {
   const guardar = async () => {
     setEnviando(true);
     try {
-      await api("/gastos", { method: "POST", body: { ...form, monto: Number(form.monto), venta_id: ventaId } });
+      if (!(await conAvisoDuplicado((ok) => api("/gastos", { method: "POST", body: { ...form, monto: Number(form.monto), venta_id: ventaId, confirmar_duplicado: ok } })))) return;
       notify("✓ Gasto agregado");
       setForm({ tipo: "flete", monto: "", descripcion: "" });
       onCreado();

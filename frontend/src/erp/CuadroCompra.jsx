@@ -124,7 +124,9 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   // OK stock: la línea (o parte) sale de bodega; costo $0 para la venta (ya está en gastos generales)
   const okStock = async (l) => {
     const falta = Math.max(0, l.cantidad - (l.stock || 0) - (l.recibido || 0) - (l.pedido || 0)) + (l.stock || 0);
-    const r = await pedirTexto(`¿Cuántos de "${l.nombre}" salen de stock? (pide ${l.cantidad} ${l.unidad || ""})`, { titulo: "OK stock", valor: String(falta || l.cantidad) });
+    const inv = l.inventario;
+    const sug = inv ? Math.min(falta || l.cantidad, inv.stock) : falta || l.cantidad;
+    const r = await pedirTexto(`¿Cuántos de "${l.nombre}" salen de stock? (pide ${l.cantidad} ${l.unidad || ""})${inv ? `\n\n📦 En el inventario (bodega de materiales) hay ${inv.stock}, costo promedio ${fmt(inv.costo_prom)} c/u: ese costo pasa a esta venta.` : "\n\nNo hay registro en el inventario: sale como stock antiguo (costo $0)."}`, { titulo: "OK stock", valor: String(sug) });
     if (r == null) return;
     const n = Number(String(r).replace(",", "."));
     if (!(n > 0) || n > l.cantidad) return notify(`Cantidad entre 1 y ${l.cantidad}`, "danger");
@@ -237,6 +239,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       <span className={`estado estado-${tono}`}>{txt}</span>
                       {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
                       {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}</div>}
+                      {l.inventario && ["por_comprar", "parcial"].includes(l.estado) && !soloVer && <div className="mini" style={{ color: "var(--accent)" }} title="Material comprado para el inventario (bodega de materiales): úsalo con OK stock">📦 en inventario: {l.inventario.stock}</div>}
                       {l.stock > 0 && <div className="mini">{l.stock} de stock{l.stock < l.cantidad ? ` · faltan ${l.cantidad - l.stock}` : ""}{!soloVer && <> · <button className="link mini" onClick={() => quitarStock(l)}>deshacer</button></>}</div>}
                       {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" title="Se cubre con lo que hay en bodega (va en gastos generales: costo $0 para la venta)" onClick={() => okStock(l)}>OK stock</button></div>}
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})

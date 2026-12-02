@@ -12,6 +12,7 @@ const Gasto = sequelize.define("Gasto", {
   empresa: { type: DataTypes.STRING(20), allowNull: true }, // kenott | tactics (cada empresa tiene sus gastos)
   iva: { type: DataTypes.DECIMAL(14, 2), allowNull: true }, // IVA de la factura del gasto (crédito fiscal); el monto es el total
   comprobante: { type: DataTypes.STRING(100), allowNull: true },
+  origen: { type: DataTypes.STRING(150), allowNull: true }, // de dónde vino: factura (línea), documento como gasto o manual
   creado_por: { type: DataTypes.STRING(100), allowNull: true },
 }, { tableName: "gastos", timestamps: true });
 

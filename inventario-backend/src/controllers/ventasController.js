@@ -182,6 +182,8 @@ const resumenVenta = async (venta) => {
   // Lo realmente comprado: compras recibidas (con su factura o boleta); las pedidas aún pueden cambiar
   const recibidas = ordenes.filter((o) => o.estado === "recibida");
   const compras_real = recibidas.reduce((s, o) => s + Number(o.subtotal), 0);
+  // Lo que salió del inventario (bodega de materiales) también es costo de la venta
+  const inventario = (venta.items || []).reduce((s, x) => s + (x.stock?.inventario ? Number(x.stock.cantidad) * (Number(x.stock.costo_unit) || 0) : 0), 0);
   return {
     gastos, ordenes: ordenes.map((o) => ({ id: o.id, numero: o.numero, proveedor_nombre: o.proveedor_nombre, estado: o.estado, subtotal: o.subtotal, estado_pago: o.estado_pago })),
     resumen: {
@@ -190,8 +192,9 @@ const resumenVenta = async (venta) => {
       gastos: redondear(total_gastos),
       utilidad: redondear(margen - total_gastos),
       compras_real: redondear(compras_real),
-      // Utilidad con lo que realmente se compró (si ya hay órdenes de compra)
-      utilidad_real: recibidas.length ? redondear(Number(venta.subtotal) - compras_real - total_gastos) : null,
+      inventario: redondear(inventario),
+      // Utilidad con lo que realmente se compró (si ya hay órdenes de compra) y lo que salió del inventario
+      utilidad_real: recibidas.length || inventario ? redondear(Number(venta.subtotal) - compras_real - inventario - total_gastos) : null,
     },
   };
 };
@@ -478,6 +481,8 @@ async function datosCuadro(venta) {
   ]);
   const prodMap = new Map(productos.map((p) => [p.id, p]));
   const estados = CC.estadoLineas(venta.items, ordenesFull);
+  // Lo que hay en el inventario (bodega de materiales) de cada producto de la venta: para "OK stock"
+  const enInventario = await require("../services/inventario").existencias(ids.filter(Boolean)).catch(() => new Map());
 
   const lineas = venta.items.map((i, indice) => {
     const prov = i.proveedor ? normProv(i.proveedor) : CC.SIN;
@@ -493,6 +498,7 @@ async function datosCuadro(venta) {
       // Se muestra lo que pidió el cliente; el producto del catálogo queda como referencia (precios)
       indice, producto_id: i.producto_id, codigo: i.codigo, nombre: descCliente(i), nombre_catalogo: i.nombre, caso: i.caso || null, unidad: i.unidad, cantidad: Number(i.cantidad),
       complemento_de: i.complemento_de || null,
+      inventario: enInventario.get(Number(i.producto_id))?.stock > 0 ? { stock: enInventario.get(Number(i.producto_id)).stock, costo_prom: enInventario.get(Number(i.producto_id)).costo_prom } : null,
       cotizar_ref: i.cotizar_ref || null, // por cotizar u otro proveedor: precio de referencia del proveedor que tenía
       proveedor: prov, compra_unit: Number(i.costo), total_compra: redondear(totalCompra),
       venta_unit: Number(i.precio), total_venta: redondear(totalVenta),
@@ -1013,10 +1019,21 @@ const marcarStock = handler(async (req, res) => {
     if (!i) throw new ErrorNegocio("Línea no encontrada", 404);
     if (cantidad > Number(i.cantidad)) throw new ErrorNegocio(`La línea pide ${i.cantidad}: no puede salir más de stock`);
     const antes = Number(i.stock?.cantidad) || 0;
-    if (cantidad > 0) items[k] = { ...i, stock: { cantidad, fecha: new Date().toISOString(), por: firma(req) } };
+    // Si el producto está en el inventario (bodega de materiales), sale de ahí con su costo promedio;
+    // si no hay registro en el inventario, es stock antiguo: costo $0 (ya estaba en gastos generales)
+    let inv = null;
+    if (cantidad > 0 && i.producto_id) {
+      const ex = (await require("../services/inventario").existencias([Number(i.producto_id)])).get(Number(i.producto_id));
+      const disponible = (ex?.stock || 0) + (i.stock?.inventario ? antes : 0);
+      if (disponible > 0) {
+        if (cantidad > disponible + 1e-9) throw new ErrorNegocio(`En el inventario hay ${disponible} de ${i.nombre}: marca ${disponible} o menos (o gerencia ajusta el inventario)`);
+        inv = { inventario: true, costo_unit: ex.costo_prom };
+      }
+    }
+    if (cantidad > 0) items[k] = { ...i, stock: { cantidad, fecha: new Date().toISOString(), por: firma(req), ...(inv || {}) } };
     else { const { stock, ...resto } = i; items[k] = resto; } // eslint-disable-line no-unused-vars
     await v.update({ items, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
-    await HistorialVenta.anotar(v, "paso", `${i.nombre}: ${cantidad ? `${cantidad} de ${i.cantidad} desde stock (costo $0, va en gastos generales)` : `ya no sale de stock (eran ${antes})`}`, req, t);
+    await HistorialVenta.anotar(v, "paso", `${i.nombre}: ${cantidad ? (inv ? `${cantidad} de ${i.cantidad} desde el inventario (costo $${inv.costo_unit} c/u)` : `${cantidad} de ${i.cantidad} desde stock antiguo (costo $0, va en gastos generales)`) : `ya no sale de stock (eran ${antes})`}`, req, t);
   });
   res.json({ ok: true });
 });

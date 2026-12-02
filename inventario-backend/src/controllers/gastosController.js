@@ -45,16 +45,20 @@ const getGastos = handler(async (req, res) => {
   const gastos = await Gasto.findAll({ where, order: [["fecha", "DESC"], ["id", "DESC"]] });
   const ventas = await Venta.findAll({ where: { id: [...new Set(gastos.map((g) => g.venta_id).filter(Boolean))] }, attributes: ["id", "numero", "cliente_nombre"] });
   const vMap = new Map(ventas.map((v) => [v.id, v]));
+  // Gastos con su documento (factura o boleta) para verlo con 📎
+  const conDoc = new Set((await require("../models/DocumentoCompra").findAll({ where: { gasto_id: gastos.map((g) => g.id) }, attributes: ["gasto_id"], raw: true })).map((d) => d.gasto_id));
   res.json({
     ok: true,
-    data: gastos.map((g) => ({ ...g.toJSON(), venta_numero: vMap.get(g.venta_id)?.numero || null, venta_cliente: vMap.get(g.venta_id)?.cliente_nombre || null })),
+    data: gastos.map((g) => ({ ...g.toJSON(), con_documento: conDoc.has(g.id), venta_numero: vMap.get(g.venta_id)?.numero || null, venta_cliente: vMap.get(g.venta_id)?.cliente_nombre || null })),
   });
 });
 
 const crearGasto = handler(async (req, res) => {
   const d = await datos({ tipo: "general", ...req.body });
   if (!d.monto) throw new ErrorNegocio("Indica el monto");
-  const g = await Gasto.create({ ...d, creado_por: firma(req) });
+  await require("../services/duplicados").revisarDuplicado(req.body, { monto: d.monto, comprobante: d.comprobante, empresa: d.empresa });
+  const v = d.venta_id ? await Venta.findByPk(d.venta_id, { attributes: ["numero"] }) : null;
+  const g = await Gasto.create({ ...d, origen: String(req.body?.origen || (v ? `Manual · ${v.numero}` : "Manual")).slice(0, 150), creado_por: firma(req) });
   res.status(201).json({ ok: true, data: g });
 });
 
@@ -72,4 +76,26 @@ const eliminarGasto = handler(async (req, res) => {
   res.json({ ok: true, message: "Gasto eliminado" });
 });
 
-module.exports = { getGastos, crearGasto, actualizarGasto, eliminarGasto, TIPOS };
+// GET /api/gastos/resumen?mes=YYYY-MM&empresa=   Resumen del mes: gastos de ventas, gastos generales e inventario
+const resumen = handler(async (req, res) => {
+  const mes = /^\d{4}-\d{2}$/.test(req.query.mes || "") ? req.query.mes : new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 7);
+  const [y, m] = mes.split("-").map(Number);
+  const desde = `${mes}-01`, hasta = `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  const emp = ["kenott", "tactics"].includes(req.query.empresa) ? { empresa: req.query.empresa } : {};
+  const gastos = await Gasto.findAll({ where: { fecha: { [Op.between]: [desde, hasta] }, ...emp }, raw: true });
+  const suma = (lista) => ({ n: lista.length, monto: Math.round(lista.reduce((a, g) => a + Number(g.monto), 0)), iva: Math.round(lista.reduce((a, g) => a + Number(g.iva || 0), 0)) });
+  const OrdenCompra = require("../models/OrdenCompra");
+  const inv = await OrdenCompra.findAll({ where: { destino: "inventario", estado: "recibida", fecha_factura: { [Op.between]: [desde, hasta] }, ...emp }, attributes: ["subtotal", "iva", "total"], raw: true });
+  const mov = await require("../services/inventario").movimientos();
+  const usado = mov.filter((x) => x.tipo === "salida" && String(x.fecha) >= desde && String(x.fecha) <= hasta).reduce((a, x) => a + x.cantidad * x.costo_unit, 0);
+  const ex = await require("../services/inventario").existencias();
+  const de_venta = suma(gastos.filter((g) => g.venta_id)), generales = suma(gastos.filter((g) => !g.venta_id));
+  res.json({ ok: true, data: {
+    mes, de_venta, generales,
+    inventario: { n: inv.length, compras: Math.round(inv.reduce((a, o) => a + Number(o.subtotal), 0)), iva: Math.round(inv.reduce((a, o) => a + Number(o.iva || 0), 0)),
+      usado: Math.round(usado), valor_bodega: [...ex.values()].reduce((a, x) => a + x.valor, 0) },
+    iva_credito: de_venta.iva + generales.iva + Math.round(inv.reduce((a, o) => a + Number(o.iva || 0), 0)),
+  } });
+});
+
+module.exports = { getGastos, crearGasto, actualizarGasto, eliminarGasto, resumen, TIPOS };

@@ -7,7 +7,8 @@ const { vigentesPorProveedor, normProv, REFERENCIA } = require("./precios");
 // Cantidad de la línea que se cubre con stock de bodega (comprado antes, va en gastos generales: costo $0 para la venta)
 const stockDe = (i) => Math.min(Number(i?.stock?.cantidad) || 0, Number(i?.cantidad) || 0);
 // Costo de compra de la venta: lo de stock no suma
-const costoItems = (items) => (items || []).reduce((s, x) => s + Number(x.costo || 0) * Math.max(0, Number(x.cantidad || 0) - stockDe(x)), 0);
+// Lo que sale del inventario (bodega de materiales) cuesta su costo promedio; el stock antiguo (sin inventario) cuesta $0
+const costoItems = (items) => (items || []).reduce((s, x) => s + Number(x.costo || 0) * Math.max(0, Number(x.cantidad || 0) - stockDe(x)) + stockDe(x) * (Number(x.stock?.costo_unit) || 0), 0);
 
 const TOLERANCIA = 0.10; // "Menos proveedores": se junta en un proveedor si cuesta hasta 10% más que el más barato
 const SIN = "SIN PROVEEDOR";
