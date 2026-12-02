@@ -1590,7 +1590,26 @@ const internaSimple = handler(async (req, res) => {
   res.json({ ok: true, data: { venta: { numero: venta.numero, cliente: venta.cliente_nombre, empresa: venta.empresa, id_solicitud: venta.id_solicitud, orden_compra_cliente: venta.orden_compra_cliente }, ...r } });
 });
 
+// PUT /api/ventas/:id/fecha  { fecha, motivo }   (gerencia) Fecha de la venta: define el mes en que se ve (cierre de mes).
+// No toca el IVA: el débito va por la fecha de cada factura emitida y el crédito por la fecha de cada factura de compra.
+const cambiarFecha = handler(async (req, res) => {
+  const f = String(req.body?.fecha || "").trim();
+  const motivo = String(req.body?.motivo || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || isNaN(new Date(f))) throw new ErrorNegocio("Fecha inválida (AAAA-MM-DD)");
+  if (!motivo) throw new ErrorNegocio("Indica el motivo");
+  await sequelize.transaction(async (t) => {
+    const v = await Venta.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+    const antes = String(v.fecha).slice(0, 10);
+    if (antes === f) return;
+    await v.update({ fecha: f }, { transaction: t });
+    await HistorialVenta.anotar(v, "paso", `Fecha de la venta: ${antes.split("-").reverse().join("-")} → ${f.split("-").reverse().join("-")}`, req, t, motivo);
+  });
+  res.json({ ok: true });
+});
+
 module.exports = {
+  cambiarFecha,
   internaSimple, buscarPrecio, precioLinea, cambiarProducto,
   resumenAnulacion,
   aceptarVenta, confirmarVenta, despacharVenta, entregarVenta, retrocederEtapa, agregarFactura, quitarFactura, listarFacturas, recalcularFacturas, montoConIva, cerrarFacturacion,

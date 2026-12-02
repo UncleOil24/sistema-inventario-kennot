@@ -59,5 +59,6 @@ router.post("/:id/avisos", c.avisoVenta);
 router.put("/:id/documentos/:docId", permite("comercial", "operativo"), c.editarDocumento);
 router.post("/:id/retroceder", soloAdmin, c.retrocederEtapa);
 router.post("/:id/cierre-gerencia", soloAdmin, c.cierreGerencia);
+router.put("/:id/fecha", soloAdmin, c.cambiarFecha);
 
 module.exports = router;

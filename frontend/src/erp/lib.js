@@ -277,3 +277,11 @@ export function estadoCompras(venta, compras = {}) {
   if (venta.etapa === "entregada") return { texto: "✓ Entregada", clase: "ok", accion: "Ver" };
   return { texto: venta.etapa || "—", clase: "neutral", accion: "Ver" };
 }
+
+// Meses para filtrar y cerrar (los últimos 12, del más reciente al más antiguo): [["2026-12", "Diciembre 2026"], ...]
+const NOMBRE_MES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+export function ultimosMeses(n = 12) {
+  const hoy = new Date(); const r = [];
+  for (let k = 0; k < n; k++) { const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); r.push([`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, `${NOMBRE_MES[d.getMonth()]} ${d.getFullYear()}`]); }
+  return r;
+}
