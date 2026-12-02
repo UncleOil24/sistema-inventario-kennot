@@ -362,7 +362,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
               <thead><tr><th></th><th>En la factura</th><th>Cant.</th><th>Neto unit.</th><th className="col-desc">Producto nuestro</th><th>Catálogo hoy</th>{res.orden && <th>vs compra</th>}</tr></thead>
               <tbody>
                 {lineas.map((l) => (
-                  <tr key={l.i} className={l.omitir ? "fila-anulada" : l.alza || l.diferencia ? "fila-alerta" : ""}>
+                  <tr key={l.i} className={l.omitir ? "fila-anulada" : (l.alza && !(Number(l.factor) > 1)) || l.diferencia ? "fila-alerta" : ""}>
                     <td><input type="checkbox" checked={!l.omitir} onChange={(e) => set(l.i, { omitir: !e.target.checked })} title="Incluir" /></td>
                     <td>{l.descripcion}
                       {l.omitir && <div className="aviso-fuera">Queda fuera: su monto y su IVA no se registran. <button className="link" onClick={() => set(l.i, { omitir: false, destino: { tipo: "gasto", gasto_tipo: "general", venta_id: ventaActual } })}>Es un gasto (recupera IVA)</button></div>}<div className="mini">{[l.codigo_proveedor, l.marca, l.unidad].filter(Boolean).join(" · ")}</div>
@@ -417,8 +417,10 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
                     </td>
                     <td className="mini">
                       {esGasto(l) ? (l.destino?.catalogo ? "va al catálogo (sin venta)" : "no va al catálogo") : l.accion === "existente" && l.producto ? (Number(l.producto.precio_compra) > 0 ? <>{fmt(l.producto.precio_compra)} {l.producto.proveedor}
-                        {l.alza && <div style={{ color: "var(--danger)" }}>▲ alza {l.alza}%</div>}
-                        {Number(l.precio_neto) < Number(l.producto.precio_compra) && <div style={{ color: "var(--success)" }}>más barato</div>}</> : <>
+                        {(() => { // Se compara el precio POR UNIDAD (factura ÷ "1 de la factura = N"), no el del pack
+                          const unit = Number(l.precio_neto) / (Number(l.factor) > 0 ? Number(l.factor) : 1), cat = Number(l.producto.precio_compra);
+                          const pct = Math.round((unit / cat - 1) * 100);
+                          return pct > 10 ? <div style={{ color: "var(--danger)" }}>▲ alza {pct}%</div> : unit < cat * 0.99 ? <div style={{ color: "var(--success)" }}>más barato</div> : null; })()}</> : <>
                         <span style={{ color: "var(--success)" }}>sin precio en el catálogo: se llena con esta factura</span>
                         {gerencia && <div><button className="link mini" onClick={() => setVerPrecios(l.producto)}>ver precios de N° {l.producto.codigo}</button></div>}
                         {(() => { const par = (l.candidatos || []).find((c) => c.id !== l.producto.id && Number(c.precio_compra) > 0); return par ? <div className="aviso-parecido">Parecido con precio: N° {par.codigo} {par.nombre} {fmt(par.precio_compra)} <button className="link mini" onClick={() => set(l.i, { producto: par, calce: "exacto", renombrar: undefined })}>usar este</button></div> : null; })()}
