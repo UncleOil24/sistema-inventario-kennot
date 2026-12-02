@@ -510,7 +510,7 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
   const [repartirAbierto, setRepartirAbierto] = useState(false);
   const [registrarPrecios, setRegistrarPrecios] = useState(true);
   const [factura, setFactura] = useState(orden.documento || "");
-  const [fact, setFact] = useState({ fecha_factura: orden.fecha_factura || "", fecha_vencimiento: orden.fecha_vencimiento || "", empresa: orden.empresa || "", tipo_pago: orden.tipo_pago || "credito_proveedor" });
+  const [fact, setFact] = useState({ fecha_factura: orden.fecha_factura || "", fecha_vencimiento: orden.fecha_vencimiento || "", empresa: orden.empresa || "", tipo_pago: orden.tipo_pago || "credito_empresa" });
   const guardarFactura = () => accion(
     () => api(`/ordenes-compra/${orden.id}/factura`, { method: "PUT", body: { documento: factura, fecha_factura: fact.fecha_factura || undefined, fecha_vencimiento: fact.fecha_vencimiento || undefined, empresa: fact.empresa || null, tipo_pago: fact.tipo_pago } }),
     factura ? "✓ Factura del proveedor guardada" : "✓ Guardado"

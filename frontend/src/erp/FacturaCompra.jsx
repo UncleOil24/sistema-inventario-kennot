@@ -125,7 +125,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, notify, on
       setEnc({
         proveedor: e.proveedor || orden?.proveedor_nombre || "", documento: e.numero_documento || "", fecha: e.fecha || hoyISO(),
         neto: r.totales.neto, iva: r.totales.iva, total: r.control.precios_incluyen_iva && r.control.total_documento ? r.control.total_documento : r.totales.total,
-        orden_id: orden?.id || "", empresa: e.empresa_documento || orden?.empresa || gasto?.empresa || "", razon_social: e.razon_social, rut: e.rut, tipo_pago: orden?.tipo_pago || "contado",
+        orden_id: orden?.id || "", empresa: e.empresa_documento || orden?.empresa || gasto?.empresa || "", razon_social: e.razon_social, rut: e.rut, tipo_pago: orden?.tipo_pago || "credito_empresa",
       });
       const items = (r.orden_items || []).map((x) => ({ ...x, clave: `o${x.k}` }));
       // Se conectan solas con la compra (la elegida o la abierta de este proveedor para esta venta)
