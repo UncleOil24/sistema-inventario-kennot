@@ -446,8 +446,12 @@ export function presentacionParaEnviar(l, reparto) {
 // - Si la descripción trae la presentación (5 LT, 2,23 M2…) y calza con la unidad, se pone el factor.
 // Palabras que identifican el producto (sin tildes, sin relleno): "MAD-GUARDAPOLVO RODON FINGER 3/4" → GUARDAPOLVO, RODON, FINGER, 3/4
 const RELLENO = new Set(["DE", "DEL", "CON", "PARA", "SIN", "LOS", "LAS", "UNA", "UND", "UNID", "UNIDAD", "MM", "MT", "MTS", "CM", "KG", "LT", "X"]);
+// Sinónimos de ferretería (se comparan como la misma palabra) y plurales (ABRAZADERAS = ABRAZADERA)
+const SINONIMOS = { MARCO: "ARCO", HUINCHA: "CINTA", TAPE: "CINTA", TEIPE: "CINTA", CANERIA: "TUBERIA", CANO: "TUBO", TUBOS: "TUBO", LLAVE: "LLAVE", VALVULA: "LLAVE",
+  PERNO: "PERNO", TORNILLO: "TORNILLO", BROCA: "BROCA", ESCOBA: "ESCOBILLON", HUINCHAS: "CINTA", CEMENTO: "CEMENTO", PEGAMENTO: "ADHESIVO", ADHESIVO: "ADHESIVO", MANGUERA: "MANGUERA", SILICONA: "SELLANTE", SELLADOR: "SELLANTE", TEFLON: "TEFLON" };
+const canon = (w) => { const b = w.length > 4 && /[A-Z]S$/.test(w) && !/\d/.test(w) ? w.replace(/ES$/, (m, i) => (/[LNRD]ES$/.test(w) ? "" : "E")).replace(/S$/, "") : w; return SINONIMOS[w] || SINONIMOS[b] || b; };
 const palabrasDe = (t) => sinTildes(String(t || "")).toUpperCase().replace(/[^A-Z0-9/.,]+/g, " ").split(" ")
-  .filter((w) => w && !RELLENO.has(w) && (w.length >= 3 || /\d/.test(w)));
+  .filter((w) => w && !RELLENO.has(w) && (w.length >= 3 || /\d/.test(w))).map(canon);
 // Qué tanto se parece la línea del documento a una línea del pedido o de la venta: palabras en común, y mucho más
 // si coincide la primera palabra de lo pedido (lo que es: GUARDAPOLVO no es JUNQUILLO aunque ambos sean "pino finger 3/4")
 function parecidoA(desc, nombre) {
@@ -536,7 +540,8 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
               const extra = x.recibido > 0 ? ` (ya llegaron ${x.recibido} en ${x.en_compra.filter((c) => c.recibida).map((c) => c.numero).join(", ")})` : x.en_compra?.length ? ` (pedido en ${x.en_compra.map((c) => c.numero).join(", ")})` : "";
               const fila = u.length ? ` — en fila ${u.map((z) => z.fila).join(", ")}` : "";
               const resto = (u.length || x.recibido > 0) && quedan > 0 ? ` · quedan ${quedan}` : "";
-              return `${hecho(o) ? "✓ " : ""}${x.etiqueta}: ${x.nombre} · ${x.cantidad} ${x.unidad || ""}${extra}${resto}${fila}`; };
+              const tag = String(x.clave).startsWith("v") && !(x.recibido > 0) && !x.en_compra?.length && !u.length ? " · [por comprar]" : String(x.clave).startsWith("q") ? " · [pedido, por llegar]" : "";
+              return `${hecho(o) ? "✓ " : ""}${x.etiqueta}: ${x.nombre} · ${x.cantidad} ${x.unidad || ""}${extra}${resto}${tag}${fila}`; };
             const pend = todos.filter((o) => !hecho(o)), listos = todos.filter(hecho);
             return <>
               {[...new Set(pend.map((o) => o.x.grupo || ""))].map((g) => {

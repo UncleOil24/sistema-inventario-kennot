@@ -302,7 +302,10 @@ const getDashboard = handler(async (req, res) => {
       if (v && v.estado === "anulada") continue;
       const provs = [...new Set(os.map((o) => o.proveedor_nombre))].join(", ");
       const viejo = Math.min(...os.map((o) => dias(o.fecha)));
-      tareas.push(v ? { tipo: "recibir", urgencia: 1, texto: `${v.numero} · ${v.cliente_nombre || "cliente"}: ${os.length} pedido(s) por recibir`, detalle: `${provs} · el más antiguo ${cuando(viejo)}`, vista: "ventas", id: v.id, boton: "Gestionar" }
+      // Borrador de una semana o más: probablemente olvidado (se pidió, se compró en otro lado o sobra)
+      const olvidado = viejo <= -7;
+      tareas.push(v ? { tipo: "recibir", urgencia: olvidado ? 0 : 1, texto: olvidado ? `${v.numero} · ${v.cliente_nombre || "cliente"}: ⏳ ${os.length} compra(s) en borrador hace ${-viejo} días` : `${v.numero} · ${v.cliente_nombre || "cliente"}: ${os.length} pedido(s) por recibir`,
+        detalle: olvidado ? `${provs} · ¿se pidió, se compró en otro lado o se descarta?` : `${provs} · el más antiguo ${cuando(viejo)}`, vista: "ventas", id: v.id, boton: "Gestionar" }
         : { tipo: "recibir", urgencia: 2, texto: `Compras sin venta: ${os.length} por recibir`, detalle: provs, vista: "compras", boton: "Ver compras" });
     }
   }
