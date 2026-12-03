@@ -37,15 +37,25 @@ const guardarPendiente = (file) => {
 };
 
 // Precio de una factura al catálogo: historial con la fecha de la factura, reglas de siempre y aviso de alza (> 10%)
-async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cantidad, unidad, descripcion, marca, calce, origen, usuario, motivo }, t) {
+async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cantidad, unidad, descripcion, marca, calce, origen, usuario, motivo, confirmado }, t) {
   const antes = Number(p.precio_compra) || 0;
   // Nombre de relleno (OTROS, COTIZAR…): no es un proveedor, su precio no va al catálogo
   if (require("../services/precios").esGenerico(proveedor)) return { antes, despues: antes, alza: null };
+  // Freno: precio mucho menor (menos de 40%) o mucho mayor (más de 2,5 veces) que el actual. Ej.: precio por metro guardado en un rollo de 25 m.
+  // Sin confirmación no se aplica (queda el aviso en REVISAR); confirmado, se aplica y queda anotado quién y por qué.
+  const raro = antes > 0 && (precio < antes * 0.4 || precio > antes * 2.5);
+  if (raro && !confirmado) {
+    const aviso = `⚠ PRECIO DUDOSO ${pesos(precio)} en ${documento || "factura"} ${proveedor} (actual ${pesos(antes)}): no se aplicó`;
+    await p.update({ revisar: [aviso, p.revisar].filter(Boolean).join(" | ").slice(0, 1000) }, { transaction: t });
+    return { antes, despues: antes, alza: null, dudoso: { codigo: p.codigo, nombre: p.nombre, antes, precio: Math.round(precio), proveedor } };
+  }
+  if (raro) await registrar({ usuario, tabla: "productos", registro_id: p.id, campo: "precio_confirmado", antes: String(antes), despues: String(Math.round(precio)), motivo: `Cambio grande confirmado: ${String(confirmado).slice(0, 200)}` }, t);
   await PrecioProveedor.create({
     producto_id: p.id, proveedor, precio: Math.round(precio), fecha: fecha || hoyISO(), documento, cantidad: cantidad || null, unidad: unidad || null,
     descripcion_proveedor: descripcion || null, marca: marca || null, calce: calce && calce !== "sin_producto" ? calce : null, origen, creado_por: usuario,
   }, { transaction: t });
   await recalcular(p, { t, usuario, motivo });
+  await preciosDeFormatos(p, { proveedor, precio, fecha, documento, origen, usuario }, t);
   let alza = null;
   if (antes > 0 && precio > antes * (1 + ALZA)) {
     const pct = Math.round((precio / antes - 1) * 100);
@@ -55,6 +65,24 @@ async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cant
     await registrar({ usuario, tabla: "productos", registro_id: p.id, campo: "alza", antes: String(antes), despues: String(Math.round(precio)), motivo: `Alza ${pct}% en ${documento || "factura"} de ${proveedor}` }, t);
   }
   return { antes, despues: Number(p.precio_compra) || 0, alza };
+}
+
+// Mismo producto en otros formatos (por metro / rollo 25 m / rollo 100 m, enlazados con "formato_de" en el catálogo):
+// su precio se calcula con la misma factura según la medida de cada uno (precio por metro × metros del formato)
+async function preciosDeFormatos(p, { proveedor, precio, fecha, documento, origen, usuario }, t) {
+  const { medidaDe } = require("../services/medida");
+  const base = p.formato_de || p.id;
+  const grupo = await Producto.findAll({ where: { activo: true, [Op.or]: [{ id: base }, { formato_de: base }], id: { [Op.ne]: p.id } }, transaction: t });
+  if (!grupo.length) return;
+  const mp = medidaDe(p.nombre);
+  if (!mp) return;
+  for (const q of grupo) {
+    const mq = medidaDe(q.nombre);
+    if (!mq || mq.u !== mp.u) continue;
+    const pq = Math.round((precio / mp.n) * mq.n);
+    await PrecioProveedor.create({ producto_id: q.id, proveedor, precio: pq, fecha: fecha || hoyISO(), documento, descripcion_proveedor: `Calculado desde N° ${p.codigo} (${mp.n} ${mp.u} a ${pesos(precio)})`, origen, creado_por: usuario }, { transaction: t });
+    await recalcular(q, { t, usuario, motivo: `Formato de N° ${p.codigo}: ${documento || "factura"} ${proveedor}` });
+  }
 }
 
 // POST /api/ordenes-compra/factura/archivo   { token } → ¿sigue guardado?  |  archivo o { bandeja_id } → nuevo token (sin volver a leer)
@@ -535,8 +563,9 @@ const registrarFactura = handler(async (req, res) => {
       yaPrecio.add(kp);
       const r = await precioDesdeFactura(p, {
         proveedor: ficha.nombre, precio: Number(l.precio), fecha, documento: doc, cantidad: l.cantidad, unidad: l.unidad,
-        descripcion: l.descripcion, marca: l.marca, calce: l.calce, origen, usuario, motivo: `${doc} ${ficha.nombre} (${orden.numero})`,
+        descripcion: l.descripcion, marca: l.marca, calce: l.calce, origen, usuario, motivo: `${doc} ${ficha.nombre} (${orden.numero})`, confirmado: l.precio_confirmado,
       }, t);
+      if (r.dudoso) { (resumen.dudosos = resumen.dudosos || []).push(r.dudoso); continue; }
       resumen.precios++;
       if (r.antes !== r.despues) resumen.cambios_precio.push({ codigo: p.codigo, nombre: p.nombre, antes: r.antes, despues: r.despues, proveedor: p.proveedor });
       if (r.alza) resumen.alzas.push(r.alza);

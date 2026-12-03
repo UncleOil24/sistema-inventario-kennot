@@ -186,7 +186,7 @@ const getProducto = handler(async (req, res) => {
   res.json({ ok: true, data: vista(req, await getParametros())(producto) });
 });
 
-const CAMPOS_EDITABLES = ["codigo", "nombre", "categoria", "unidad", "activo", "certificacion", "ficha_tecnica", "modelo_equivalente", "contenido"];
+const CAMPOS_EDITABLES = ["codigo", "nombre", "categoria", "unidad", "activo", "certificacion", "ficha_tecnica", "modelo_equivalente", "contenido", "formato_de"];
 const unidadValida = (u) => {
   const n = normalizarUnidad(u);
   if (!n) throw new ErrorNegocio(`Unidad "${u}" no válida. Usa una de: ${UNIDADES.join(", ")}`);
@@ -309,6 +309,7 @@ const actualizarProducto = handler(async (req, res) => {
       if (c === "unidad") v = String(v || "") === String(p.unidad || "") ? p.unidad : unidadValida(v); // una unidad por revisar se puede dejar igual
       if (["certificacion", "ficha_tecnica", "modelo_equivalente"].includes(c)) v = String(v || "").trim() || null;
       if (c === "contenido") { v = Math.round(Number(v) || 0); v = v > 1 ? v : null; if (String(v ?? "") === String(p.contenido ?? "")) continue; }
+      if (c === "formato_de") { v = Number(v) || null; if (v === p.id) v = null; }
       if (String(v ?? "") !== String(p[c] ?? "")) cambios[c] = v;
     }
     for (const [campo, v] of Object.entries(cambios)) {
@@ -431,9 +432,43 @@ const desconfirmarPrecio = handler(async (req, res) => {
 // GET /api/productos/unidades
 const getUnidades = (req, res) => res.json({ ok: true, data: UNIDADES });
 
+// GET /api/productos/repetidos   (gerencia) Productos activos con el mismo nombre (misma descripción normalizada), para unirlos
+const getRepetidos = handler(async (req, res) => {
+  const ps = await Producto.findAll({ where: { activo: true }, attributes: ["id", "codigo", "nombre", "unidad", "categoria", "precio_compra", "proveedor"], raw: true });
+  const grupos = new Map();
+  for (const p of ps) { const k = [...tokens(p.nombre)].sort().join(" "); if (!k) continue; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
+  res.json({ ok: true, data: [...grupos.values()].filter((g) => g.length > 1).map((g) => g.sort((a, b) => (a.codigo || 0) - (b.codigo || 0))) });
+});
+
+// GET /api/productos/revisar-unidades   (gerencia) Productos que por el nombre son caja, bolsa o paquete pero tienen unidad UNIDAD
+const getRevisarUnidades = handler(async (req, res) => {
+  const ps = await Producto.findAll({ where: { activo: true }, attributes: ["id", "codigo", "nombre", "unidad", "contenido"], raw: true });
+  const re = /\b(CAJA|BOLSA|PAQUETE|PAQ|PACK|DISPLAY)\b/;
+  const data = ps.map((p) => { const m = String(p.nombre || "").toUpperCase().match(re); return m && /^(UNIDAD|UN|UND|UNID|U)?$/i.test(String(p.unidad || "").trim()) ? { ...p, sugerida: { PAQ: "PACK", PAQUETE: "PACK", DISPLAY: "CAJA" }[m[1]] || m[1] } : null; }).filter(Boolean);
+  res.json({ ok: true, data });
+});
+
+// POST /api/productos/corregir-unidades  { cambios: [{ id, unidad }] }  (gerencia)
+const corregirUnidades = handler(async (req, res) => {
+  const cambios = (req.body?.cambios || []).filter((c) => Number(c.id) && String(c.unidad || "").trim());
+  let n = 0;
+  await sequelize.transaction(async (t) => {
+    for (const c of cambios) {
+      const p = await Producto.findByPk(Number(c.id), { transaction: t, lock: t.LOCK.UPDATE });
+      if (!p) continue;
+      const nueva = String(c.unidad).trim().toUpperCase().slice(0, 30);
+      if (nueva === p.unidad) continue;
+      await registrar({ usuario: firma(req), tabla: "productos", registro_id: p.id, campo: "unidad", antes: p.unidad, despues: nueva, motivo: "Revisión de unidades (caja / bolsa / paquete)" }, t);
+      await p.update({ unidad: nueva }, { transaction: t });
+      n++;
+    }
+  });
+  res.json({ ok: true, data: { cambiados: n } });
+});
+
 module.exports = {
   getLlenados,
-  getSimilares, fusionar, getUnidades,
+  getSimilares, fusionar, getUnidades, getRepetidos, getRevisarUnidades, corregirUnidades,
   limiteAntiguo,
   getProductos, getCategorias, getResumen, getProducto, crearProducto, actualizarProducto, eliminarProducto,
   getPrecios, agregarPrecio, descartarPrecio, confirmarPrecio, desconfirmarPrecio, vista,

@@ -12,11 +12,14 @@ router.get("/unidades", c.getUnidades);
 router.get("/exportar/para-cotizar", c.exportarParaCotizar);
 router.get("/exportar/consolidado", catalogoPrecios, c.exportarConsolidado);
 router.get("/exportar/planilla", soloAdmin, c.exportarPlanilla);
+router.get("/repetidos", soloAdmin, c.getRepetidos);
+router.get("/revisar-unidades", soloAdmin, c.getRevisarUnidades);
 router.get("/:id", c.getProducto);
 router.post("/", c.crearProducto);
 router.put("/:id", soloAdmin, c.actualizarProducto); // editar el catálogo: solo gerencia
 router.delete("/:id", soloAdmin, c.eliminarProducto);
 router.post("/:id/fusionar", soloAdmin, c.fusionar);
+router.post("/corregir-unidades", soloAdmin, c.corregirUnidades);
 
 // Precios (encargado de precios = admin)
 router.get("/:id/precios", catalogoPrecios, c.getPrecios);

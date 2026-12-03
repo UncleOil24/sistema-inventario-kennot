@@ -417,6 +417,32 @@ export function RepartoLinea({ l, onChange }) {
 // --- Presentación de compra (bidón 5 L = 5 litros, rollo 50 m = 50 metros, caja 100 = 100 unidades) ---------------
 const UNIDAD_BASE = (u) => { const t = String(u || "").toUpperCase(); return /^L(T|ITRO)/.test(t) ? "LITRO" : /^M(T|ETRO)/.test(t) && !/^M2|^M3/.test(t) ? "METRO" : /^K(G|ILO)/.test(t) ? "KILO" : /^UN/.test(t) ? "UNIDAD" : t; };
 const factorDe = (l) => (Number(l.factor) > 0 ? Number(l.factor) : 1);
+// Medida de un producto por su nombre (25 M, 25 KG, 20 L, CAJA 100 UN, "X MT" = 1 M)
+const UMED = { M: "M", MT: "M", MTS: "M", MTR: "M", METRO: "M", METROS: "M", KG: "KG", KILO: "KG", KILOS: "KG", L: "L", LT: "L", LTS: "L", LITRO: "L", LITROS: "L", UN: "UN", UND: "UN", UNID: "UN", UNIDAD: "UN", UNIDADES: "UN", "C/U": "UN" };
+export function medidaDe(nombre) {
+  const t = sinTildes(String(nombre || "")).toUpperCase().replace(/\./g, " ").trim();
+  if (/\b(?:X|POR)\s*(?:MT|MTS|MTR|METRO|M)$/.test(t) || /\bPOR METRO\b/.test(t)) return { n: 1, u: "M" };
+  const caja = t.match(/\b(?:CAJA|BOLSA|PACK|PAQUETE|PAQ|DISPLAY)\s*(?:DE|X|C\/)?\s*(\d{2,5})\b/);
+  if (caja) return { n: Number(caja[1]), u: "UN" };
+  const todas = [...t.matchAll(/(\d+(?:,\d+)?)\s*(MTS|MTR|METROS|METRO|MT|M|KG|KILOS|KILO|LTS|LT|LITROS|LITRO|L|UNIDADES|UNID|UN)\b/g)];
+  const m = todas[todas.length - 1];
+  return m ? { n: Number(m[1].replace(",", ".")), u: UMED[m[2]] } : null;
+}
+// Factura en metros/kilos/litros/unidades y producto del catálogo con medida mayor (rollo 25 m, caja 100 un): "25 de la factura = 1"
+// Precio por unidad del catálogo muy distinto al actual (menos del 40% o más de 2,5 veces): se frena hasta convertir o confirmar
+export function precioDudoso(l) {
+  if (l.omitir || l.accion !== "existente" || !l.producto || l.precio_confirmado) return null;
+  const cat = Number(l.producto.precio_compra) || 0, f = Number(l.factor) > 0 ? Number(l.factor) : 1;
+  const unit = (Number(l.precio_neto) || 0) / f;
+  if (!cat || !unit) return null;
+  const r = unit / cat;
+  return r < 0.4 || r > 2.5 ? { unit, cat, r } : null;
+}
+export function sugerenciaMedida(l, producto) {
+  const uf = UMED[String(l.unidad || "").trim().toUpperCase().replace(/\.$/, "")];
+  const mp = producto && medidaDe(producto.nombre);
+  return uf && mp && mp.u === uf && mp.n > 1 ? { n: mp.n, u: uf } : null;
+}
 // Al elegir "Es para:" una línea del pedido o de la venta: ese producto, y el factor que dice la descripción si calza la unidad
 export function elegirPara(l, item, productos) {
   if (!item) return { para: "", decidir: false };
@@ -436,6 +462,7 @@ export function presentacionParaEnviar(l, reparto) {
   const para = /^[ovc]\d+$/.test(l.para || "") ? { tipo: { o: "orden", v: "venta", c: "complemento" }[l.para[0]], indice: Number(l.para.slice(1)) } : undefined;
   return {
     cantidad: Math.round(cant * f * 1000) / 1000, precio: f !== 1 ? precio / f : precio, aprender, para,
+    precio_confirmado: l.precio_confirmado || undefined,
     presentacion: f !== 1 ? `${cant} × ${f} (${l.descripcion})` : undefined,
     reparto: reparto && f !== 1 ? reparto.map((r) => ({ ...r, cantidad: r.cantidad * f })) : reparto,
   };
@@ -572,12 +599,25 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
       {(() => { const it = items.find((x) => x.clave === l.para); if (!it || !l.descripcion) return null; const pa = parecidoA(l.descripcion, it.nombre);
         return pa.comunes <= 1 && !pa.sustantivo ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ «{it.nombre}» no se parece a esta línea de la factura: revisa «Es para»</div> : null; })()}
       {String(l.para || "").startsWith("c") && <div className="complemento-elegido">★ COMPLEMENTO de «{complementos.find((x) => `c${x.k}` === l.para)?.nombre}»: se agrega a la venta sin precio para el cliente; su costo es de la venta.</div>}
-      {l.accion === "existente" && l.producto && <div style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
-        1 de la factura = <input className="qty-input" style={{ width: 54 }} type="number" min="0.01" step="any" value={l.factor ?? 1} onChange={(e) => onChange({ factor: e.target.value })} /> {u || "un"}
-        {f === 1 && s && <button className="link" onClick={() => onChange({ factor: s.factor })}>usar × {String(s.factor).replace(".", ",")} ({String(s.factor).replace(".", ",")} {s.unidad} según la descripción)</button>}
-        {f !== 1 && <strong style={{ color: "var(--accent)" }}>{cant} × {f} = {cant * f} {u} · {fmt(Math.round((Number(l.precio_neto) || 0) / f))} por {u.toLowerCase() || "unidad"}</strong>}
-        {l.aprendido && <span title="Lo recordó de una factura anterior de este proveedor">· aprendido</span>}
-      </div>}
+      {l.accion === "existente" && l.producto && (() => {
+        // Sentido: "1 de la factura = N del catálogo" (1 pack = 12 cintas) o "N de la factura = 1 del catálogo" (100 tornillos = 1 caja; 25 m = 1 rollo)
+        const inv = l.factor_modo === "inv" || (l.factor_modo !== "dir" && f < 1);
+        const nInv = l.factor_n ?? (f < 1 ? Math.round((1 / f) * 1000) / 1000 : "");
+        const sm = l.envase_auto || l.envase_ok ? null : sugerenciaMedida(l, productos.find((x) => x.id === l.producto.id) || l.producto);
+        const usarMedida = () => onChange({ factor_modo: "inv", factor_n: sm.n, factor: 1 / sm.n });
+        const precioU = Math.round((Number(l.precio_neto) || 0) / f);
+        return <div style={{ marginTop: 3 }}>
+          <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+            {inv
+              ? <><input className="qty-input" style={{ width: 60 }} type="number" min="1" step="any" value={nInv} onChange={(e) => { const n = Number(e.target.value); onChange({ factor_modo: "inv", factor_n: e.target.value, factor: n > 0 ? 1 / n : 1 }); }} /> de la factura = 1 {u || "un"}</>
+              : <>1 de la factura = <input className="qty-input" style={{ width: 60 }} type="number" min="0.01" step="any" value={l.factor ?? 1} onChange={(e) => onChange({ factor_modo: "dir", factor: e.target.value })} /> {u || "un"}</>}
+            <button className="link mini" title="Cambiar el sentido de la equivalencia" onClick={() => onChange(inv ? { factor_modo: "dir", factor: 1, factor_n: undefined } : { factor_modo: "inv", factor_n: "", factor: 1 })}>⇄ {inv ? "1 de la factura = varios" : "varios de la factura = 1"}</button>
+          </div>
+          {f === 1 && sm && <button className="btn btn-sm btn-gestionar" style={{ marginTop: 4, whiteSpace: "normal", textAlign: "left", maxWidth: "100%" }} onClick={usarMedida}>usar: {sm.n} {sm.u === "M" ? "metros" : sm.u === "KG" ? "kilos" : sm.u === "L" ? "litros" : "unidades"} de la factura = 1 «{l.producto.nombre.slice(0, 40)}»</button>}
+          {f === 1 && s && !sm && !l.envase_auto && !l.envase_ok && <button className="link" onClick={() => onChange({ factor_modo: "dir", factor: s.factor })}>usar × {String(s.factor).replace(".", ",")} ({String(s.factor).replace(".", ",")} {s.unidad} según la descripción)</button>}
+          {f !== 1 && <div><strong style={{ color: "var(--accent)" }}>{String(cant).replace(".", ",")} de la factura = {String(Math.round(cant * f * 1000) / 1000).replace(".", ",")} {u} · {fmt(Number(l.precio_neto) || 0)} c/u → <span style={{ fontSize: "1.1em" }}>{fmt(precioU)} por {u.toLowerCase() || "unidad"}</span></strong></div>}
+          {l.aprendido && <span title="Lo recordó de una factura anterior de este proveedor">· aprendido</span>}
+        </div>; })()}
       {(() => { const it0 = items.find((x) => x.clave === l.para) || (l.producto && items.find((x) => x.producto_id === l.producto.id)); if (!it0) return null; const c = Math.round(cant * f * 1000) / 1000;
         // Lo que ya llegó en otra compra se descuenta: se compara con lo que falta
         const it = it0.recibido > 0 && it0.recibido < it0.cantidad ? { ...it0, cantidad: Math.round((it0.cantidad - it0.recibido) * 1000) / 1000 } : it0;
