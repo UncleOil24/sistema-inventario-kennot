@@ -59,9 +59,18 @@ const getOrdenes = handler(async (req, res) => {
   // Costo cotizado (el de la cotización al cotizar) para comparar con lo comprado; solo quien ve costos
   if (require("../middlewares/auth").veCostos(req)) {
     const cotIds = ventas.map((x) => x.cotizacion_id).filter(Boolean);
-    const cots = cotIds.length ? await require("../models/Cotizacion").findAll({ where: { id: cotIds }, attributes: ["id", "costo_total"], raw: true }) : [];
-    const cc = new Map(cots.map((c) => [c.id, Number(c.costo_total) || 0]));
-    for (const x of ventas) x.costo_cotizado = cc.get(x.cotizacion_id) || Number(x.costo_total) || 0;
+    const cots = cotIds.length ? await require("../models/Cotizacion").findAll({ where: { id: cotIds }, attributes: ["id", "costo_total", "items"], raw: true }) : [];
+    const cc = new Map(cots.map((c) => [c.id, c]));
+    // Gastos de cada venta (para la utilidad real)
+    const gs = await require("../models/Gasto").findAll({ where: { venta_id: ventas.map((x) => x.id) }, attributes: ["venta_id", "monto", "iva"], raw: true });
+    for (const x of ventas) {
+      const c = cc.get(x.cotizacion_id);
+      x.costo_cotizado = Number(c?.costo_total) || Number(x.costo_total) || 0;
+      // Líneas de la cotización sin costo: el cotizado queda corto y no sirve para comparar
+      x.cotizado_sin_precio = c ? (c.items || []).filter((i) => !(Number(i.costo) > 0) && Number(i.cantidad) > 0).length : 0;
+      x.costo_proyectado = Number(x.costo_total) || 0; // lo que hoy dicen los cuadros de compra
+      x.gastos_neto = Math.round(gs.filter((g) => g.venta_id === x.id).reduce((a, g) => a + Number(g.monto) - Number(g.iva || 0), 0));
+    }
   }
   for (const x of ventas) { delete x.costo_total; if (!x.costo_cotizado) delete x.cotizacion_id; }
   // Ventas con todo el material comprado que falta confirmar como "productos listos" (se confirma desde Compras)
