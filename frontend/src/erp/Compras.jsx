@@ -108,7 +108,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th colSpan={3}>Venta y cliente</th><th>Órdenes de compra</th><th>Total compras</th><th>Estado de compras</th><th></th></tr></thead>
+          <thead><tr><th colSpan={3}>Venta y cliente</th><th>Órdenes de compra</th><th>Compras (neto)</th><th>Estado de compras</th><th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={7}><span className="spinner"></span>Cargando...</td></tr>
               : lista.length === 0 ? <tr className="empty-row"><td colSpan={7}>// no hay ventas en «{(FILTROS_COMPRAS.find(([v]) => v === filtro) || [])[1]}»</td></tr>
@@ -279,26 +279,32 @@ function grupos(ordenes) {
 }
 
 // Gerencia: lo comprado (neto) contra el costo cotizado y la venta, para ver si se mantiene el margen
-function MargenCompra({ venta, vivas, revisar }) {
-  const compra = vivas.reduce((s, o) => s + Number(o.subtotal || 0), 0);
-  const cotizado = Number(venta.costo_cotizado) || 0;
+// Detalle de costos de la venta (gerencia). Primero lo estimado (avisado como tal); al final, lo REAL: precios concretados con proveedores
+function MargenCompra({ venta, vivas, revisar, terminado }) {
   const neto = Number(venta.subtotal) || 0;
   if (!neto) return null;
-  const dif = compra - cotizado;
-  const mReal = Math.round(((neto - compra) / neto) * 1000) / 10;
-  // Un costo cotizado mayor que la venta no tiene sentido: hay una línea con el costo mal puesto en la cotización
-  const raro = cotizado > neto;
-  const mCot = cotizado && !raro ? Math.round(((neto - cotizado) / neto) * 1000) / 10 : null;
-  const malo = cotizado && !raro && dif > 0;
-  const link = revisar && <button className="link mini" style={{ marginLeft: 8 }} onClick={(e) => { e.stopPropagation(); revisar(); }}>{raro ? "revisar y corregir" : "ver costos cotizados"}</button>;
+  const recibido = vivas.filter((o) => o.estado === "recibida").reduce((s, o) => s + Number(o.subtotal || 0), 0);
+  const pedido = vivas.filter((o) => o.estado !== "recibida").reduce((s, o) => s + Number(o.subtotal || 0), 0);
+  const gastos = Number(venta.gastos_neto) || 0;
+  const cotizado = Number(venta.costo_cotizado) || 0, proyectado = Number(venta.costo_proyectado) || 0;
+  const sinPrecio = Number(venta.cotizado_sin_precio) || 0;
+  const util = neto - recibido - gastos, m = Math.round((util / neto) * 1000) / 10;
+  const pct = (x) => (x ? Math.round(((neto - x) / neto) * 1000) / 10 : null);
+  const link = revisar && <button className="link mini" style={{ marginLeft: 8 }} onClick={(e) => { e.stopPropagation(); revisar(); }}>ver costos cotizados</button>;
   return (
     <tr className="fila-grupo-margen">
       <td colSpan={7} className="mini" style={{ paddingTop: 0 }}>
-        Compra neta <strong>{fmt(compra)}</strong>
-        {raro ? <span style={{ color: "var(--danger)", fontWeight: 600 }}> · ⚠ costo de la cotización por revisar ({fmt(cotizado)}, mayor que la venta)</span>
-          : cotizado ? <> vs cotizado <strong>{fmt(cotizado)}</strong> <span style={{ color: malo ? "var(--danger)" : "var(--success, #2e7d32)", fontWeight: 600 }}>{dif > 0 ? `▲ ${fmt(dif)} más caro que lo cotizado (${Math.round((dif / cotizado) * 1000) / 10}%)` : dif < 0 ? `▼ ahorro ${fmt(-dif)} (${Math.round((-dif / cotizado) * 1000) / 10}% más barato)` : "igual a lo cotizado"}</span></> : " · sin costo cotizado"}
-        {" · "}venta neta {fmt(neto)} · margen <strong style={{ color: mCot != null && mReal < mCot ? "var(--danger)" : undefined }}>{mReal}%</strong>{mCot != null ? ` (cotizado ${mCot}%)` : ""}
-        {link}
+        <div style={{ color: "var(--text3)" }}>
+          ≈ <strong>Precios estimativos</strong> (antes de comprar): cotizado {cotizado > neto ? <span style={{ color: "var(--danger)" }}>{fmt(cotizado)} ⚠ mayor que la venta, revisar</span>
+            : sinPrecio ? <span>{fmt(cotizado)} · <em>incompleto: {sinPrecio} línea(s) sin precio al cotizar</em></span> : <>{fmt(cotizado)} (margen {pct(cotizado)}%)</>}
+          {" · "}proyectado en el cuadro {fmt(proyectado)}{proyectado ? ` (margen ${pct(proyectado)}%)` : ""}{link}
+        </div>
+        <div style={{ marginTop: 4, padding: "6px 10px", borderRadius: 6, background: terminado ? "rgba(46,125,50,.10)" : "rgba(214,158,46,.10)" }}>
+          <strong>{terminado ? "✓ Resumen real" : "Resumen real hasta ahora"}</strong> (precios concretados con proveedores):
+          {" "}venta neta <strong>{fmt(neto)}</strong> − compras <strong>{fmt(recibido)}</strong>{gastos ? <> − gastos <strong>{fmt(gastos)}</strong></> : ""}
+          {" "}= utilidad <strong style={{ color: m < 15 ? "var(--danger)" : "var(--success)" }}>{fmt(util)} ({m}%)</strong>
+          {!terminado && <span style={{ color: "var(--warn)" }}> · faltan compras{pedido ? ` (pedido ${fmt(pedido)} aún sin recibir)` : ""}: la utilidad final será menor</span>}
+        </div>
       </td>
     </tr>
   );
@@ -382,12 +388,16 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
           </> : <div className="venta-titulo">{abierto ? "▾" : "▸"} {g.clave === "inventario" ? "📦 Compras para el inventario (bodega de materiales)" : "Compras sin venta"}</div>}
         </td>
         <td className="mini">{vivas.length} activa{vivas.length === 1 ? "" : "s"}{anuladas ? <span style={{ color: "var(--text3)" }}> · {anuladas} anulada{anuladas === 1 ? "" : "s"}</span> : ""}</td>
-        <td className="price-cell">{fmt(total)}
-          {esAdmin && g.venta && (() => { // Planeado (costo cotizado, neto) vs real (compras netas)
-            const plan = Number(g.venta.costo_cotizado) || 0, real = vivas.reduce((a, o) => a + Number(o.subtotal || 0), 0);
-            if (!plan || !real || plan > Number(g.venta.subtotal || 0)) return null;
-            const pct = Math.round((real / plan - 1) * 100);
-            return <div className="mini" title="Costo cotizado (neto) vs lo comprado (neto)" style={{ color: pct > 5 ? "var(--danger)" : pct < -5 ? "var(--success)" : "var(--text3)" }}>cotizado {fmt(plan)} · comprado {fmt(real)} ({pct > 0 ? "+" : ""}{pct}%)</div>; })()}
+        <td className="price-cell" title="Compras netas (sin IVA); el IVA es crédito de la empresa">{fmt(vivas.reduce((a, o) => a + Number(o.subtotal || 0), 0))} <span className="mini">neto</span>
+          <div className="mini" style={{ color: "var(--text3)" }}>+ IVA {fmt(vivas.reduce((a, o) => a + Number(o.iva || 0), 0))}</div>
+          {esAdmin && g.venta && g.venta.estado !== "anulada" && Number(g.venta.subtotal) > 0 && (() => {
+            const terminado = categoriaCompra(g) === "completadas";
+            const real = vivas.filter((o) => o.estado === "recibida").reduce((a, o) => a + Number(o.subtotal || 0), 0) + Number(g.venta.gastos_neto || 0);
+            const venta = Number(g.venta.subtotal), util = venta - real, m = Math.round((util / venta) * 1000) / 10;
+            return terminado
+              ? <div className="mini" style={{ color: m < 15 ? "var(--danger)" : "var(--success)", fontWeight: 600 }} title="Real: venta neta − compras recibidas − gastos de la venta">✓ utilidad real {fmt(util)} ({m}%)</div>
+              : <div className="mini" style={{ color: "var(--warn)" }} title="Aún faltan compras: el costo final se conoce al registrar las facturas">≈ estimado · proyectado {fmt(g.venta.costo_proyectado || 0)}</div>;
+          })()}
           {esAdmin && saldo > 0 ? <div className="mini">por pagar {fmt(saldo)}</div> : null}</td>
         <td>{est && <span className={`estado-compras ec-${est.clase}`}>{est.texto}{est.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(est.avance * 100)}%` }} /></span>}</span>}</td>
         <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}>
@@ -399,10 +409,10 @@ function GrupoCompras({ g, verDetalle, esAdmin, abierto, onToggle, abrirCuadro, 
         <div className="resumen-compras">
           <span><b>{vivas.length}</b> órdenes activas</span><span><b>{recibidas}</b> recibidas</span><span><b>{vivas.length - recibidas}</b> por recibir</span>
           {anuladas > 0 && <span style={{ color: "var(--text3)" }}><b>{anuladas}</b> anuladas</span>}
-          <span>Total compras <b>{fmt(total)}</b></span>
+          <span>Compras <b>{fmt(vivas.reduce((a, o) => a + Number(o.subtotal || 0), 0))}</b> neto + IVA {fmt(vivas.reduce((a, o) => a + Number(o.iva || 0), 0))} = {fmt(total)}</span>
         </div>
       </td></tr>}
-      {abierto && esAdmin && g.venta && vivas.length > 0 && <MargenCompra venta={g.venta} vivas={vivas} revisar={g.venta.cotizacion_id ? () => revisarCostos(g.venta.cotizacion_id) : null} />}
+      {abierto && esAdmin && g.venta && vivas.length > 0 && <MargenCompra venta={g.venta} vivas={vivas} terminado={categoriaCompra(g) === "completadas"} revisar={g.venta.cotizacion_id ? () => revisarCostos(g.venta.cotizacion_id) : null} />}
       {abierto && g.ordenes.length > 0 && <tr className="sub-encabezado"><td style={{ paddingLeft: 28 }}>N° compra</td><td>Fecha</td><td>Proveedor</td><td>N° factura proveedor</td><td>Total (con IVA)</td><td>Estado</td><td></td></tr>}
       {abierto && vivas.map((o) => <FilaOrden key={o.id} o={o} verDetalle={verDetalle} sangria />)}
       {abierto && anuladas > 0 && <tr><td colSpan={7} className="mini" style={{ paddingLeft: 28 }}><button className="link mini" onClick={() => setVerAnuladas(!verAnuladas)}>{verAnuladas ? "▾" : "▸"} {anuladas} anulada{anuladas === 1 ? "" : "s"} {verAnuladas ? "· ocultar" : "· ver"}</button></td></tr>}
