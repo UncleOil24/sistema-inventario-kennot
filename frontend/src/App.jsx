@@ -436,13 +436,25 @@ const styles = `
     .modal-overlay .modal { max-width: 100vw !important; }
     .modal-overlay { padding: 6px; }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 700px) {
     /* Tablas de documentos (subir factura, documentos de proveedor): cada línea como tarjeta */
     .tabla-documento thead { display: none; }
     .tabla-documento, .tabla-documento tbody, .tabla-documento tr, .tabla-documento td { display: block; width: 100%; box-sizing: border-box; }
-    .tabla-documento tr { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; padding: 6px; }
-    .tabla-documento td { border: none !important; padding: 4px 6px !important; }
-    .tabla-documento .select-linea { max-width: 100%; }
+    .tabla-documento tr { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; padding: 8px; background: var(--surface); }
+    .tabla-documento td { border: none !important; padding: 4px 6px !important; max-width: none !important; font-size: 13px; }
+    .tabla-documento .select-linea { max-width: 100%; font-size: 13px; padding: 7px 8px; }
+    .tabla-documento .qty-input { font-size: 15px; padding: 6px; min-width: 80px; }
+    .tabla-documento .btn-sm { font-size: 12px; padding: 8px 12px; }
+    .tabla-documento .aviso-envase { font-size: 13px; padding: 8px 10px; }
+    .tabla-factura td:nth-child(3), .tabla-factura td:nth-child(4) { display: inline-block; width: 50%; vertical-align: top; }
+    .tabla-factura td:nth-child(3)::before { content: "Cantidad"; display: block; font-size: 10px; color: var(--text3); text-transform: uppercase; }
+    .tabla-factura td:nth-child(4)::before { content: "Neto unitario"; display: block; font-size: 10px; color: var(--text3); text-transform: uppercase; }
+    .tabla-factura td:nth-child(6)::before { content: "Catálogo hoy"; display: block; font-size: 10px; color: var(--text3); text-transform: uppercase; }
+    /* Listas de productos y de "Es para" más compactas: nombre en dos líneas, N° primero */
+    .sugerencia { font-size: 12px; padding: 7px 10px; }
+    .sugerencia > span:first-child { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .sug-meta { font-size: 11px; white-space: nowrap; }
+    .select-linea option { font-size: 12px; }
   }
   @media (max-width: 520px) {
     .header .depto-btn { font-size: 0; padding: 6px 10px; }

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { conConfirmacion } from "./Recorrido";
 import { ArchivoEncuadre } from "./Respaldo";
-import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
+import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, precioDudoso, sugerenciaMedida, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, cargarProductos, hoyISO, authFetch, API_URL, envaseEnFactura, TIPOS_PAGO, esGerenciaSesion } from "./lib";
 import { PreciosProducto } from "./Catalogo";
 
@@ -132,7 +132,13 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
       const auto = itemsPara(r).filter((x) => x.clave.startsWith("o") || (x.clave.startsWith("q") && x.orden_venta === (r.venta?.id || null) && r.compras_abiertas.find((o) => o.id === x.orden_id)?.es_proveedor));
       const ls0 = prepararLineas(r.lineas.map((l) => ({ ...l, reparto_de: l.producto?.id, omitir: false, accion: l.producto && l.calce !== "parecido" ? "existente" : "nuevo", nuevo: { nombre: String(l.descripcion).toUpperCase(), unidad: (l.unidad || "UNIDAD").toUpperCase() } })), auto.length ? auto : items, prods);
       // "Gasto con detalle" desde 📥 Documentos: todas las líneas parten como gasto general (se puede cambiar línea por línea)
-      setLineas(todoGasto ? ls0.map((l) => ({ ...l, destino: { tipo: "gasto", gasto_tipo: "general", venta_id: bandeja?.venta_id || "" }, para: "" })) : ls0);
+      // Producto del catálogo que es caja/envase y la factura viene por unidad (200 tornillos = 2 cajas de 100): se convierte solo, avisado y con "Deshacer"
+      const ls1 = ls0.map((l) => {
+        if (l.accion !== "existente" || !l.producto) return l;
+        const e = envaseEnFactura(l, prods.find((x) => x.id === l.producto.id) || l.producto);
+        return e ? { ...l, cantidad: e.cantidad, precio_neto: e.precio, envase_ok: true, envase_auto: { cantidad: l.cantidad, precio: l.precio_neto, contenido: e.contenido } } : l;
+      });
+      setLineas(todoGasto ? ls1.map((l) => ({ ...l, destino: { tipo: "gasto", gasto_tipo: "general", venta_id: bandeja?.venta_id || "" }, para: "" })) : ls1);
     } catch (e) { notify(e.message, "danger"); }
     finally { setLeyendo(false); }
   };
@@ -262,6 +268,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
         footer={<>{!bandeja && !orden && <button className="btn btn-ghost" onClick={() => { onListo?.(resultado.orden); setResultado(null); setRes(null); setEnc(null); setLineas([]); setArchivo(null); }}>⇪ Subir otra factura</button>}
           <button className="btn btn-primary" onClick={() => { onListo?.(resultado.orden); onClose(); }}>Listo</button></>}>
         {resultado.ventas_completas?.length > 0 && <ConfirmarListas ventas={resultado.ventas_completas} notify={notify} />}
+        {resultado.dudosos?.length > 0 && <div className="aviso-envase" style={{ borderColor: "var(--danger)", marginBottom: 6 }}>⚠ Precio dudoso, no se cambió el catálogo (quedó en "revisar"): {resultado.dudosos.map((d) => `N° ${d.codigo} ${d.nombre}: ${fmt(d.precio)} vs ${fmt(d.antes)}`).join(" · ")}</div>}
         {resultado.gastos?.length > 0 && <div className="mini" style={{ marginBottom: 6 }}>Gastos: {resultado.gastos.map((g) => `${g.descripcion} ${fmt(g.monto)} (IVA crédito ${fmt(g.iva)})${g.venta ? ` → ${g.venta}` : " → gasto general"}`).join(" · ")}</div>}
         {resultado.orden && <div className="mini">
           Compra <strong>{resultado.orden.numero}</strong> recibida con la factura {resultado.orden.documento} · {resultado.precios} precios al catálogo (fecha de la factura)
@@ -294,8 +301,9 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
         {!enc.empresa && <span className="mini" style={{ color: "var(--danger)" }}>Elige la empresa que compra</span>}
         {destinoIncompleto && <span className="mini" style={{ color: "var(--warn)" }}>Falta elegir la venta o la línea de destino</span>}
+        {activas.some((l) => !esGasto(l) && precioDudoso(l)) && <span className="mini" style={{ color: "var(--danger)" }}>Hay precios dudosos: convierte o confirma en la línea marcada ⚠</span>}
         {activas.some((l) => l.decidir && !esGasto(l)) && <span className="mini" style={{ color: "var(--warn)" }}>Define en las líneas marcadas si es el mismo producto o uno nuevo</span>}
-        <button className="btn btn-primary" disabled={faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l))} onClick={registrar}>
+        <button className="btn btn-primary" disabled={faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l)) || activas.some((l) => !esGasto(l) && precioDudoso(l))} onClick={registrar}>
           {guardando ? "Guardando..." : "Registrar factura"}
         </button>
       </> : <>
@@ -368,7 +376,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
           {res.orden && res.faltan.length > 0 && <div className="aviso">En la compra {res.orden.numero} y no en la factura: {res.faltan.map((f) => `${f.nombre} (${f.cantidad})`).join(" · ")}</div>}
           {res.truncado && <div className="aviso">La factura es muy larga y la lectura pudo quedar incompleta.</div>}
           <div className="table-wrap">
-            <table className="table table-compacta tabla-documento">
+            <table className="table table-compacta tabla-documento tabla-factura">
               <thead><tr><th></th><th>En la factura</th><th>Cant.</th><th>Neto unit.</th><th className="col-desc">Producto nuestro</th><th>Catálogo hoy</th>{res.orden && <th>vs compra</th>}</tr></thead>
               <tbody>
                 {lineas.map((l) => (
@@ -382,7 +390,8 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
                             <button className="link" onClick={() => { dividirLinea(l.i, dividiendo.cant); setDividiendo(null); }}>dividir</button> · <button className="link" onClick={() => setDividiendo(null)}>cancelar</button></div>
                         : <button className="link mini" title="Para repartir esta línea entre esta venta y otra (cada parte con su destino)" onClick={() => setDividiendo({ i: l.i, cant: 1 })}>✂ dividir línea</button>)}</td>
                     <td><input className="qty-input" style={{ width: 60 }} type="number" value={l.cantidad} onChange={(e) => set(l.i, { cantidad: e.target.value })} /></td>
-                    <td><input className="qty-input" style={{ width: 90 }} type="number" value={l.precio_neto} onChange={(e) => set(l.i, { precio_neto: e.target.value })} /></td>
+                    <td><input className="qty-input" style={{ width: 90 }} type="number" value={l.precio_neto} onChange={(e) => set(l.i, { precio_neto: e.target.value })} />
+                      {Number(l.factor) > 0 && Number(l.factor) !== 1 && l.producto && <div className="mini" style={{ color: "var(--primary)" }}>→ {fmt(Number(l.precio_neto) / Number(l.factor))} por {String(l.producto.unidad || "unidad").toLowerCase()}</div>}</td>
                     <td>
                       {!l.omitir && <DestinoLinea l={l} ventas={ventas} ventaActual={ventaActual} onChange={(destino) => set(l.i, destino?.tipo === "inventario" ? { destino, para: "" } : { destino })} />}
                       {!esGasto(l) && <>
@@ -411,9 +420,12 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
                         return <RepartoLinea l={l} onChange={(r) => set(l.i, { reparto: r })} />;
                       })()}
                       {l.accion === "existente" && l.producto && (() => { const pr = productos.find((x) => x.id === l.producto.id) || l.producto; const e = envaseEnFactura(l, pr); return e ? (
-                        <div className="aviso-envase">Facturado por unidad: {l.cantidad} un = {e.cantidad} envase(s) de {e.contenido} a ${e.precio.toLocaleString("es-CL")}.{" "}
-                          <button className="link" onClick={() => set(l.i, { cantidad: e.cantidad, precio_neto: e.precio, envase_ok: true })}>Convertir</button>{" · "}
-                          <button className="link" onClick={() => set(l.i, { envase_ok: true })}>Está bien así</button></div>) : null; })()}
+                        <div className="aviso-envase">Facturado por unidad: {l.cantidad} un = {e.cantidad} envase(s) de {e.contenido} a ${e.precio.toLocaleString("es-CL")}.
+                          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                            <button className="btn btn-primary btn-sm" onClick={() => set(l.i, { cantidad: e.cantidad, precio_neto: e.precio, envase_ok: true })}>Convertir a {e.cantidad} envase(s)</button>
+                            <button className="btn btn-ghost btn-sm" onClick={() => set(l.i, { envase_ok: true })}>Está bien así</button></div></div>) : null; })()}
+                      {l.envase_auto && <div className="aviso-envase" style={{ borderColor: "var(--success)" }}>✓ Convertido solo: {l.envase_auto.cantidad} un a {fmt(l.envase_auto.precio)} → <strong>{l.cantidad} envase(s) de {l.envase_auto.contenido} a {fmt(Number(l.precio_neto))}</strong>
+                        <div style={{ marginTop: 6 }}><button className="btn btn-ghost btn-sm" onClick={() => set(l.i, { cantidad: l.envase_auto.cantidad, precio_neto: l.envase_auto.precio, envase_auto: null })}>Deshacer (dejar por unidad)</button></div></div>}
                       </>}
                       {esGasto(l) && l.destino?.catalogo && <>
                         <select className="select-linea" value={l.accion} onChange={(e) => set(l.i, { accion: e.target.value })} style={{ margin: "4px 0" }}>
@@ -430,7 +442,15 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
                         {(() => { // Se compara el precio POR UNIDAD (factura ÷ "1 de la factura = N"), no el del pack
                           const unit = Number(l.precio_neto) / (Number(l.factor) > 0 ? Number(l.factor) : 1), cat = Number(l.producto.precio_compra);
                           const pct = Math.round((unit / cat - 1) * 100);
-                          return pct > 10 ? <div style={{ color: "var(--danger)" }}>▲ alza {pct}%</div> : unit < cat * 0.99 ? <div style={{ color: "var(--success)" }}>más barato</div> : null; })()}</> : <>
+                          if (precioDudoso(l)) return null;
+                          return pct > 10 ? <div style={{ color: "var(--danger)" }}>▲ alza {pct}%</div> : unit < cat * 0.99 ? <div style={{ color: "var(--success)" }}>más barato</div> : null; })()}
+                        {!esGasto(l) && (() => { const d = precioDudoso(l); if (!d) return l.precio_confirmado ? <div className="mini">✓ precio confirmado: {l.precio_confirmado}</div> : null;
+                          const sm = sugerenciaMedida(l, l.producto);
+                          return <div className="aviso-envase" style={{ borderColor: "var(--danger)" }}>⚠ Precio dudoso: {fmt(d.unit)} por {String(l.producto.unidad || "unidad").toLowerCase()} vs {fmt(d.cat)} hoy ({d.r < 1 ? `${Math.round(d.r * 100)}% del actual` : `${Math.round(d.r * 10) / 10} veces`}). {d.r < 1 ? "¿Viene por metro/unidad y el catálogo es rollo/caja?" : "¿Viene por caja/rollo y el catálogo es por unidad?"}
+                            <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                              {sm && <button className="btn btn-primary btn-sm" onClick={() => set(l.i, { factor_modo: "inv", factor_n: sm.n, factor: 1 / sm.n })}>Convertir: {sm.n} de la factura = 1</button>}
+                              <button className="btn btn-ghost btn-sm" onClick={() => { const m = window.prompt("¿Por qué es correcto este precio? (queda registrado)"); if (m && m.trim()) set(l.i, { precio_confirmado: m.trim() }); }}>Es correcto…</button>
+                            </div></div>; })()}</> : <>
                         <span style={{ color: "var(--success)" }}>sin precio en el catálogo: se llena con esta factura</span>
                         {gerencia && <div><button className="link mini" onClick={() => setVerPrecios(l.producto)}>ver precios de N° {l.producto.codigo}</button></div>}
                         {(() => { const par = (l.candidatos || []).find((c) => c.id !== l.producto.id && Number(c.precio_compra) > 0); return par ? <div className="aviso-parecido">Parecido con precio: N° {par.codigo} {par.nombre} {fmt(par.precio_compra)} <button className="link mini" onClick={() => set(l.i, { producto: par, calce: "exacto", renombrar: undefined })}>usar este</button></div> : null; })()}

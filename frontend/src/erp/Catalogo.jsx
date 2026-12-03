@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, SelectorCategoria, confirmar, pedirTexto } from "./ui";
+import { Modal, SelectorCategoria, SelectorProducto, confirmar, pedirTexto } from "./ui";
 import DocumentoProveedor from "./DocumentoProveedor";
 import DocumentosCargados from "./DocumentosCargados";
-import { api, fmt, fecha, hoyISO, invalidarProductos, haceMeses, descargar, contenidoDeNombre } from "./lib";
+import { api, fmt, fecha, hoyISO, invalidarProductos, haceMeses, descargar, contenidoDeNombre, useProductos } from "./lib";
 
 // Unidad de medida: lista cerrada (M11)
 const UNIDADES = ["UNIDAD", "METRO", "KILO", "SACO", "TINETA", "GALÓN", "ROLLO", "CAJA", "BOLSA", "PACK", "PAR", "JUEGO", "PLIEGO", "PLANCHA", "TIRA", "M2", "M3"];
@@ -35,6 +35,8 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
   const [precios, setPrecios] = useState(null);
   const [documento, setDocumento] = useState(false);
   const [cargados, setCargados] = useState(false);
+  const [revUnidades, setRevUnidades] = useState(false);
+  const [repetidos, setRepetidos] = useState(false);
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -93,6 +95,8 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
         {esAdmin && <button className="btn btn-ghost" onClick={() => setCargados(true)} title="Los últimos documentos de proveedores subidos, para no volver a subirlos">Documentos cargados</button>}
         {esAdmin && <button className="btn btn-ghost" title="Excel con los productos agregados en el sistema que aún no tienen precio, para cotizarlos" onClick={() => descargar("/productos/exportar/para-cotizar", `Productos_nuevos_para_cotizar_${hoyISO()}.xlsx`).catch((e) => notify(e.message, "danger"))}>↓ Para cotizar</button>}
         {esGerencia && <button className="btn btn-ghost" title="Catálogo completo en el formato LISTADO_CONSOLIDADO_FERRETERIA (siguiente versión), con hojas por categoría, resumen, registro de cambios, extras y cotizaciones" onClick={() => descargar("/productos/exportar/planilla").then(() => notify("✓ Planilla descargada")).catch((e) => notify(e.message, "danger"))}>↓ Planilla actualizada</button>}
+        {esGerencia && <button className="btn btn-ghost" title="Productos que por el nombre son caja, bolsa o paquete pero tienen unidad UNIDAD" onClick={() => setRevUnidades(true)}>📏 Revisar unidades</button>}
+        {esGerencia && <button className="btn btn-ghost" title="Productos con la misma descripción, para unirlos en uno" onClick={() => setRepetidos(true)}>Repetidos</button>}
         <button className="btn btn-primary" onClick={() => setEditar({ nombre: "", categoria: categoria !== "Todas" ? categoria : (categorias[0]?.categoria || ""), unidad: "UNIDAD" })}>+ Nuevo producto</button>
       </div>
 
@@ -175,6 +179,8 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
 
       {editar && <EditarProducto producto={editar} esAdmin={esAdmin} esGerencia={esGerencia} categorias={categorias} proveedores={proveedores} notify={notify}
         onClose={() => setEditar(null)} onGuardado={() => { setEditar(null); refrescar(); }} />}
+      {revUnidades && <RevisarUnidades notify={notify} onClose={() => { setRevUnidades(false); refrescar(); }} />}
+      {repetidos && <Repetidos notify={notify} onClose={() => { setRepetidos(false); refrescar(); }} />}
       {cargados && <DocumentosCargados notify={notify} onClose={() => setCargados(false)} />}
       {documento && <DocumentoProveedor notify={notify} proveedores={proveedores} categorias={categorias} esGerencia={esGerencia} onClose={() => { setDocumento(false); refrescar(); }} />}
       {precios && <PreciosProducto producto={precios} puedeConfirmar={esGerencia} proveedores={proveedores} notify={notify}
@@ -198,7 +204,7 @@ function EditarProducto({ producto, esAdmin, esGerencia, categorias, proveedores
       const body = {
         nombre: form.nombre, categoria: form.categoria, unidad: form.unidad, codigo: form.codigo || undefined,
         certificacion: form.certificacion || "", ficha_tecnica: form.ficha_tecnica || "", modelo_equivalente: form.modelo_equivalente || "",
-        ...(esGerencia ? { contenido: Number(form.contenido) > 1 ? Number(form.contenido) : null } : {}),
+        ...(esGerencia ? { contenido: Number(form.contenido) > 1 ? Number(form.contenido) : null, formato_de: form.formato_de || null } : {}),
       };
       if (nuevo) {
         if (esAdmin && Number(form.precio_compra) > 0) Object.assign(body, { precio_compra: Number(form.precio_compra), proveedor: form.proveedor });
@@ -271,6 +277,7 @@ function EditarProducto({ producto, esAdmin, esGerencia, categorias, proveedores
           </div>
         )}
       </div>
+      {esGerencia && !nuevo && <FormatoDe form={form} set={set} />}
       <details open={!!(form.certificacion || form.ficha_tecnica || form.modelo_equivalente) || /EPP/i.test(form.categoria || "")}>
         <summary className="mini" style={{ cursor: "pointer", marginBottom: 8 }}>Datos técnicos (EPP y licitaciones)</summary>
         <div className="fields-row">
@@ -484,3 +491,73 @@ export function PreciosProducto({ producto: inicial, puedeConfirmar, proveedores
 }
 
 
+
+// Mismo producto en otro formato (por metro / rollo 25 m / rollo 100 m): una factura de uno calcula el precio de los otros
+function FormatoDe({ form, set }) {
+  const productos = useProductos();
+  const base = form.formato_de ? productos.find((p) => p.id === Number(form.formato_de)) : null;
+  const hermanos = productos.filter((p) => p.id !== form.id && ((form.formato_de && (p.id === Number(form.formato_de) || Number(p.formato_de) === Number(form.formato_de))) || Number(p.formato_de) === form.id));
+  return (
+    <div className="panel">
+      <div className="panel-titulo">Mismo producto, otro formato</div>
+      <div className="mini" style={{ marginBottom: 6 }}>Ej: manguera por metro, rollo 25 m y rollo 100 m. Al registrar una factura de uno, los otros reciben su precio calculado (marcado como "calculado").</div>
+      <SelectorProducto valor={base} productos={productos.filter((p) => p.id !== form.id)} precioDe={(p) => p.precio_compra} onChange={(p) => set("formato_de", p ? (p.formato_de || p.id) : null)} />
+      {hermanos.length > 0 && <div className="mini" style={{ marginTop: 6 }}>Formatos unidos: {hermanos.map((p) => `N° ${p.codigo} ${p.nombre}`).join(" · ")}</div>}
+    </div>
+  );
+}
+
+function RevisarUnidades({ notify, onClose }) {
+  const [lista, setLista] = useState(null);
+  const [marcados, setMarcados] = useState({});
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { api("/productos/revisar-unidades").then((r) => { setLista(r); setMarcados(Object.fromEntries(r.map((p) => [p.id, p.sugerida]))); }).catch((e) => notify(e.message, "danger")); }, [notify]);
+  const cambios = Object.entries(marcados).filter(([, u]) => u).map(([id, unidad]) => ({ id: Number(id), unidad }));
+  const guardar = async () => {
+    setGuardando(true);
+    try { const r = await api("/productos/corregir-unidades", { method: "POST", body: { cambios } }); notify(`✓ ${r.cambiados} unidad(es) corregida(s)`); invalidarProductos(); onClose(); }
+    catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
+  };
+  return (
+    <Modal titulo="// Revisar unidades" onClose={onClose} ancho={760}
+      footer={<><button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
+        <button className="btn btn-primary" disabled={!cambios.length || guardando} onClick={guardar}>{guardando ? "Guardando..." : `Corregir ${cambios.length}`}</button></>}>
+      <div className="mini" style={{ marginBottom: 8 }}>Por el nombre son caja, bolsa o paquete, pero la unidad dice UNIDAD. Así el precio de una factura por unidad se confunde con el de la caja. Desmarca los que estén bien.</div>
+      {!lista ? <div className="mini">Cargando…</div> : !lista.length ? <div className="mini">✓ No hay productos por revisar.</div> :
+        lista.map((p) => (
+          <div key={p.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+            <input type="checkbox" checked={!!marcados[p.id]} onChange={(e) => setMarcados((m) => ({ ...m, [p.id]: e.target.checked ? p.sugerida : "" }))} />
+            <span className="mini">N° {p.codigo}</span><span style={{ flex: 1, minWidth: 180 }}>{p.nombre}</span>
+            <span className="mini">{p.unidad || "—"} →</span>
+            <select className="select-linea" style={{ width: 120 }} value={marcados[p.id] || p.sugerida} disabled={!marcados[p.id]} onChange={(e) => setMarcados((m) => ({ ...m, [p.id]: e.target.value }))}>
+              {UNIDADES.map((u) => <option key={u} value={u}>{u}</option>)}</select>
+          </div>))}
+    </Modal>
+  );
+}
+
+function Repetidos({ notify, onClose }) {
+  const [grupos, setGrupos] = useState(null);
+  const cargar = useCallback(() => api("/productos/repetidos").then(setGrupos).catch((e) => notify(e.message, "danger")), [notify]);
+  useEffect(() => { cargar(); }, [cargar]);
+  const unir = async (queda, sale) => {
+    if (!(await confirmar(`¿Unir N° ${sale.codigo} dentro de N° ${queda.codigo}?\n"${sale.nombre}"\nSus precios, cotizaciones, ventas y compras pasan a N° ${queda.codigo}. N° ${sale.codigo} queda inactivo.`, { titulo: "Unir productos repetidos", boton: "Unir", peligro: true }))) return;
+    try { await api(`/productos/${queda.id}/fusionar`, { method: "POST", body: { duplicado_id: sale.id } }); notify(`✓ N° ${sale.codigo} unido a N° ${queda.codigo}`); invalidarProductos(); cargar(); }
+    catch (e) { notify(e.message, "danger"); }
+  };
+  return (
+    <Modal titulo="// Productos repetidos" onClose={onClose} ancho={820} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
+      <div className="mini" style={{ marginBottom: 8 }}>Productos con la misma descripción. Elige cuál queda; el otro pasa a él con todo su historial. Se une de a un par, con confirmación.</div>
+      {!grupos ? <div className="mini">Cargando…</div> : !grupos.length ? <div className="mini">✓ No hay productos repetidos.</div> :
+        grupos.map((g) => (
+          <div key={g.map((p) => p.id).join("-")} className="panel" style={{ marginBottom: 8 }}>
+            {g.map((p) => (
+              <div key={p.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "4px 0" }}>
+                <span className="mini">N° {p.codigo}</span><span style={{ flex: 1, minWidth: 160 }}>{p.nombre}</span>
+                <span className="mini">{p.unidad} · {Number(p.precio_compra) > 0 ? `${fmt(p.precio_compra)} ${p.proveedor || ""}` : "sin precio"}</span>
+                {g.filter((x) => x.id !== p.id).map((x) => <button key={x.id} className="btn btn-ghost btn-sm" onClick={() => unir(p, x)}>Queda N° {p.codigo}, unir N° {x.codigo}</button>)}
+              </div>))}
+          </div>))}
+    </Modal>
+  );
+}
