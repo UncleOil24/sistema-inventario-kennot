@@ -54,6 +54,16 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     catch (e) { notify(e.message, "danger"); onClose(); }
   }, [ventaId, notify, onClose]);
   useEffect(() => { cargar(); }, [cargar]);
+  // Lo libre de otras compras que calza con líneas pedidas o por comprar (💡) y las facturas subidas sin procesar
+  const [libresV, setLibresV] = useState({});
+  const [sinProcesar, setSinProcesar] = useState([]);
+  useEffect(() => {
+    if (!data) return;
+    api(`/ventas/${ventaId}/libres`).then(setLibresV).catch(() => setLibresV({}));
+    api("/bandeja?estado=por_procesar").then((r) => setSinProcesar((r?.documentos || []).filter((d) => d.clase === "compra"))).catch(() => setSinProcesar([]));
+  }, [data, ventaId]);
+  const [libreDe, setLibreDe] = useState(null); // línea para elegir entre lo libre
+  const [facturaBandeja, setFacturaBandeja] = useState(null); // { bandeja, orden }
 
   const lineas = data?.lineas || [];
   const marcadas = lineas.filter((l) => sel.has(l.indice));
@@ -163,6 +173,16 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     if (!(await confirmar(`¿Descartar ${borradores.length} orden(es) en borrador (${borradores.map((o) => o.numero).join(", ")})?\nSus productos vuelven a "por comprar".`, { titulo: "Descartar borradores", boton: "Descartar", peligro: true }))) return;
     ejecutar(() => api(`/ventas/${ventaId}/descartar-borradores`, { method: "POST" }), (r) => `✓ Descartadas: ${r.descartadas.join(", ")}`);
   };
+  const conectarLibre = async (l, c) => {
+    const otra = !c.esta_venta;
+    const txt = `«${l.descripcion_cliente || l.nombre}» queda cubierta con ${c.libre < (l.necesita || l.cantidad) ? c.libre : (l.necesita || l.cantidad)} de ${c.numero} ${c.proveedor}${c.documento ? ` (F ${c.documento})` : ""}: ${c.nombre} a ${fmt(c.precio)}.`
+      + (otra ? `\nEs un sobrante de ${c.venta_numero} (no cubre nada allá): pasa a esta venta con la misma factura.` : "")
+      + `\nSi la línea estaba pedida en una orden borrador, sale de esa orden (si queda vacía, se descarta).`;
+    if (!(await confirmar(txt, { titulo: "Ya se compró en otra factura", boton: "Conectar" }))) return;
+    setLibreDe(null);
+    ejecutar(() => api(`/ventas/${ventaId}/conectar-libre`, { method: "POST", body: { indice: l.indice, orden_id: c.orden_id, k: c.k, motivo: "ya se compró en otra factura" } }),
+      (r) => `✓ Conectada con ${r.compra}${r.ordenes?.length ? ` · sale de ${r.ordenes.join(", ")}` : ""}`);
+  };
   const subirFacturaA = async (id) => { try { setFacturaDe(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
   const descartarOrden = async (c) => {
     if (!(await confirmar(`¿Descartar la orden ${c.numero} (${c.proveedor}, borrador sin factura)?\nSus productos vuelven a "por comprar" y se puede elegir otro proveedor.`, { titulo: "Descartar orden", boton: "Descartar", peligro: true }))) return;
@@ -240,7 +260,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>
         )}
 
-        {!soloVer && paso === "pedido" && <BarraOrdenes lineas={lineas} sel={sel} setSel={setSel} ordenes={ordenes} subirFacturaA={subirFacturaA} verCompra={verCompra} descartarOrden={descartarOrden} />}
+        {!soloVer && paso === "pedido" && <BarraOrdenes lineas={lineas} sel={sel} setSel={setSel} ordenes={ordenes} subirFacturaA={subirFacturaA} verCompra={verCompra} descartarOrden={descartarOrden}
+          libresV={libresV} onYaCompro={(l) => setLibreDe(l)} sinProcesar={sinProcesar} ventaId={ventaId} onProcesar={(bandeja, orden) => setFacturaBandeja({ bandeja, orden })} />}
         {paso === "comprado" && <BarraComprado lineas={lineas} sel={sel} setSel={setSel} verCompra={verCompra} esAdmin={esAdmin} venta={venta} notify={notify} cargar={cargar} />}
         {!soloVer && ["por_comprar", ""].includes(paso) && porComprar.length > 0 && (
           <div className="panel barra-seleccion">
@@ -289,6 +310,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                         : conOrden ? `📝 Orden creada, sin factura · ${borr.map((c) => `${c.numero} ${c.proveedor}`).join(", ")}${borr[0]?.fecha ? ` · hace ${diasDesde(borr[0].fecha)} día(s)` : ""}`
                         : l.estado === "parcial" ? `📦 Llegó una parte: faltan ${fmtCant(Math.max(0, (l.necesita || 0) - (l.recibido || 0)))}`
                         : l.estado === "por_comprar" ? (l.compras?.length ? "🛒 Por comprar (lo pedido no alcanza)" : "🛒 Por comprar · sin orden") : ""}</div>
+                      {!soloVer && libresV[l.indice]?.length > 0 && (() => { const c = libresV[l.indice][0]; return <div className="mini sugerencia-libre">💡 {c.numero} {c.proveedor} trae {c.nombre} ({c.libre} libre{c.esta_venta ? "" : ` · sobrante de ${c.venta_numero}`})
+                        <div><button className="btn btn-ghost btn-xs" onClick={() => conectarLibre(l, c)}>Conectar</button>{libresV[l.indice].length > 1 && <button className="link mini" onClick={() => setLibreDe(l)}> ver {libresV[l.indice].length - 1} más</button>}</div></div>; })()}
                       {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
                       {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}</div>}
                       {l.inventario && ["por_comprar", "parcial"].includes(l.estado) && !soloVer && <div className="mini" style={{ color: "var(--accent)" }} title="Material comprado para el inventario (bodega de materiales): úsalo con OK stock">📦 en inventario: {l.inventario.stock}</div>}
@@ -424,6 +447,15 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         onEditar={() => { const id = compra.id; setCompra(null); irACompra?.(id); }} onCambio={() => verCompra(compra.id)} onEliminada={() => { setCompra(null); cargar(); }} />}
       {buscar != null && <BuscarPrecio ventaId={ventaId} indice={buscar} notify={notify} onClose={() => setBuscar(null)} onHecho={() => { setBuscar(null); cargar(); }} />}
       {/* Mismo registro de facturas que 📥 Documentos y Compras: "→ Esta compra / Otra venta / Gasto", ✂ dividir, "Es para" */}
+      {libreDe && <Modal titulo={`// Ya se compró en otra factura · ${libreDe.descripcion_cliente || libreDe.nombre}`} onClose={() => setLibreDe(null)} ancho={760}>
+        <div className="mini" style={{ marginBottom: 8 }}>Solo se muestra lo <strong>libre</strong>: lo que no cubre ninguna línea de esta ni de otra venta. Lo que ya está asignado (ej. un adhesivo por venta) nunca aparece aquí.</div>
+        {!(libresV[libreDe.indice] || []).length ? <div className="mini">No hay nada libre que calce con este producto. Si se compró, sube la factura en su orden.</div> :
+          (libresV[libreDe.indice] || []).map((c) => <div key={`${c.orden_id}:${c.k}`} className="compra-decidir">
+            <div><strong>{c.numero}</strong> {c.proveedor}{c.documento ? ` · F ${c.documento}` : ""} · {c.nombre} · {fmt(c.precio)}<div className="mini">{c.libre} libre · {c.esta_venta ? "de esta venta" : `sobrante de ${c.venta_numero} ${nombreCorto(c.venta_cliente, 18)}`}{c.mismo ? " · mismo producto" : " · parecido"}</div></div>
+            <button className="btn btn-primary btn-sm" onClick={() => conectarLibre(libreDe, c)}>Conectar</button>
+          </div>)}
+      </Modal>}
+      {facturaBandeja && <FacturaCompra bandeja={facturaBandeja.bandeja} orden={facturaBandeja.orden} proveedores={data.proveedores} notify={notify} onListo={() => cargar()} onClose={() => { setFacturaBandeja(null); cargar(); }} />}
       {facturaDe && <FacturaCompra orden={facturaDe} proveedores={data.proveedores} notify={notify} onListo={() => cargar()} onClose={() => { setFacturaDe(null); cargar(); }} />}
       {subir && <FacturaCompra venta={venta} proveedores={data.proveedores} notify={notify} onListo={() => cargar()} onClose={() => { setSubir(false); cargar(); }} />}
     </Modal>
@@ -906,7 +938,7 @@ function AccionesVenta({ venta, lineas, esAdmin, notify, cargar, onGasto, onCerr
 }
 
 // ② Órdenes creadas: las órdenes en borrador agrupadas, y las acciones arriba (se marcan productos o la orden completa)
-function BarraOrdenes({ lineas, sel, setSel, ordenes, subirFacturaA, verCompra, descartarOrden }) {
+function BarraOrdenes({ lineas, sel, setSel, ordenes, subirFacturaA, verCompra, descartarOrden, libresV = {}, onYaCompro, sinProcesar = [], ventaId, onProcesar }) {
   const borr = ordenes.filter((o) => o.estado === "borrador");
   const marcadasOrd = [...new Set(lineas.filter((l) => sel.has(l.indice)).flatMap((l) => (l.compras || []).filter((c) => c.estado === "borrador").map((c) => c.id)))];
   const elegida = marcadasOrd.length === 1 ? borr.find((o) => o.id === marcadasOrd[0]) : null;
@@ -914,6 +946,12 @@ function BarraOrdenes({ lineas, sel, setSel, ordenes, subirFacturaA, verCompra, 
   if (!borr.length) return <div className="panel"><span className="mini">No hay órdenes esperando factura.</span></div>;
   return (
     <div className="panel barra-seleccion">
+      {(() => { // Facturas subidas a 📥 Documentos sin procesar, de un proveedor con orden pedida en esta venta
+        const norm = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const pares = sinProcesar.map((d) => ({ d, o: borr.find((o) => norm(o.proveedor_nombre) && (norm(d.proveedor).includes(norm(o.proveedor_nombre)) || norm(o.proveedor_nombre).includes(norm(d.proveedor)))) || (d.venta_id === ventaId ? borr[0] : null) })).filter((x) => x.o && norm(x.d.proveedor || "x"));
+        return pares.length > 0 && <div className="aviso" style={{ width: "100%", marginBottom: 6 }}>📥 Hay factura(s) subidas sin procesar de estos proveedores:
+          {pares.map(({ d, o }) => <div key={d.id} style={{ marginTop: 4 }}>{d.proveedor}{d.folio ? ` · F ${d.folio}` : ""}{d.total ? ` · ${fmt(d.total)}` : ""} <button className="btn btn-primary btn-xs" onClick={() => onProcesar(d, o)}>Procesar en {o.numero}</button></div>)}</div>;
+      })()}
       <div className="ordenes-grupo">
         {borr.map((o) => { const n = (o.items || []).length; return <button key={o.id} className={`orden-chip ${marcadasOrd.includes(o.id) ? "activo" : ""}`} onClick={() => marcarOrden(o.id)}>
           <strong>{o.numero} {o.proveedor_nombre}</strong><span className="mini">{n} producto(s) · {fmt(o.subtotal)} neto · hace {diasDesde(o.fecha || o.createdAt)} día(s)</span></button>; })}
@@ -923,6 +961,7 @@ function BarraOrdenes({ lineas, sel, setSel, ordenes, subirFacturaA, verCompra, 
         <button className="btn btn-primary btn-sm" disabled={!elegida} onClick={() => subirFacturaA(elegida.id)}>⇪ Subir factura</button>
         <button className="btn btn-ghost btn-sm" disabled={!elegida} title="Cambiar proveedor, cantidad o precio de la orden" onClick={() => verCompra(elegida.id)}>Modificar orden</button>
         <button className="btn btn-ghost btn-sm" style={{ color: "var(--danger)" }} disabled={!elegida} onClick={() => descartarOrden({ id: elegida.id, numero: elegida.numero, proveedor: elegida.proveedor_nombre })}>Descartar orden</button>
+        {(() => { const una = sel.size === 1 ? lineas.find((l) => sel.has(l.indice)) : null; return <button className="btn btn-ghost btn-sm" disabled={!una} title={una ? (libresV[una.indice]?.length ? "Hay algo libre que calza: conéctalo" : "No hay nada libre que calce") : "Marca un producto"} onClick={() => onYaCompro(una)}>Ya se compró en otra factura{una && libresV[una.indice]?.length ? ` (💡 ${libresV[una.indice].length})` : ""}</button>; })()}
         {sel.size > 0 && <button className="link mini" onClick={() => setSel(new Set())}>Quitar marcas</button>}
       </div>
     </div>

@@ -593,6 +593,7 @@ const styles = `
   .orden-chip { display: flex; flex-direction: column; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--surface); cursor: pointer; font: inherit; text-align: left; }
   .orden-chip.activo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   @media (max-width: 700px) { .acciones-venta { grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; } .accion-venta .mini { display: none; } .accion-venta .btn { width: 100%; } .pasos-barra { flex-wrap: nowrap; overflow-x: auto; } .paso { white-space: nowrap; } .paso.todo { margin-left: 0; } }
+  .sugerencia-libre { margin: 4px 0; padding: 4px 6px; border-left: 2px solid var(--accent); background: rgba(49,151,149,.06); max-width: 240px; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }

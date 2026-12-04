@@ -110,7 +110,15 @@ const getOrden = handler(async (req, res) => {
       if (b) archivo_factura = { url: `/bandeja/${b.id}/archivo`, nombre: b.nombre_archivo, origen: "en 📥 Documentos" };
     }
   }
-  res.json({ ok: true, data: { ...oc.toJSON(), pagos, documentos, archivo_factura, grupo, notas_credito, venta_numero: v?.numero || null, venta_cliente: v?.cliente_nombre || null } });
+  // Lo libre de cada producto de esta compra (lo que no cubre ninguna línea de su venta)
+  let libres = {};
+  if (oc.estado === "recibida" && oc.venta_id) {
+    const vv = await Venta.findByPk(oc.venta_id, { attributes: ["id", "items"] });
+    const os = await OrdenCompra.findAll({ where: { venta_id: oc.venta_id, estado: "recibida" }, attributes: ["id", "estado", "items"] });
+    const lib = require("../services/libres").libresDeVenta(vv, os);
+    for (const [key, q] of Object.entries(lib)) { const [oid, k] = key.split(":").map(Number); if (oid === oc.id) libres[k] = q; }
+  }
+  res.json({ ok: true, data: { ...oc.toJSON(), libres, pagos, documentos, archivo_factura, grupo, notas_credito, venta_numero: v?.numero || null, venta_cliente: v?.cliente_nombre || null } });
 });
 
 // GET /api/ordenes-compra/:id/repartir   -> qué ventas necesitan cada producto de esta compra (para repartirla)
@@ -299,7 +307,8 @@ const anularOrden = handler(async (req, res) => {
     if (!orden) throw new ErrorNegocio("Orden no encontrada", 404);
     if (orden.estado === "anulada") throw new ErrorNegocio("La orden ya está anulada");
     if (orden.estado !== "borrador" && !require("../middlewares/auth").esGerencia(req)) throw new ErrorNegocio("Anular una compra recibida lo hace gerencia: usa \"Solicitar a gerencia\"", 403);
-    if (Number(orden.monto_pagado) > 0) throw new ErrorNegocio("La orden tiene pagos registrados. Elimínalos antes de anular.");
+    await OrdenCompra.quitarPagosAutomaticos(orden, t); // el pago automático (contado / crédito empresa) se va con la compra
+    if (Number(orden.monto_pagado) > 0) throw new ErrorNegocio("La orden tiene pagos registrados a mano. Elimínalos antes de anular.");
     await orden.update({ estado: "anulada" }, { transaction: t });
     if (req.body?.motivo) await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: orden.id, campo: "estado", antes: "recibida", despues: "anulada", motivo: `${orden.numero}: ${String(req.body.motivo).slice(0, 300)}` }, t);
     return orden;
@@ -644,8 +653,29 @@ const revision = handler(async (req, res) => {
   res.json({ ok: true, data: out });
 });
 
+// POST /api/ordenes-compra/:id/volver-pedida { motivo } — se dio por recibida por error y aún no llega: vuelve a "pedida" (borrador)
+const volverPedida = handler(async (req, res) => {
+  const motivo = String(req.body?.motivo || "").trim();
+  if (!motivo) throw new ErrorNegocio("Escribe el motivo");
+  const o = await sequelize.transaction(async (t) => {
+    const oc = await OrdenCompra.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!oc) throw new ErrorNegocio("Compra no encontrada", 404);
+    if (oc.estado !== "recibida") throw new ErrorNegocio("Solo una compra recibida puede volver a pedida");
+    const DC = require("../models/DocumentoCompra");
+    if (oc.documento || (await DC.count({ where: { orden_id: oc.id }, transaction: t }))) throw new ErrorNegocio("Esta compra ya tiene factura: para corregirla usa ✎ Modificar o Deshacer registro");
+    await OrdenCompra.quitarPagosAutomaticos(oc, t);
+    await oc.reload({ transaction: t });
+    if (Number(oc.monto_pagado) > 0) throw new ErrorNegocio("Tiene pagos registrados: quítalos antes");
+    await oc.update({ estado: "borrador", fecha_recepcion: null, no_vinieron: null }, { transaction: t, hooks: false });
+    await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: oc.id, campo: "estado", antes: "recibida", despues: "borrador", motivo: `${oc.numero}: ${motivo.slice(0, 300)}` }, t);
+    if (oc.venta_id) { const v = await Venta.findByPk(oc.venta_id, { transaction: t }); if (v) await require("../models/HistorialVenta").anotar(v, "paso", `${oc.numero} volvió a pedida (aún no llega)`, req, t, motivo); }
+    return oc;
+  });
+  res.json({ ok: true, data: { numero: o.numero } });
+});
+
 module.exports = {
-  moverOCambiar, revision, unirCompras, adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
+  volverPedida, moverOCambiar, revision, unirCompras, adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };

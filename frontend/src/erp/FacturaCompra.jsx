@@ -42,7 +42,11 @@ const quitarBorrador = (id) => { const o = leerBorradores(); delete o[id]; escri
 const haceCuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} día(s)`; };
 
 // venta: si se sube desde el cuadro de compra de una venta (las líneas se calzan con esa venta)
-export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto, notify, onClose, onListo, proveedores = [] }) {
+export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta, todoGasto, notify, onClose, onListo, proveedores = [] }) {
+  // "Cargar en C-…": la factura entra a la orden que ya existe para este proveedor en esta venta (sin crear otra compra)
+  const [ordenElegida, setOrdenElegida] = useState(null);
+  const orden = ordenElegida || ordenProp;
+  const [releer, setReleer] = useState(0);
   // Al abrir se cargan de nuevo los productos: así los precios son los de hoy (aunque el detalle se haya subido en otro equipo)
   useState(() => invalidarProductos());
   const productos = useProductos();
@@ -104,6 +108,11 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
   };
   const descartar = (b) => { quitarBorrador(b.id); setBorradores((x) => x.filter((y) => y.id !== b.id)); };
 
+  useEffect(() => { if (releer) leer(); }, [releer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cargarEnOrden = async (id) => {
+    try { const o = await api(`/ordenes-compra/${id}`); setOrdenElegida(o); setRes(null); setLineas([]); setReleer((x) => x + 1); }
+    catch (e) { notify(e.message, "danger"); }
+  };
   const leer = async () => {
     if (!archivo && !bandeja) return;
     setLeyendo(true);
@@ -388,6 +397,8 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
             {res.control.precios_incluyen_iva && <span className="estado estado-info">Precios venían con IVA: ya se dividieron por 1,19</span>}
             <CuadreDocumento control={res.control} lineas={lineas} onAplicar={(f) => { const nl = aplicarFactorPrecios(lineas, f); setLineas(nl); setEnc({ ...enc, ...montosTrasFactor(nl, res.control) }); }} />
           </div>
+          {res.orden_sugerida && !orden && <div className="aviso" style={{ borderColor: "var(--accent)" }}>📌 {enc.proveedor || "Este proveedor"} ya tiene en esta venta la <strong>{res.orden_sugerida.numero}</strong> ({res.orden_sugerida.estado === "borrador" ? "pedida, sin factura" : "recibida sin factura"}). Para no duplicar, carga la factura ahí.
+            <div style={{ marginTop: 6 }}><button className="btn btn-primary btn-sm" onClick={() => cargarEnOrden(res.orden_sugerida.id)}>Cargar en {res.orden_sugerida.numero}</button> <span className="mini">· o sigue para crear una compra nueva</span></div></div>}
           {!res.ya_registrada?.length && res.mismo_monto?.length > 0 && <div className="aviso" style={{ color: "var(--danger)" }}>⚠ Ya hay una compra de este proveedor por el mismo monto: {res.mismo_monto.map((o) => `${o.numero} (doc ${o.documento || "—"}, ${o.venta})`).join(", ")}. Revisa que no sea la misma factura o su guía.</div>}
           {res.ya_registrada?.length > 0 && <div className="aviso" style={{ color: "var(--danger)" }}>⚠ Este documento ya está registrado: {res.ya_registrada.map((o) => `${o.numero} (${o.venta})`).join(", ")}. Guardarlo otra vez duplica el monto; para pasar parte a otra venta usa "Repartir entre ventas" en esa compra.</div>}
           {res.orden && res.faltan.length > 0 && <div className="aviso">En la compra {res.orden.numero} y no en la factura: {res.faltan.map((f) => `${f.nombre} (${f.cantidad})`).join(" · ")}</div>}
