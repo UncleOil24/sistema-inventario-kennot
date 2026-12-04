@@ -303,26 +303,73 @@ const ventaDesdeCotizacion = handler(async (req, res) => {
 });
 
 // Qué tiene la venta y qué impide anularla (la misma revisión en Comercial y en Operativo)
-const revisarAnulacion = async (v, t) => {
-  const [ocs, facturas] = await Promise.all([
-    OrdenCompra.findAll({ where: { venta_id: v.id, estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "proveedor_nombre", "estado", "total"], transaction: t }),
-    Factura.findAll({ where: { venta_id: v.id }, attributes: ["id", "numero", "monto", "fecha"], transaction: t }),
+const revisarAnulacion = async (v, t, compras = null) => {
+  const [ocs, docs] = await Promise.all([
+    OrdenCompra.findAll({ where: { venta_id: v.id, estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "proveedor_nombre", "estado", "total", "subtotal", "documento", "items", "monto_pagado", "tipo_pago"], transaction: t }),
+    Factura.findAll({ where: { venta_id: v.id }, attributes: ["id", "numero", "monto", "fecha", "tipo", "referencia"], transaction: t }),
   ]);
   const pedidas = ocs.filter((o) => o.estado === "borrador");
   const recibidas = ocs.filter((o) => o.estado === "recibida");
+  const facturas = docs.filter((f) => (f.tipo || "factura") === "factura");
+  const ncs = docs.filter((f) => f.tipo === "nota_credito");
+  const nro = (x) => String(x || "").replace(/\D/g, "").replace(/^0+/, "");
+  // Cada factura emitida necesita su nota de crédito (que la referencie) por el total
+  const sinNc = facturas.map((f) => {
+    const cubierto = ncs.filter((n) => nro(n.referencia) && nro(n.referencia) === nro(f.numero)).reduce((a, n) => a + Math.abs(Number(n.monto)), 0);
+    return { numero: f.numero, monto: Math.round(Number(f.monto)), nc: Math.round(cubierto), falta: Math.max(0, Math.round(Number(f.monto) - cubierto)) };
+  }).filter((f) => f.falta > 2);
   const bloqueos = [];
-  if (Number(v.monto_pagado) > 0) bloqueos.push({ que: `Tiene cobros registrados por $${Math.round(Number(v.monto_pagado)).toLocaleString("es-CL")}`, donde: "Finanzas → Ventas y cobros: elimina los cobros (o devuelve el pago) antes de anular" });
-  if (facturas.length) bloqueos.push({ que: `Tiene ${facturas.length} factura(s) emitida(s): ${facturas.map((f) => `N° ${f.numero}`).join(", ")}`, donde: "Emite la nota de crédito y quita la factura en la venta (Comercial → Facturación)" });
-  if (recibidas.length) bloqueos.push({ que: `Tiene ${recibidas.length} compra(s) ya recibida(s): ${recibidas.map((o) => `${o.numero} de ${o.proveedor_nombre}`).join(", ")}`, donde: "Operativo → Compras: decide qué hacer con esos productos (devolución al proveedor o guardarlos para otra venta) y anula o suelta la compra" });
+  if (Number(v.monto_pagado) > 0) bloqueos.push({ tipo: "cobro", que: `Tiene cobros registrados por $${Math.round(Number(v.monto_pagado)).toLocaleString("es-CL")}`, donde: "Finanzas → Ventas y cobros: elimina los cobros (o devuelve el pago) antes de anular" });
+  if (sinNc.length) bloqueos.push({ tipo: "nc", que: `Falta la nota de crédito de ${sinNc.map((f) => `la factura N° ${f.numero} ($${f.falta.toLocaleString("es-CL")})`).join(", ")}`, donde: "Sube la nota de crédito aquí mismo: se revisa que sea una NC que referencie la factura y por el total" });
+  const sinDecidir = recibidas.filter((o) => !compras || !["inventario", "anular"].includes(compras[o.id]));
+  if (sinDecidir.length && compras) bloqueos.push({ tipo: "compras", que: `Falta decidir qué pasa con ${sinDecidir.map((o) => o.numero).join(", ")}`, donde: "Elige para cada compra recibida: a inventario o anular (devolución al proveedor)" });
+  const conPagos = recibidas.filter((o) => compras?.[o.id] === "anular" && Number(o.monto_pagado) > 0 && !["contado", "credito_empresa"].includes(o.tipo_pago));
+  if (conPagos.length) bloqueos.push({ tipo: "pagos", que: `${conPagos.map((o) => o.numero).join(", ")} tiene(n) pagos al proveedor`, donde: "Para anularla quita antes sus pagos, o mándala a inventario" });
   return {
-    estado: v.estado, etapa: v.etapa, numero: v.numero,
-    compras_pedidas: pedidas.map((o) => ({ numero: o.numero, proveedor: o.proveedor_nombre, total: Math.round(Number(o.total)) })),
-    compras_recibidas: recibidas.map((o) => ({ numero: o.numero, proveedor: o.proveedor_nombre, total: Math.round(Number(o.total)) })),
+    estado: v.estado, etapa: v.etapa, numero: v.numero, total: Math.round(Number(v.total) || 0), cliente: v.cliente_nombre,
+    compras_pedidas: pedidas.map((o) => ({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, total: Math.round(Number(o.total)) })),
+    compras_recibidas: recibidas.map((o) => ({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, documento: o.documento, total: Math.round(Number(o.total)), neto: Math.round(Number(o.subtotal)),
+      productos: (o.items || []).map((it) => `${it.nombre} (${Math.round(Number(it.cantidad) * 1000) / 1000})`) })),
     facturas: facturas.map((f) => ({ numero: f.numero, monto: Math.round(Number(f.monto)) })),
+    facturas_sin_nc: sinNc,
+    notas_credito: ncs.map((n) => ({ numero: n.numero, monto: Math.abs(Math.round(Number(n.monto))), referencia: n.referencia })),
     cobrado: Math.round(Number(v.monto_pagado) || 0),
-    bloqueos, puede: v.estado !== "anulada" && !bloqueos.length,
+    bloqueos, puede: v.estado !== "anulada" && !bloqueos.some((b) => b.tipo !== "compras") ,
   };
 };
+
+// POST /api/ventas/:id/a-inventario { producto_ids:[...] | todo:true, motivo } — lo comprado (recibido) de esos productos pasa a la
+// bodega de materiales con su costo. Una compra entera pasa tal cual; si es una parte, la línea se mueve a una compra "para inventario".
+const aInventario = handler(async (req, res) => {
+  const motivo = String(req.body?.motivo || "").trim() || "pasar a inventario";
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const ids = new Set((req.body?.producto_ids || []).map(Number));
+  const todo = !!req.body?.todo;
+  const ocs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: "recibida" }, order: [["id", "ASC"]] });
+  const { moverOCambiar } = require("./ordenesCompraController");
+  const firmaU = firma(req);
+  const hechos = [];
+  for (const o of ocs) {
+    const ks = (o.items || []).map((it, k) => (todo || ids.has(Number(it.producto_id)) ? k : -1)).filter((k) => k >= 0);
+    if (!ks.length) continue;
+    if (ks.length === (o.items || []).length) {
+      await sequelize.transaction(async (t) => {
+        await o.update({ venta_id: null, destino: "inventario", notas: `${o.notas ? o.notas + " · " : ""}📦 A inventario desde ${v.numero}` }, { transaction: t });
+        await HistorialVenta.anotar(v, "paso", `${o.numero} pasó a inventario (bodega de materiales)`, req, t, motivo);
+      });
+      hechos.push(`${o.numero} completa`);
+    } else {
+      // de atrás hacia adelante para que los índices no cambien
+      for (const k of ks.sort((a, b) => b - a)) {
+        const r = await moverOCambiar({ ...req, params: { id: o.id } }, { accion: "mover", destino: { tipo: "inventario" } }, k, motivo, firmaU);
+        hechos.push(r.texto);
+      }
+    }
+  }
+  if (!hechos.length) throw new ErrorNegocio("No hay productos comprados (recibidos) para pasar a inventario");
+  res.json({ ok: true, data: { hechos } });
+});
 
 // GET /api/ventas/:id/anulacion   -> resumen para la ventana de anulación
 const resumenAnulacion = handler(async (req, res) => {
@@ -339,9 +386,21 @@ const anularVenta = handler(async (req, res) => {
     const v = await Venta.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
     if (v.estado === "anulada") throw new ErrorNegocio("La venta ya está anulada");
-    const r = await revisarAnulacion(v, t);
+    const compras = req.body?.compras || {};
+    const r = await revisarAnulacion(v, t, compras);
     if (r.bloqueos.length) throw new ErrorNegocio(`No se puede anular todavía: ${r.bloqueos.map((b) => b.que).join(" · ")}`);
     await OrdenCompra.update({ estado: "anulada" }, { where: { venta_id: v.id, estado: "borrador" }, transaction: t });
+    // Compras recibidas: a la bodega de materiales (con su costo) o anuladas (devolución al proveedor)
+    for (const c of r.compras_recibidas) {
+      const o = await OrdenCompra.findByPk(c.id, { transaction: t, lock: t.LOCK.UPDATE });
+      if (compras[o.id] === "inventario") {
+        await o.update({ venta_id: null, destino: "inventario", notas: `${o.notas ? o.notas + " · " : ""}📦 A inventario al anular ${v.numero}` }, { transaction: t });
+      } else {
+        await OrdenCompra.quitarPagosAutomaticos(o, t);
+        await o.update({ estado: "anulada", notas: `${o.notas ? o.notas + " · " : ""}Anulada con ${v.numero} (devolución al proveedor)` }, { transaction: t, hooks: false });
+      }
+      await HistorialVenta.anotar(v, "anulacion", `${o.numero} ${compras[o.id] === "inventario" ? "pasó a inventario" : "se anuló (devolución al proveedor)"}`, req, t, motivo);
+    }
     await v.update({ estado: "anulada", motivo_anulacion: motivo.slice(0, 255), anulada_por: firma(req), anulada_fecha: new Date() }, { transaction: t });
     await HistorialVenta.anotar(v, "anulacion", "Anuló la venta", req, t, motivo);
     if (v.cotizacion_id) {
@@ -1614,6 +1673,7 @@ const cambiarFecha = handler(async (req, res) => {
 });
 
 module.exports = {
+  aInventario,
   cambiarFecha,
   internaSimple, buscarPrecio, precioLinea, cambiarProducto,
   resumenAnulacion,
