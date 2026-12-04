@@ -282,8 +282,18 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})
                         {!soloVer && <div><button className="link mini" onClick={() => comprarConOtro(l)}>Comprar con otro proveedor</button></div>}</div>}
                       {!soloVer && !conOrden && ["por_comprar", "parcial", "pedido"].includes(l.estado) && (ordenes || []).some((o) => o.estado === "recibida" && (o.items || []).some((it) => Number(it.producto_id) !== Number(l.producto_id))) && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
-                      {l.compras.map((c) => <div key={c.id + c.numero}><button className="link mini" onClick={() => verCompra(c.id)}>{c.numero} {c.proveedor}</button>
-                        {c.cantidad > 0 && <span className="mini" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}> · {fmtCant(c.cantidad)} {c.estado === "recibida" ? "llegó" : c.estado === "borrador" ? "borrador" : "pedido"}</span>}</div>)}
+                      {(l.compras.length > 0 || l.stock > 0) && (() => {
+                        // Cubierto con: stock + cada compra (lo que llegó y lo pedido); de más si pasa lo que pide la venta
+                        const total = (Number(l.stock) || 0) + l.compras.reduce((x, c) => x + (Number(c.cantidad) || 0), 0);
+                        const pide = Number(l.cantidad) || 0;
+                        const deMas = !l.comparte?.length && total - pide > 0.001;
+                        return <div className="cubierto-con">
+                          <span className="mini" style={{ color: "var(--text3)" }}>Cubierto con:</span>
+                          {l.stock > 0 && <span className="mini"> 🏠 {fmtCant(l.stock)} de stock</span>}
+                          {l.compras.map((c) => <div key={c.id + c.numero}><button className="link mini" onClick={() => verCompra(c.id)}>{c.numero} {c.proveedor}</button>
+                            {c.cantidad > 0 && <span className="mini" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}> · {fmtCant(c.cantidad)} {c.estado === "recibida" ? `llegó${c.documento ? "" : " (sin factura)"}` : c.estado === "borrador" ? "en borrador" : "pedido"}</span>}</div>)}
+                          {(l.compras.length + (l.stock > 0 ? 1 : 0)) > 1 && <div className="mini" style={{ color: deMas ? "var(--danger)" : "var(--text3)", fontWeight: deMas ? 600 : 400 }}>= {fmtCant(total)} de {fmtCant(pide)}{deMas ? ` · ⚠ cubierto de más (${fmtCant(total - pide)})` : ""}{l.comparte?.length ? " (repartido con otras líneas)" : ""}</div>}
+                        </div>; })()}
                       {l.comparte?.length > 0 && <div className="mini" style={{ color: "var(--warn)" }} title="Lo comprado de este producto se reparte entre las líneas de arriba hacia abajo">⚠ mismo N° del catálogo que la línea {l.comparte.join(", ")}: lo comprado se reparte entre ellas{l.caso === "similar" ? ". Si son productos distintos (ej. tapa 1x4 y tabla 1x8), al subir la factura elige esta línea en «Es para», o usa «ya se compró…»" : ""}</div>}
                       
                     </td>

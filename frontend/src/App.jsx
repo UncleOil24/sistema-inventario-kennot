@@ -568,6 +568,7 @@ const styles = `
   .mod-queda ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
   @media (max-width: 700px) { .mod-comparar { grid-template-columns: 1fr; } .mod-opciones { grid-template-columns: 1fr; } }
   .chip-alerta { border-color: var(--danger) !important; color: var(--danger) !important; }
+  .cubierto-con { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border); max-width: 240px; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }
