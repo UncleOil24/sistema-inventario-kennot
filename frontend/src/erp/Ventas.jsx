@@ -456,7 +456,7 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
       {(modo !== "operativo" || venta.facturas?.length > 0) && <PanelFacturas venta={venta} esAdmin={esAdmin} puedeVender={editaDatos || (puedeVender && modo === "finanzas" && esAdmin)} notify={notify} onCambio={onCambio} />}
       <div className="table-wrap">
         <table className="table table-compacta">
-          <thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th>{verCompras && <th>Costo</th>}{verCompras && <th>Proveedor</th>}<th>Total</th>{puedeCambiar && <th></th>}</tr></thead>
+          <thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th>{verCompras && <th>Costo</th>}{verCompras && <th>Proveedor</th>}<th>Total</th>{puedeCambiar && <th title="Si el cliente pide otro producto en vez de este">Cambio<div className="th-ayuda">Si el cliente pide otro producto</div></th>}</tr></thead>
           <tbody>
             {venta.items.map((i, k) => (
               <tr key={k}>
@@ -466,7 +466,7 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
                 {verCompras && <td className="price-cell compra">{fmt(i.costo)}</td>}
                 {verCompras && <td className="mini">{i.proveedor || "—"}</td>}
                 <td className="price-cell">{fmt(i.precio * i.cantidad)}</td>
-                {puedeCambiar && <td><button className="link mini" title="El cliente cambió de opinión: cambiar este producto (queda en el historial)" onClick={() => setCambiar(k)}>cambiar</button></td>}
+                {puedeCambiar && <td><button className="link mini" title="El cliente pidió otro producto en vez de este: se elige el nuevo del catálogo, se recalcula precio y costo, y queda en el historial" onClick={() => setCambiar(k)}>⇄ cambiar producto</button></td>}
               </tr>
             ))}
           </tbody>
