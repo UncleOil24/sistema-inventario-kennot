@@ -90,12 +90,27 @@ const getOrden = handler(async (req, res) => {
   if (!oc) throw new ErrorNegocio("Orden no encontrada", 404);
   const pagos = await Pago.findAll({ where: { orden_compra_id: oc.id }, order: [["fecha", "ASC"], ["id", "ASC"]] });
   const documentos = await require("../models/DocumentoCompra").findAll({ where: { orden_id: oc.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "creado_por", "createdAt"], order: [["id", "ASC"]] });
-  const grupo = oc.factura_grupo ? await sequelize.query(`SELECT o.id, o.numero, o.total::float AS total, o.monto_pagado::float AS pagado, v.numero AS venta_numero FROM ordenes_compra o LEFT JOIN ventas v ON v.id = o.venta_id
+  const grupo = oc.factura_grupo ? await sequelize.query(`SELECT o.id, o.numero, o.total::float AS total, o.monto_pagado::float AS pagado, v.numero AS venta_numero, v.cliente_nombre AS venta_cliente, o.proveedor_nombre AS proveedor, o.documento FROM ordenes_compra o LEFT JOIN ventas v ON v.id = o.venta_id
     WHERE o.factura_grupo = :g AND o.estado <> 'anulada' ORDER BY o.id`, { replacements: { g: oc.factura_grupo }, type: sequelize.QueryTypes.SELECT }) : [];
   // Venta de la compra (para el nombre del archivo al imprimir)
   const v = oc.venta_id ? await Venta.findByPk(oc.venta_id, { attributes: ["numero", "cliente_nombre"] }) : null;
   const notas_credito = await require("../models/NotaCreditoCompra").findAll({ where: { orden_id: oc.id }, order: [["fecha", "ASC"]] });
-  res.json({ ok: true, data: { ...oc.toJSON(), pagos, documentos, grupo, notas_credito, venta_numero: v?.numero || null, venta_cliente: v?.cliente_nombre || null } });
+  // Archivo de la factura aunque no quedó guardado en esta compra: en otra compra de la misma factura o en 📥 Documentos
+  let archivo_factura = null;
+  if (!documentos.length) {
+    const DC = require("../models/DocumentoCompra");
+    const otras = grupo.filter((g) => g.id !== oc.id).map((g) => g.id);
+    const d2 = otras.length ? await DC.findOne({ where: { orden_id: otras }, attributes: ["id", "orden_id", "nombre_archivo"], order: [["id", "ASC"]] }) : null;
+    if (d2) archivo_factura = { url: `/ordenes-compra/${d2.orden_id}/documentos/${d2.id}`, nombre: d2.nombre_archivo, origen: `guardado en ${grupo.find((g) => g.id === d2.orden_id)?.numero || "otra compra"}` };
+    else {
+      const DB = require("../models/DocumentoBandeja");
+      const cond = [{ orden_id: [oc.id, ...otras] }];
+      if (oc.documento) cond.push({ folio: { [Op.iLike]: String(oc.documento).replace(/^0+/, "%") }, proveedor: { [Op.iLike]: `%${String(oc.proveedor_nombre || "").split(" ")[0]}%` } });
+      const b = await DB.findOne({ where: { [Op.or]: cond, estado: { [Op.ne]: "descartado" } }, attributes: ["id", "nombre_archivo"], order: [["id", "DESC"]] });
+      if (b) archivo_factura = { url: `/bandeja/${b.id}/archivo`, nombre: b.nombre_archivo, origen: "en 📥 Documentos" };
+    }
+  }
+  res.json({ ok: true, data: { ...oc.toJSON(), pagos, documentos, archivo_factura, grupo, notas_credito, venta_numero: v?.numero || null, venta_cliente: v?.cliente_nombre || null } });
 });
 
 // GET /api/ordenes-compra/:id/repartir   -> qué ventas necesitan cada producto de esta compra (para repartirla)
@@ -156,6 +171,7 @@ const asignarVenta = handler(async (req, res) => {
   const oc = await OrdenCompra.findByPk(req.params.id);
   if (!oc) throw new ErrorNegocio("Orden no encontrada", 404);
   const ventaId = req.body?.venta_id ? Number(req.body.venta_id) : null;
+  const antes = oc.venta_id ? (await Venta.findByPk(oc.venta_id, { attributes: ["numero"] }))?.numero : "sin venta";
   if (ventaId) {
     const v = await Venta.findByPk(ventaId);
     if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
@@ -163,6 +179,8 @@ const asignarVenta = handler(async (req, res) => {
   } else {
     await oc.update({ venta_id: null });
   }
+  const despues = ventaId ? (await Venta.findByPk(ventaId, { attributes: ["numero"] }))?.numero : "sin venta";
+  if (antes !== despues) await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: oc.id, campo: "venta", antes, despues, motivo: `${oc.numero}: ${String(req.body?.motivo || "cambio de venta").slice(0, 300)}` });
   res.json({ ok: true, data: oc });
 });
 
@@ -283,6 +301,7 @@ const anularOrden = handler(async (req, res) => {
     if (orden.estado !== "borrador" && !require("../middlewares/auth").esGerencia(req)) throw new ErrorNegocio("Anular una compra recibida lo hace gerencia: usa \"Solicitar a gerencia\"", 403);
     if (Number(orden.monto_pagado) > 0) throw new ErrorNegocio("La orden tiene pagos registrados. Elimínalos antes de anular.");
     await orden.update({ estado: "anulada" }, { transaction: t });
+    if (req.body?.motivo) await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: orden.id, campo: "estado", antes: "recibida", despues: "anulada", motivo: `${orden.numero}: ${String(req.body.motivo).slice(0, 300)}` }, t);
     return orden;
   });
   res.json({ ok: true, data: oc });
@@ -471,8 +490,19 @@ const panel = handler(async (req, res) => {
   res.json({ ok: true, data: out });
 });
 
+// POST /api/ordenes-compra/:id/adjuntar  (archivo) — adjuntar el PDF o la foto de la factura a una compra que quedó sin archivo
+const adjuntarArchivo = handler(async (req, res) => {
+  const o = await OrdenCompra.findByPk(req.params.id);
+  if (!o) throw new ErrorNegocio("Compra no encontrada", 404);
+  if (!req.file) throw new ErrorNegocio("Falta el archivo");
+  const DC = require("../models/DocumentoCompra");
+  const d = await DC.create({ orden_id: o.id, folio: o.documento || null, fecha: o.fecha_factura || null, monto: o.total, nombre_archivo: req.file.originalname.slice(0, 200), mime: req.file.mimetype || "application/octet-stream", datos: req.file.buffer, creado_por: firma(req) });
+  await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: o.id, campo: "archivo", despues: d.nombre_archivo, motivo: "Se adjuntó el archivo de la factura" });
+  res.json({ ok: true, data: { id: d.id } });
+});
+
 module.exports = {
-  panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
+  adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };

@@ -128,7 +128,7 @@ function estadoLineas(items, ordenes) {
       if (!docs.has(it.producto_id)) docs.set(it.producto_id, []);
       const ds = docs.get(it.producto_id); const ya = ds.find((d) => d.id === o.id);
       if (ya) ya.cantidad += Number(it.cantidad || 0);
-      else ds.push({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, estado: o.estado, precio: Math.round(Number(it.precio) || 0), cantidad: Number(it.cantidad || 0) });
+      else ds.push({ id: o.id, numero: o.numero, proveedor: o.proveedor_nombre, estado: o.estado, documento: o.documento || null, fecha: o.fecha || o.createdAt || null, precio: Math.round(Number(it.precio) || 0), cantidad: Number(it.cantidad || 0) });
     }
   }
   // Líneas con el mismo producto: lo comprado se reparte de arriba hacia abajo (se avisa en el cuadro)

@@ -2,18 +2,18 @@ import { useState, useEffect } from "react";
 import { conConfirmacion } from "./Recorrido";
 import { ArchivoEncuadre } from "./Respaldo";
 import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, precioDudoso, sugerenciaMedida, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
-import { api, fmt, subirArchivo, useProductos, invalidarProductos, cargarProductos, hoyISO, authFetch, API_URL, envaseEnFactura, TIPOS_PAGO, esGerenciaSesion } from "./lib";
+import { api, fmt, subirArchivo, useProductos, invalidarProductos, cargarProductos, hoyISO, authFetch, API_URL, envaseEnFactura, TIPOS_PAGO, esGerenciaSesion, nombreCorto } from "./lib";
 import { PreciosProducto } from "./Catalogo";
 
 // Líneas a las que puede ir una línea de la factura ("Es para:"): las de la compra y las de la venta que no estaban en ella
 function itemsPara(res) {
-  const oc = (res?.orden_items || []).map((x) => ({ ...x, clave: `o${x.k}`, etiqueta: res.orden?.numero || "Pedido", grupo: res.orden ? `De esta compra ${res.orden.numero}` : "" }));
+  const oc = (res?.orden_items || []).map((x) => ({ ...x, clave: `o${x.k}`, etiqueta: res.orden ? `${res.orden.numero} ${nombreCorto(res.orden.proveedor_nombre, 16)}`.trim() : "Pedido", grupo: res.orden ? `De esta compra ${res.orden.numero}` : "" }));
   // Compras abiertas (de esta venta y de este proveedor), cada una con su venta: se elige línea por línea
-  const ab = (res?.compras_abiertas || []).flatMap((o) => o.items.map((x) => ({ ...x, clave: `q${o.id}:${x.k}`, orden_id: o.id, orden_venta: o.venta_id, etiqueta: o.numero,
+  const ab = (res?.compras_abiertas || []).flatMap((o) => o.items.map((x) => ({ ...x, clave: `q${o.id}:${x.k}`, orden_id: o.id, orden_venta: o.venta_id, etiqueta: `${o.numero} ${nombreCorto(o.proveedor, 16)}`.trim(),
     grupo: `Compra ${o.numero} · ${o.proveedor || ""} · ${o.venta_id === res.venta?.id ? "esta venta" : o.venta}` })));
   const pedidos = new Set([...oc, ...ab.filter((x) => x.orden_venta === res?.venta?.id)].map((x) => Number(x.producto_id)));
   const vt = (res?.venta_items || []).filter((x) => !pedidos.has(Number(x.producto_id)))
-    .map((x) => ({ ...x, clave: `v${x.k}`, etiqueta: res.venta?.numero || "Venta", grupo: `Por comprar en ${res.venta?.numero || "la venta"} (aún sin orden de compra)` }));
+    .map((x) => ({ ...x, clave: `v${x.k}`, etiqueta: res.venta ? `${res.venta.numero} ${nombreCorto(res.venta.cliente, 18)}`.trim() : "Venta", grupo: `Por comprar en ${res.venta?.numero || "la venta"} (aún sin orden de compra)` }));
   return [...oc, ...ab, ...vt];
 }
 // Qué compra recibe cada línea, según lo elegido en "Es para:" (para el resumen y para registrar)
@@ -65,7 +65,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
   const [guardando, setGuardando] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [ventas, setVentas] = useState([]); // para mandar líneas a otra venta, como complemento o como gasto
-  useEffect(() => { api("/ventas").then((vs) => setVentas((vs || []).filter((v) => v.estado !== "anulada"))).catch(() => {}); }, []);
+  useEffect(() => { api("/ventas?ligero=1").then((vs) => setVentas((vs || []).filter((v) => v.estado !== "anulada"))).catch(() => {}); }, []);
 
   // Borradores de este mismo lugar (este documento de la bandeja, esta compra, esta venta o una factura suelta)
   const lugar = (b) => (bandeja ? b.bandeja_id === bandeja.id : orden ? b.orden_id === orden.id : venta ? b.venta_id === venta.id && !b.orden_id && !b.bandeja_id : !b.orden_id && !b.bandeja_id && !b.venta_id);

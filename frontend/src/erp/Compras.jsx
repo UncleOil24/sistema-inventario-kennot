@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { verArchivo } from "./Visor";
-import { DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
-import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras , ultimosMeses } from "./lib";
+import { pedirTexto, DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
+import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras, ultimosMeses, nombreCorto, subirArchivo } from "./lib";
 import DocumentoProveedor from "./DocumentoProveedor";
 import FacturaCompra from "./FacturaCompra";
 import AgruparCompras from "./AgruparCompras";
@@ -436,13 +436,16 @@ function FilaOrden({ o, verDetalle, sangria }) {
 }
 
 // Elegir la venta para la que se compra (ventas no anuladas, las más nuevas primero)
-function SelectorVenta({ valor, onChange, disabled }) {
-  const [ventas, setVentas] = useState([]);
-  useEffect(() => { api("/ventas").then((vs) => setVentas(vs.filter((v) => v.estado !== "anulada"))).catch(() => {}); }, []);
+function SelectorVenta({ valor, onChange, disabled, etiquetaActual }) {
+  const [ventas, setVentas] = useState(null);
+  useEffect(() => { api("/ventas?ligero=1").then((vs) => setVentas(vs.filter((v) => v.estado !== "anulada"))).catch(() => setVentas([])); }, []);
+  // Mientras carga (o si la venta no está en la lista) se muestra la venta real, nunca "Sin venta" por error
+  const falta = valor && !(ventas || []).some((v) => v.id === Number(valor));
   return (
-    <select value={valor || ""} disabled={disabled} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+    <select value={valor || ""} disabled={disabled || !ventas} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      {falta && <option value={valor}>{etiquetaActual || `Venta asignada${ventas ? "" : " (cargando…)"}`}</option>}
       <option value="">— Sin venta (compra suelta) —</option>
-      {ventas.map((v) => <option key={v.id} value={v.id}>{v.numero} · {v.cliente_nombre || "Sin cliente"}{v.orden_compra_cliente ? ` · OC ${v.orden_compra_cliente}` : ""}{v.id_solicitud ? ` · ID ${v.id_solicitud}` : ""}</option>)}
+      {(ventas || []).map((v) => <option key={v.id} value={v.id}>{v.numero} · {v.cliente_nombre || "Sin cliente"}{v.orden_compra_cliente ? ` · OC ${v.orden_compra_cliente}` : ""}{v.id_solicitud ? ` · ID ${v.id_solicitud}` : ""}</option>)}
     </select>
   );
 }
@@ -604,7 +607,7 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
         {orden.estado === "recibida" && puedeOperar && !(Number(orden.monto_pagado) > 0) && <button className="btn btn-ghost" title="Si esta compra cubre productos de varias ventas, o se cargó a la venta equivocada" onClick={() => setRepartirAbierto(true)}>Repartir entre ventas</button>}
         {puedeOperar && orden.estado !== "anulada" && <button className="btn btn-ghost" style={{ color: "var(--danger)" }} onClick={quitar}>{orden.estado === "borrador" ? "Descartar" : esAdmin ? "Anular" : "Solicitar anulación"}</button>}
         {orden.estado === "borrador" && puedeOperar && <button className="btn btn-success" onClick={recibir}>✓ Marcar recibida</button>}
-        {orden.estado !== "anulada" && puedeOperar && !(orden.documentos || []).length && <button className="btn btn-primary" onClick={() => setSubir(true)}>⇪ Subir factura</button>}
+        {orden.estado !== "anulada" && puedeOperar && !(orden.documentos || []).length && !(orden.estado === "recibida" && orden.documento) && <button className="btn btn-primary" title={orden.estado === "recibida" ? "Recibida sin factura: sube la factura para dejar los precios reales" : "Registrar la factura del proveedor"} onClick={() => setSubir(true)}>⇪ Subir factura</button>}
         {orden.estado === "recibida" && puedeOperar && <DeshacerRegistro orden_id={orden.id} esGerencia={esAdmin} notify={notify} onHecho={() => { onCambio?.(); if (esAdmin) onClose(); }} />}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
@@ -614,7 +617,7 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
         <span>{orden.proveedor_nombre}</span>
         {orden.notas && orden.venta_id && <span>{orden.notas}</span>}
         {orden.documento && <span>Factura {orden.documento}{orden.fecha_factura ? ` del ${fecha(orden.fecha_factura)}` : ""}</span>}
-        {orden.grupo?.length > 1 && <span className="estado estado-info" title="Misma factura repartida entre ventas: se paga junta">Factura repartida: {orden.grupo.map((g) => `${g.numero}${g.venta_numero ? ` (${g.venta_numero})` : " (sin venta)"}`).join(" + ")}</span>}
+        {orden.grupo?.length > 1 && <span className="estado estado-info" title="Misma factura repartida entre ventas: se paga junta">Factura repartida: {orden.grupo.map((g) => `${g.numero}${g.venta_numero ? ` (${g.venta_numero} ${nombreCorto(g.venta_cliente, 14)})` : " (sin venta)"}`).join(" + ")}</span>}
         {orden.empresa && <span>{orden.empresa === "kenott" ? "Kenott" : "Tactics"}</span>}
         <span title="Tipo de pago">{nombreTipoPago(orden.tipo_pago)}</span>
         {orden.fecha_recepcion && <span title="Fecha en que se registró en el sistema">Registrada {fecha(orden.fecha_recepcion)}</span>}
@@ -624,11 +627,8 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
         {orden.creado_por && <span>Por {orden.creado_por}</span>}
         <Estado valor={orden.estado} />
       </div>
-      <div className="field">
-        <label>Para la venta</label>
-        <SelectorVenta valor={orden.venta_id}
-          onChange={(venta_id) => accion(() => api(`/ordenes-compra/${orden.id}/venta`, { method: "PUT", body: { venta_id } }), venta_id ? "✓ Orden asignada a la venta" : "Orden quitada de la venta")} />
-      </div>
+      <VentaDeCompra orden={orden} puede={puedeOperar && orden.estado !== "anulada"} onCambiar={(venta_id, motivo) => accion(() => api(`/ordenes-compra/${orden.id}/venta`, { method: "PUT", body: { venta_id, motivo } }), venta_id ? "✓ Compra pasada a la otra venta" : "Compra quitada de la venta (queda suelta)")} />
+      <ArchivoFactura orden={orden} puede={puedeOperar} notify={notify} onCambio={() => onCambio?.(false)} />
       {orden.notas && !orden.venta_id && <div className="mini">{orden.notas}</div>}
       <div className="table-wrap">
         <table className="table table-compacta">
@@ -649,11 +649,6 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
         </table>
       </div>
       <Totales subtotal={orden.subtotal} iva={orden.iva} total={orden.total} />
-      {(orden.documentos || []).length > 0 && (
-        <div className="mini" style={{ margin: "6px 0" }}>
-          {orden.documentos.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => verArchivo(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo)}>📄 Factura {d.folio} ({d.nombre_archivo})</button>)}
-        </div>
-      )}
       {linea && <ModificarLinea orden={orden} linea={linea} notify={notify} onClose={() => setLinea(null)} onHecho={() => { setLinea(null); onCambio?.(true); }} />}
       {(orden.estado === "recibida" || (orden.notas_credito || []).length > 0) && <NotasCreditoCompra orden={orden} puede={puedeOperar} esAdmin={esAdmin} notify={notify} onCambio={() => onCambio(false)} />}
       {subir && <FacturaCompra orden={orden} notify={notify} onClose={() => setSubir(false)} onListo={() => onCambio(true)} />}
@@ -783,4 +778,62 @@ function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
     <div className="field" style={{ marginTop: 8 }}><label>Motivo (queda en el historial)</label><input value={f.motivo} placeholder="Ej.: eran 4 bidones de 5 L, no 20" onChange={(e) => setF({ ...f, motivo: e.target.value })} /></div>
     <div className="mini" style={{ marginTop: 6 }}>Neto de la línea: {fmt(antes)} → <b>{fmt(despues)}</b>{Math.round(antes) !== Math.round(despues) ? ` · el total de la compra cambia en ${fmt(Math.round((despues - antes) * 1.19))} con IVA: revisa que calce con la factura` : " · el total de la compra no cambia"}</div>
   </Modal>;
+}
+
+// Venta de la compra: se muestra la venta real (nunca "Sin venta" mientras carga). Cambiarla pide confirmación y motivo.
+function VentaDeCompra({ orden, puede, onCambiar }) {
+  const [cambiando, setCambiando] = useState(false);
+  const [nueva, setNueva] = useState(orden.venta_id || null);
+  const actual = orden.venta_id ? `${orden.venta_numero || "Venta"}${orden.venta_cliente ? ` · ${nombreCorto(orden.venta_cliente, 40)}` : ""}` : "Sin venta (compra suelta)";
+  const confirmarCambio = async () => {
+    if ((nueva || null) === (orden.venta_id || null)) return setCambiando(false);
+    const texto = nueva
+      ? `El costo de esta compra (${fmt(orden.subtotal)} neto) pasa de ${orden.venta_numero || "sin venta"} a la venta elegida, y sus productos cuentan como comprados allá.`
+      : `La compra queda suelta: su costo (${fmt(orden.subtotal)} neto) sale de ${orden.venta_numero} y sus productos vuelven a "por comprar" en esa venta.`;
+    const motivo = await pedirTexto(`${texto}\n\n¿Por qué se cambia? (queda en el historial)`, { titulo: nueva ? "Cambiar la venta de la compra" : "Quitar la compra de la venta" });
+    if (!motivo || !motivo.trim()) return;
+    onCambiar(nueva, motivo.trim());
+    setCambiando(false);
+  };
+  return (
+    <div className="field">
+      <label>Para la venta</label>
+      <div className="mini" style={{ marginTop: -4, marginBottom: 4 }}>A qué venta se carga el costo de esta compra.</div>
+      {!cambiando ? (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <strong>{actual}</strong>
+          {puede && <button className="btn btn-ghost btn-sm" onClick={() => { setNueva(orden.venta_id || null); setCambiando(true); }}>Cambiar venta</button>}
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <SelectorVenta valor={nueva} etiquetaActual={actual} onChange={setNueva} />
+          <button className="btn btn-primary btn-sm" onClick={confirmarCambio}>{nueva ? "Pasar a esa venta" : "Quitar de la venta"}</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setCambiando(false)}>Cancelar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Archivo de la factura: siempre a la vista. Si no quedó en esta compra se busca en la otra compra de la misma
+// factura o en 📥 Documentos; si no existe, se puede adjuntar.
+function ArchivoFactura({ orden, puede, notify, onCambio }) {
+  const [subiendo, setSubiendo] = useState(false);
+  const docs = orden.documentos || [];
+  const adjuntar = async (f) => {
+    if (!f) return;
+    setSubiendo(true);
+    try { await subirArchivo(`/ordenes-compra/${orden.id}/adjuntar`, f); notify("✓ Archivo de la factura adjuntado"); onCambio(); }
+    catch (e) { notify(e.message, "danger"); } finally { setSubiendo(false); }
+  };
+  if (orden.estado === "borrador" && !docs.length) return null;
+  return (
+    <div className="archivo-factura">
+      {docs.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => verArchivo(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo)}>📄 Ver factura{d.folio ? ` ${d.folio}` : ""}</button>)}
+      {!docs.length && orden.archivo_factura && <button className="btn btn-ghost btn-sm" title={orden.archivo_factura.nombre} onClick={() => verArchivo(orden.archivo_factura.url, orden.archivo_factura.nombre)}>📄 Ver factura <span className="mini">({orden.archivo_factura.origen})</span></button>}
+      {!docs.length && !orden.archivo_factura && <span className="mini" style={{ color: "var(--warn)" }}>{orden.estado === "recibida" && !orden.documento ? "⚠ Recibida sin factura" : "Sin archivo de la factura"}</span>}
+      {!docs.length && puede && orden.estado !== "anulada" && <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer" }}>{subiendo ? "Subiendo…" : "📎 Adjuntar archivo"}
+        <input type="file" accept="image/*,application/pdf,.xml" style={{ display: "none" }} disabled={subiendo} onChange={(e) => adjuntar(e.target.files?.[0])} /></label>}
+    </div>
+  );
 }
