@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { verArchivo } from "./Visor";
-import { pedirTexto, DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
+import { pedirTexto, SelectorProducto, DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
 import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras, ultimosMeses, nombreCorto, subirArchivo } from "./lib";
 import DocumentoProveedor from "./DocumentoProveedor";
 import FacturaCompra from "./FacturaCompra";
@@ -105,6 +105,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
         {FILTROS_COMPRAS.filter(([v]) => v !== "porpagar" || esAdmin).map(([v, t, ayuda]) => (
           <button key={v || "todas"} className={`chip ${filtro === v ? "activo" : ""}`} title={ayuda} onClick={() => setFiltro(v)}>{t}{v !== "porpagar" && <span className="chip-n"> {conteo[v] ?? 0}</span>}</button>
         ))}
+        {esAdmin && <RevisionCompras abrirCuadro={puedeOperar ? setCuadroDe : null} />}
       </div>
       <div className="table-wrap">
         <table className="table">
@@ -629,6 +630,7 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
       </div>
       <VentaDeCompra orden={orden} puede={puedeOperar && orden.estado !== "anulada"} onCambiar={(venta_id, motivo) => accion(() => api(`/ordenes-compra/${orden.id}/venta`, { method: "PUT", body: { venta_id, motivo } }), venta_id ? "✓ Compra pasada a la otra venta" : "Compra quitada de la venta (queda suelta)")} />
       <ArchivoFactura orden={orden} puede={puedeOperar} notify={notify} onCambio={() => onCambio?.(false)} />
+      {orden.grupo?.length > 1 && <FacturaRepartida orden={orden} esAdmin={esAdmin} notify={notify} onCambio={() => onCambio?.(true)} />}
       {orden.notas && !orden.venta_id && <div className="mini">{orden.notas}</div>}
       <div className="table-wrap">
         <table className="table table-compacta">
@@ -743,40 +745,124 @@ function NotasCreditoCompra({ orden, puede, esAdmin, notify, onCambio }) {
   );
 }
 
-// ✎ Modificar un producto de una compra ya registrada (gerencia): cantidad y presentación de la factura, precio,
-// lo que no vino (vuelve a "por comprar") o quitarlo. Recalcula la compra, el costo de la venta y el catálogo.
+// ✎ Modificar un producto de una compra ya registrada (gerencia). Pantalla en 3 partes: qué dice la factura y cómo
+// quedó; "¿Qué pasó?" (tarjetas con explicación); "Así queda" (vista previa en palabras). Todo queda en el historial.
+const OPCIONES_MOD = [
+  ["modificar", "Cantidad o precio mal leídos", "La factura se leyó mal. Ej.: eran 4 bidones de 5 L, no 20."],
+  ["otro_producto", "Era otro producto del catálogo", "Facturaron otra cosa. Ej.: unión simple, no unión americana."],
+  ["venta", "Es para otra venta", "Este producto (o una parte) se compró para otra venta."],
+  ["orden", "Va a otra compra de la misma factura", "La factura está repartida y esto va en la otra compra."],
+  ["inventario", "Va a inventario (bodega)", "Sobró o se compró para tener en bodega."],
+  ["no_vino", "No vino una parte", "Lo que no llegó vuelve a \"por comprar\" en la venta."],
+  ["quitar", "No corresponde: quitar", "Sale de esta compra. Si era de la venta, vuelve a \"por comprar\"."],
+];
+const MOTIVOS_RAPIDOS = { modificar: "mal leído", otro_producto: "era otro producto", venta: "es de otra venta", orden: "va en la otra compra", inventario: "sobrante a bodega", no_vino: "no llegó", quitar: "no corresponde" };
 function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
   const it = linea.it;
+  const productos = useProductos();
   const [accion, setAccion] = useState("modificar");
-  const [f, setF] = useState({ cantidad: String(it.cantidad), factor: "1", precio: String(Math.round(Number(it.precio) * 100) / 100), no_vino: "1", motivo: "" });
+  const [f, setF] = useState({ cantidad: String(it.cantidad), factor: "1", precio: String(Math.round(Number(it.precio) * 100) / 100), no_vino: "1", motivo: "", mover: String(it.cantidad) });
+  const [producto, setProducto] = useState(null);
+  const [ventaId, setVentaId] = useState("");
+  const [ordenId, setOrdenId] = useState("");
+  const [ventas, setVentas] = useState([]);
   const [guardando, setGuardando] = useState(false);
+  useEffect(() => { api("/ventas?ligero=1").then((vs) => setVentas(vs.filter((v) => v.estado !== "anulada" && v.id !== orden.venta_id))).catch(() => {}); }, [orden.venta_id]);
+  const otras = (orden.grupo || []).filter((g) => g.id !== orden.id);
   const cant = Number(f.cantidad) || 0; const factor = Number(f.factor) > 0 ? Number(f.factor) : 1; const precio = Number(f.precio) || 0;
+  const mov = Math.min(Number(it.cantidad), Number(f.mover) > 0 ? Number(f.mover) : 0);
   const antes = Number(it.cantidad) * Number(it.precio);
-  const despues = accion === "quitar" ? 0 : accion === "no_vino" ? (Number(it.cantidad) - (Number(f.no_vino) || 0)) * Number(it.precio) : cant * precio;
+  const moviendo = ["venta", "orden", "inventario"].includes(accion);
+  const despues = accion === "quitar" ? 0 : accion === "no_vino" ? (Number(it.cantidad) - (Number(f.no_vino) || 0)) * Number(it.precio)
+    : moviendo ? (Number(it.cantidad) - mov) * Number(it.precio) : accion === "otro_producto" ? antes : cant * precio;
+  const vSel = ventas.find((v) => String(v.id) === String(ventaId));
+  const oSel = otras.find((g) => String(g.id) === String(ordenId));
+  const destinoTxt = accion === "venta" ? (vSel ? `${vSel.numero} ${nombreCorto(vSel.cliente_nombre, 20)}` : "la otra venta") : accion === "orden" ? (oSel ? oSel.numero : "la otra compra") : "inventario";
+  const listo = !guardando && f.motivo.trim() && (
+    accion === "modificar" ? cant > 0 : accion === "otro_producto" ? !!producto : accion === "venta" ? !!ventaId && mov > 0 : accion === "orden" ? !!ordenId && mov > 0 : accion === "inventario" ? mov > 0 : true);
+  const boton = accion === "modificar" ? "Guardar corrección" : accion === "otro_producto" ? `Cambiar a N° ${producto?.codigo ?? "…"}` : moviendo ? `Mover ${mov} a ${destinoTxt}` : accion === "no_vino" ? `Marcar ${f.no_vino} que no vino` : "Quitar de la compra";
   const guardar = async () => {
     setGuardando(true);
     try {
-      const r = await api(`/ordenes-compra/${orden.id}/linea/${linea.k}`, { method: "POST", body: { accion, cantidad: cant, factor, precio, no_vino: Number(f.no_vino), motivo: f.motivo } });
-      notify(`✓ ${r.texto} · total compra ${fmt(r.antes.total)} → ${fmt(r.despues.total)}`); onHecho();
+      const body = moviendo ? { accion: "mover", cantidad: mov, destino: accion === "venta" ? { tipo: "venta", venta_id: Number(ventaId) } : accion === "orden" ? { tipo: "orden", orden_id: Number(ordenId) } : { tipo: "inventario" }, motivo: f.motivo }
+        : accion === "otro_producto" ? { accion, producto_id: producto.id, motivo: f.motivo }
+        : { accion, cantidad: cant, factor, precio, no_vino: Number(f.no_vino), motivo: f.motivo };
+      const r = await api(`/ordenes-compra/${orden.id}/linea/${linea.k}`, { method: "POST", body });
+      notify(`✓ ${r.texto}`); onHecho();
     } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
   };
-  const chip = (v, t) => <button type="button" className={`empresa-btn ${accion === v ? "activo" : ""}`} onClick={() => setAccion(v)}>{t}</button>;
-  return <Modal titulo={`// Modificar · ${it.nombre}`} onClose={onClose} ancho={600}
-    footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className={`btn ${accion === "quitar" ? "btn-danger" : "btn-primary"}`} disabled={guardando || (accion === "modificar" && !(cant > 0))} onClick={guardar}>{guardando ? "Guardando..." : "Guardar"}</button></>}>
-    <div className="mini" style={{ marginBottom: 8 }}>{orden.numero} · {orden.proveedor_nombre}{orden.documento ? ` · factura ${orden.documento}` : ""} · hoy: {Math.round(Number(it.cantidad) * 1000) / 1000} {it.unidad} × {fmt(it.precio)} = {fmt(antes)}</div>
-    <div className="empresa-btns" style={{ flexWrap: "wrap", marginBottom: 10 }}>{chip("modificar", "Corregir cantidad / presentación / precio")}{chip("no_vino", "No vino una parte")}{chip("quitar", "Quitar de la compra")}</div>
-    {accion === "modificar" && <>
-      <div className="fields-row tres">
-        <div className="field"><label>Cantidad de la factura</label><input type="number" value={f.cantidad} onChange={(e) => setF({ ...f, cantidad: e.target.value })} /></div>
-        <div className="field"><label>1 de la factura = N {it.unidad}</label><input type="number" value={f.factor} onChange={(e) => setF({ ...f, factor: e.target.value })} /><span className="mini">ej. 1 bidón = 5 L, 1 tambor = 50 kg</span></div>
-        <div className="field"><label>Precio neto de la factura (por esa unidad)</label><input type="number" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} /></div>
+  const ventaTxt = orden.venta_numero ? `${orden.venta_numero} ${nombreCorto(orden.venta_cliente, 20)}` : "sin venta";
+  const verFactura = (orden.documentos || [])[0] ? () => verArchivo(`/ordenes-compra/${orden.id}/documentos/${orden.documentos[0].id}`, orden.documentos[0].nombre_archivo)
+    : orden.archivo_factura ? () => verArchivo(orden.archivo_factura.url, orden.archivo_factura.nombre) : null;
+  // "Así queda": en palabras
+  const queda = [];
+  if (accion === "modificar") {
+    queda.push(`${it.nombre}: ${Math.round(cant * factor * 1000) / 1000} ${it.unidad || ""} a ${fmt(precio / factor)} = ${fmt(cant * precio)} neto (antes ${fmt(antes)})`);
+    queda.push(`Costo de ${ventaTxt}: ${Math.round(cant * precio) === Math.round(antes) ? "no cambia" : `${cant * precio > antes ? "sube" : "baja"} ${fmt(Math.abs(cant * precio - antes))}`}`);
+    queda.push(`Catálogo: el precio de ${orden.proveedor_nombre} pasa a ${fmt(precio / factor)} por ${String(it.unidad || "unidad").toLowerCase()}`);
+  } else if (accion === "otro_producto") {
+    queda.push(producto ? `La línea pasa a N° ${producto.codigo} ${producto.nombre} (mismo ${it.cantidad} × ${fmt(it.precio)})` : "Elige el producto correcto");
+    queda.push(`${it.nombre} vuelve a "por comprar" en ${ventaTxt} si era de la venta, y su precio de esta factura sale del catálogo`);
+    if (producto) queda.push(`El precio ${fmt(it.precio)} de ${orden.proveedor_nombre} queda en N° ${producto.codigo}`);
+  } else if (moviendo) {
+    queda.push(`${mov} de ${it.cantidad} ${it.unidad || ""} pasan a ${destinoTxt} (${fmt(mov * Number(it.precio))} neto)`);
+    queda.push(`Costo de ${ventaTxt}: baja ${fmt(mov * Number(it.precio))}${accion === "venta" && vSel ? ` · costo de ${vSel.numero}: sube lo mismo` : ""}`);
+    queda.push(`${orden.numero} queda en ${fmt(Number(orden.subtotal) - mov * Number(it.precio))} neto; la factura sigue sumando lo mismo entre sus compras`);
+  } else if (accion === "no_vino") {
+    queda.push(`No vinieron ${f.no_vino} ${it.unidad || ""}: vuelven a "por comprar" en ${ventaTxt}`);
+    queda.push(`${orden.numero} baja ${fmt((Number(f.no_vino) || 0) * Number(it.precio))} neto: revisa que calce con la factura`);
+  } else {
+    queda.push(`${it.nombre} sale de ${orden.numero} (${fmt(antes)} neto). Si era de ${ventaTxt}, vuelve a "por comprar"`);
+  }
+  return <Modal titulo={`// Corregir · ${it.nombre}`} onClose={onClose} ancho={760}
+    footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className={`btn ${accion === "quitar" ? "btn-danger" : "btn-primary"}`} disabled={!listo} title={!f.motivo.trim() ? "Escribe el motivo" : undefined} onClick={guardar}>{guardando ? "Guardando..." : boton}</button></>}>
+    <div className="aviso" style={{ marginBottom: 10 }}>Corrige esta línea cuando la factura se leyó o se asignó mal. Todo queda en el historial.</div>
+    <div className="mod-comparar">
+      <div className="mod-caja"><div className="mod-titulo">Qué dice la factura</div>
+        <div>{it.descripcion_proveedor || it.presentacion || it.nombre}</div>
+        <div className="mini">{orden.proveedor_nombre}{orden.documento ? ` · factura ${orden.documento}` : ""}{it.presentacion ? ` · ${it.presentacion}` : ""}</div>
+        {verFactura ? <button className="btn btn-ghost btn-sm" style={{ marginTop: 6 }} onClick={verFactura}>📄 Ver factura</button> : <div className="mini" style={{ color: "var(--warn)" }}>Sin archivo de la factura</div>}
       </div>
-      <div className="mini">Queda: <b>{Math.round(cant * factor * 1000) / 1000} {it.unidad} × {fmt(precio / factor)}</b> = {fmt(cant * precio)}</div>
-    </>}
-    {accion === "no_vino" && <div className="field"><label>¿Cuántos {it.unidad} no vinieron?</label><input type="number" value={f.no_vino} onChange={(e) => setF({ ...f, no_vino: e.target.value })} /><span className="mini">Vuelven a "por comprar" en el cuadro de la venta, para comprarlos con otro proveedor.</span></div>}
-    {accion === "quitar" && <div className="aviso">Se quita {it.nombre} de esta compra (no corresponde). Si era de la venta, vuelve a "por comprar".</div>}
-    <div className="field" style={{ marginTop: 8 }}><label>Motivo (queda en el historial)</label><input value={f.motivo} placeholder="Ej.: eran 4 bidones de 5 L, no 20" onChange={(e) => setF({ ...f, motivo: e.target.value })} /></div>
-    <div className="mini" style={{ marginTop: 6 }}>Neto de la línea: {fmt(antes)} → <b>{fmt(despues)}</b>{Math.round(antes) !== Math.round(despues) ? ` · el total de la compra cambia en ${fmt(Math.round((despues - antes) * 1.19))} con IVA: revisa que calce con la factura` : " · el total de la compra no cambia"}</div>
+      <div className="mod-caja"><div className="mod-titulo">Cómo quedó en el sistema</div>
+        <div><strong>{it.codigo != null ? `N° ${it.codigo} · ` : ""}{it.nombre}</strong></div>
+        <div className="mini">{Math.round(Number(it.cantidad) * 1000) / 1000} {it.unidad} × {fmt(it.precio)} = {fmt(antes)} neto</div>
+        <div className="mini">{orden.numero} · {ventaTxt}</div>
+      </div>
+    </div>
+    <div className="mod-titulo" style={{ margin: "12px 0 6px" }}>¿Qué pasó?</div>
+    <div className="mod-opciones">
+      {OPCIONES_MOD.filter(([v]) => v !== "orden" || otras.length).map(([v, t, d]) => (
+        <button key={v} type="button" className={`mod-opcion ${accion === v ? "activo" : ""}`} onClick={() => { setAccion(v); if (!f.motivo || Object.values(MOTIVOS_RAPIDOS).includes(f.motivo)) setF((x) => ({ ...x, motivo: MOTIVOS_RAPIDOS[v] })); }}>
+          <strong>{t}</strong><span>{d}</span></button>))}
+    </div>
+    <div className="mod-detalle">
+      {accion === "modificar" && <>
+        <div className="fields-row tres">
+          <div className="field"><label>Cantidad de la factura</label><input type="number" value={f.cantidad} onChange={(e) => setF({ ...f, cantidad: e.target.value })} /></div>
+          <div className="field"><label>1 de la factura = N {it.unidad}</label><input type="number" value={f.factor} onChange={(e) => setF({ ...f, factor: e.target.value })} />
+            <span className="mini">⇄ si es al revés (25 de la factura = 1 rollo) usa {Number(f.factor) > 0 && Number(f.factor) < 1 ? "este valor" : "0,04 (= 1/25)"}</span></div>
+          <div className="field"><label>Precio neto de la factura (por esa unidad)</label><input type="number" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} />
+            {factor !== 1 && <span className="mini" style={{ color: "var(--primary)" }}>→ {fmt(precio / factor)} por {String(it.unidad || "unidad").toLowerCase()}</span>}</div>
+        </div>
+      </>}
+      {accion === "otro_producto" && <div className="field"><label>Producto correcto del catálogo</label>
+        <SelectorProducto valor={producto} productos={productos.filter((p) => p.id !== Number(it.producto_id))} precioDe={(p) => p.precio_compra} onChange={setProducto} permitirNinguno={false} />
+        <span className="mini">Si no existe, créalo primero en Catálogo (+ Nuevo producto) y vuelve aquí.</span></div>}
+      {moviendo && <div className="fields-row">
+        <div className="field"><label>¿Cuántos se mueven? (de {it.cantidad})</label><input type="number" value={f.mover} onChange={(e) => setF({ ...f, mover: e.target.value })} /><span className="mini">Una parte divide la línea.</span></div>
+        {accion === "venta" && <div className="field"><label>¿A qué venta?</label>
+          <select value={ventaId} onChange={(e) => setVentaId(e.target.value)}><option value="">— elige la venta —</option>
+            {ventas.map((v) => <option key={v.id} value={v.id}>{v.numero} · {nombreCorto(v.cliente_nombre, 30)}</option>)}</select>
+          <span className="mini">Si esa venta ya tiene una compra de esta misma factura, se suma ahí; si no, se crea con la misma factura.</span></div>}
+        {accion === "orden" && <div className="field"><label>¿A qué compra de la factura?</label>
+          <select value={ordenId} onChange={(e) => setOrdenId(e.target.value)}><option value="">— elige la compra —</option>
+            {otras.map((g) => <option key={g.id} value={g.id}>{g.numero}{g.venta_numero ? ` · ${g.venta_numero} ${nombreCorto(g.venta_cliente, 18)}` : " · sin venta"}</option>)}</select></div>}
+        {accion === "inventario" && <div className="mini" style={{ alignSelf: "center" }}>📦 Queda en la bodega de materiales con su costo; se usa después con "OK stock".</div>}
+      </div>}
+      {accion === "no_vino" && <div className="field"><label>¿Cuántos {it.unidad} no vinieron?</label><input type="number" value={f.no_vino} onChange={(e) => setF({ ...f, no_vino: e.target.value })} /></div>}
+    </div>
+    <div className="field" style={{ marginTop: 8 }}><label>Motivo (obligatorio, queda en el historial)</label><input value={f.motivo} placeholder="Ej.: eran 4 bidones de 5 L, no 20" onChange={(e) => setF({ ...f, motivo: e.target.value })} /></div>
+    <div className="mod-queda"><div className="mod-titulo">Así queda</div><ul>{queda.map((q, n) => <li key={n}>{q}</li>)}</ul></div>
   </Modal>;
 }
 
@@ -836,4 +922,62 @@ function ArchivoFactura({ orden, puede, notify, onCambio }) {
         <input type="file" accept="image/*,application/pdf,.xml" style={{ display: "none" }} disabled={subiendo} onChange={(e) => adjuntar(e.target.files?.[0])} /></label>}
     </div>
   );
+}
+
+// Factura repartida en varias compras: qué quedó en cada una, la suma, y avisos (dos compras para la misma venta,
+// el mismo producto en dos compras). Gerencia puede unir las de la misma venta.
+function FacturaRepartida({ orden, esAdmin, notify, onCambio }) {
+  const g = orden.grupo || [];
+  const suma = g.reduce((a, x) => a + Number(x.subtotal || 0), 0);
+  const porVenta = new Map();
+  for (const x of g) { const k = x.destino === "inventario" ? "inv" : String(x.venta_id || "sin"); porVenta.set(k, [...(porVenta.get(k) || []), x]); }
+  const dobles = [...porVenta.values()].filter((xs) => xs.length > 1);
+  const prodEn = new Map();
+  for (const x of g) for (const it of x.items || []) if (it.producto_id) prodEn.set(it.producto_id, [...(prodEn.get(it.producto_id) || []), { numero: x.numero, nombre: it.nombre, cantidad: Number(it.cantidad) }]);
+  const repetidos = [...prodEn.values()].filter((xs) => new Set(xs.map((y) => y.numero)).size > 1);
+  const unir = async (a, b) => {
+    const motivo = await pedirTexto(`${b.numero} se une a ${a.numero}: quedan en una sola compra (misma factura, misma venta). Sus productos y montos se suman; ${b.numero} queda anulada.\n\n¿Motivo?`, { titulo: "Unir compras", placeholder: "misma factura y misma venta" });
+    if (motivo === null) return;
+    try { await api(`/ordenes-compra/${a.id}/unir`, { method: "POST", body: { con_id: b.id, motivo: motivo || undefined } }); notify(`✓ ${b.numero} unida a ${a.numero}`); onCambio(); }
+    catch (e) { notify(e.message, "danger"); }
+  };
+  return (
+    <div className="panel" style={{ marginTop: 8 }}>
+      <div className="panel-titulo">Factura {orden.documento || ""} {orden.proveedor_nombre} · repartida en {g.length} compras</div>
+      <div className="mini" style={{ marginBottom: 6 }}>Una sola factura cargada en varias compras (una por venta). Aquí ves qué quedó en cada una. La suma debe calzar con el neto de la factura.</div>
+      <table className="table table-compacta no-tarjetas"><tbody>
+        {g.map((x) => (
+          <tr key={x.id} style={x.id === orden.id ? { background: "rgba(49,151,149,.08)" } : undefined}>
+            <td style={{ whiteSpace: "nowrap" }}><strong>{x.numero}</strong>{x.id === orden.id && <div className="mini">esta compra</div>}</td>
+            <td className="mini">{x.destino === "inventario" ? "📦 inventario" : x.venta_numero ? `${x.venta_numero} · ${nombreCorto(x.venta_cliente, 18)}` : "sin venta"}</td>
+            <td className="mini">{(x.items || []).map((it) => `${it.nombre} (${Math.round(Number(it.cantidad) * 1000) / 1000})`).join(" · ")}</td>
+            <td className="price-cell compra">{fmt(x.subtotal)}</td>
+          </tr>))}
+        <tr><td colSpan={3} className="mini" style={{ textAlign: "right" }}>Suma neto de la factura</td><td className="price-cell"><strong>{fmt(suma)}</strong></td></tr>
+      </tbody></table>
+      {dobles.map((xs) => <div key={xs.map((x) => x.id).join("-")} className="aviso-fila peligro">⚠ {xs.map((x) => x.numero).join(" y ")} son de la misma factura y van a la misma {xs[0].destino === "inventario" ? "bodega" : "venta"}: deberían ser una sola compra.
+        {esAdmin && <> <button className="link mini" onClick={() => unir(xs[0], xs[1])}>Unir {xs[1].numero} en {xs[0].numero}</button></>}</div>)}
+      {repetidos.map((xs, n) => <div key={n} className="aviso-fila">⚠ {xs[0].nombre} aparece en {xs.map((y) => `${y.numero} (${y.cantidad})`).join(" y ")}: revisa que no esté contado dos veces.</div>)}
+    </div>
+  );
+}
+
+// ⚠ Revisión de todas las ventas abiertas: cubiertos de más, factura repetida, compras con los mismos productos
+function RevisionCompras({ abrirCuadro }) {
+  const [datos, setDatos] = useState(null);
+  const [abierto, setAbierto] = useState(false);
+  useEffect(() => { api("/ordenes-compra/revision").then(setDatos).catch(() => setDatos([])); }, []);
+  if (!datos || !datos.length) return null;
+  return <>
+    <button className="chip chip-alerta" title="Ventas con compras para revisar: llegó de más, factura repetida o mismos productos en dos compras" onClick={() => setAbierto(true)}>⚠ Revisar compras <span className="chip-n">{datos.length}</span></button>
+    {abierto && <Modal titulo="// Compras para revisar" onClose={() => setAbierto(false)} ancho={860}>
+      <div className="mini" style={{ marginBottom: 8 }}>Ventas donde algo no calza: llegó más de lo pedido, la misma factura en dos compras o dos compras con los mismos productos. Abre el cuadro para corregir.</div>
+      {datos.map((v) => (
+        <div key={v.venta_id} className="panel" style={{ marginBottom: 8 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><strong>{v.numero}</strong><span className="mini">{nombreCorto(v.cliente, 30)}</span>
+            {abrirCuadro && <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => { setAbierto(false); abrirCuadro(v.venta_id); }}>Abrir cuadro</button>}</div>
+          {v.avisos.map((a, n) => <div key={n} className={`aviso-fila ${a.tipo === "misma_factura" ? "" : "peligro"}`}>⚠ {a.texto}</div>)}
+        </div>))}
+    </Modal>}
+  </>;
 }

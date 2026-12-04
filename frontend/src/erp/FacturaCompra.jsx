@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { conConfirmacion } from "./Recorrido";
 import { ArchivoEncuadre } from "./Respaldo";
-import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, precioDudoso, sugerenciaMedida, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
+import { pedirTexto, Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, precioDudoso, sugerenciaMedida, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, cargarProductos, hoyISO, authFetch, API_URL, envaseEnFactura, TIPOS_PAGO, esGerenciaSesion, nombreCorto } from "./lib";
 import { PreciosProducto } from "./Catalogo";
 
@@ -162,6 +162,21 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
   const esGasto = (l) => l.destino?.tipo === "gasto";
   const activas = lineas.filter((l) => !l.omitir && (esGasto(l) || (l.accion === "nuevo" ? l.nuevo.nombre : l.producto)));
   const ventaActual = res?.venta?.id || null;
+  // Freno "llega más de lo pedido": el producto de esta venta ya está cubierto (recibido u OK stock) y esta factura deja de más
+  const vaAEstaVenta = (l) => !esGasto(l) && l.accion === "existente" && l.producto && (!l.destino || l.destino.tipo === "compra");
+  const sobraDe = (l) => {
+    if (!res?.venta || !vaAEstaVenta(l) || l.sobra_ok) return null;
+    const pid = Number(l.producto.id);
+    const vi = (res.venta_items || []).filter((x) => Number(x.producto_id) === pid);
+    if (!vi.length) return null;
+    const pedido = vi.reduce((a, x) => a + Number(x.cantidad || 0), 0);
+    const recibido = vi.reduce((a, x) => a + Number(x.recibido || 0), 0);
+    const stock = vi.reduce((a, x) => a + Number(x.stock || 0), 0);
+    const f = (x) => (Number(x.cantidad) || 0) * (Number(x.factor) > 0 ? Number(x.factor) : 1);
+    const estaFactura = activas.filter((x) => vaAEstaVenta(x) && Number(x.producto.id) === pid && !x.sobra_ok).reduce((a, x) => a + f(x), 0);
+    const exceso = Math.round((recibido + stock + estaFactura - pedido) * 1000) / 1000;
+    return exceso > 0.001 && (recibido + stock) > 0 ? { pedido, recibido, stock, exceso, unidad: l.producto.unidad || "" } : null;
+  };
   const mapa = res ? compraDeLineas(res, activas, orden) : { its: [], V: null, principal: null, porVenta: {} };
   // Lo elegido en "Es para" por fila (para marcarlo en las demás filas): clave → [{ fila, cant }]
   const usadosPor = (i) => {
@@ -301,9 +316,10 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
         {!enc.empresa && <span className="mini" style={{ color: "var(--danger)" }}>Elige la empresa que compra</span>}
         {destinoIncompleto && <span className="mini" style={{ color: "var(--warn)" }}>Falta elegir la venta o la línea de destino</span>}
+        {activas.some((l) => sobraDe(l)) && <span className="mini" style={{ color: "var(--danger)" }}>Hay productos que ya estaban cubiertos: elige en la línea marcada ⚠</span>}
         {activas.some((l) => !esGasto(l) && precioDudoso(l)) && <span className="mini" style={{ color: "var(--danger)" }}>Hay precios dudosos: convierte o confirma en la línea marcada ⚠</span>}
         {activas.some((l) => l.decidir && !esGasto(l)) && <span className="mini" style={{ color: "var(--warn)" }}>Define en las líneas marcadas si es el mismo producto o uno nuevo</span>}
-        <button className="btn btn-primary" disabled={faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l)) || activas.some((l) => !esGasto(l) && precioDudoso(l))} onClick={registrar}>
+        <button className="btn btn-primary" disabled={faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l)) || activas.some((l) => !esGasto(l) && precioDudoso(l)) || activas.some((l) => sobraDe(l))} onClick={registrar}>
           {guardando ? "Guardando..." : "Registrar factura"}
         </button>
       </> : <>
@@ -353,6 +369,7 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
               <label>★ Proveedor {res.proveedor_existente ? "" : "(nuevo)"}</label>
               <input list="lista-prov-fc" value={enc.proveedor} onChange={(e) => setEnc({ ...enc, proveedor: e.target.value.toUpperCase() })} />
               <datalist id="lista-prov-fc">{proveedores.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
+              {(res.proveedores_parecidos || []).filter((n) => n !== enc.proveedor).map((n) => <div key={n} className="mini" style={{ color: "var(--warn)" }}>⚠ Parece el mismo proveedor que «{n}». <button className="link mini" onClick={() => setEnc({ ...enc, proveedor: n })}>Usar «{n}»</button> · si son el mismo, únelos en Proveedores → Unir.</div>)}
             </div>
             <div className={`field campo-clave ${enc.documento ? "" : "vacio"}`}><label>★ N° factura</label><input value={enc.documento} onChange={(e) => setEnc({ ...enc, documento: e.target.value })} /></div>
             <div className={`field campo-clave ${enc.fecha ? "" : "vacio"}`}><label>★ Fecha factura</label><input type="date" value={enc.fecha} onChange={(e) => setEnc({ ...enc, fecha: e.target.value })} /></div>
@@ -394,6 +411,12 @@ export default function FacturaCompra({ orden, gasto, bandeja, venta, todoGasto,
                       {Number(l.factor) > 0 && Number(l.factor) !== 1 && l.producto && <div className="mini" style={{ color: "var(--primary)" }}>→ {fmt(Number(l.precio_neto) / Number(l.factor))} por {String(l.producto.unidad || "unidad").toLowerCase()}</div>}</td>
                     <td>
                       {!l.omitir && <DestinoLinea l={l} ventas={ventas} ventaActual={ventaActual} onChange={(destino) => set(l.i, destino?.tipo === "inventario" ? { destino, para: "" } : { destino })} />}
+                      {!l.omitir && (() => { const sb = sobraDe(l); if (!sb) return l.sobra_ok ? <div className="mini">✓ confirmado aunque ya estaba cubierto: {l.sobra_ok}</div> : null;
+                        return <div className="aviso-envase" style={{ borderColor: "var(--danger)" }}>⚠ Ya cubierto en {res.venta.numero}: pide {sb.pedido} {sb.unidad}{sb.recibido ? ` · ya llegaron ${sb.recibido}` : ""}{sb.stock ? ` · ${sb.stock} con stock` : ""}. Con esta factura sobran <strong>{sb.exceso}</strong>.
+                          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                            <button className="btn btn-primary btn-sm" onClick={() => set(l.i, { destino: { tipo: "inventario" }, para: "" })}>→ Inventario (reponer bodega)</button>
+                            <button className="btn btn-ghost btn-sm" onClick={async () => { const m = await pedirTexto("¿Por qué va igual a esta venta? (ej. se quita el OK stock, la otra compra era otra cosa)", { titulo: "Ya estaba cubierto" }); if (m && m.trim()) set(l.i, { sobra_ok: m.trim() }); }}>Es para esta venta igual…</button>
+                          </div><div className="mini" style={{ marginTop: 4 }}>Si era otro producto, cámbialo arriba. Si el OK stock estaba mal, quítalo después en el cuadro (deshacer).</div></div>; })()}
                       {!esGasto(l) && <>
                       <select className="select-linea" value={l.accion} onChange={(e) => set(l.i, { accion: e.target.value })} style={{ marginBottom: 4 }}>
                         <option value="existente">Producto del catálogo</option>

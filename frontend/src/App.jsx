@@ -556,6 +556,18 @@ const styles = `
   .acciones-linea { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
   .acciones-linea span { display: contents; }
   .btn-xs { font-size: 10.5px; padding: 3px 7px; }
+  .mod-comparar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mod-caja { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--surface2); }
+  .mod-titulo { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); margin-bottom: 4px; }
+  .mod-opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+  .mod-opcion { text-align: left; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 2px; }
+  .mod-opcion span { font-size: 11px; color: var(--text3); }
+  .mod-opcion.activo { border-color: var(--accent); background: rgba(49,151,149,.08); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .mod-detalle { margin-top: 10px; }
+  .mod-queda { margin-top: 10px; border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--surface2); border-radius: 4px; }
+  .mod-queda ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+  @media (max-width: 700px) { .mod-comparar { grid-template-columns: 1fr; } .mod-opciones { grid-template-columns: 1fr; } }
+  .chip-alerta { border-color: var(--danger) !important; color: var(--danger) !important; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }

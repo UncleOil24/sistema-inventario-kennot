@@ -284,7 +284,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       {!soloVer && !conOrden && ["por_comprar", "parcial", "pedido"].includes(l.estado) && (ordenes || []).some((o) => o.estado === "recibida" && (o.items || []).some((it) => Number(it.producto_id) !== Number(l.producto_id))) && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
                       {l.compras.map((c) => <div key={c.id + c.numero}><button className="link mini" onClick={() => verCompra(c.id)}>{c.numero} {c.proveedor}</button>
                         {c.cantidad > 0 && <span className="mini" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}> · {fmtCant(c.cantidad)} {c.estado === "recibida" ? "llegó" : c.estado === "borrador" ? "borrador" : "pedido"}</span>}</div>)}
-                      {l.comparte?.length > 0 && <div className="mini" style={{ color: "var(--warn)" }} title="Lo comprado de este producto se reparte entre las líneas de arriba hacia abajo">⚠ mismo producto en línea {l.comparte.join(", ")}: lo comprado se reparte entre ellas</div>}
+                      {l.comparte?.length > 0 && <div className="mini" style={{ color: "var(--warn)" }} title="Lo comprado de este producto se reparte entre las líneas de arriba hacia abajo">⚠ mismo N° del catálogo que la línea {l.comparte.join(", ")}: lo comprado se reparte entre ellas{l.caso === "similar" ? ". Si son productos distintos (ej. tapa 1x4 y tabla 1x8), al subir la factura elige esta línea en «Es para», o usa «ya se compró…»" : ""}</div>}
                       
                     </td>
                     <td>

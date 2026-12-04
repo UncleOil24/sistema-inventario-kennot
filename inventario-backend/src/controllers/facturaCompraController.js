@@ -176,6 +176,11 @@ const leer = handler(async (req, res) => {
   // Proveedor y compras pendientes del mismo proveedor (para asociar la factura)
   const e = r.encabezado;
   const prov = await require("../services/proveedorDoc").proveedorDeDocumento(e);
+  // Proveedor con otro nombre parecido ya registrado (MYB / COMERCIAL M Y B): se avisa para usar el mismo
+  const normP = (x) => String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(COMERCIAL(IZADORA)?|SOCIEDAD|SPA|LTDA|LIMITADA|S\.?A\.?|E\.?I\.?R\.?L\.?|Y CIA|CIA|IMPORTADORA|DISTRIBUIDORA)\b/g, "").replace(/[^A-Z0-9]/g, "");
+  const nombreDoc = prov?.nombre || e.proveedor;
+  const proveedores_parecidos = nombreDoc && normP(nombreDoc).length >= 3
+    ? (await Proveedor.findAll({ attributes: ["id", "nombre"] })).filter((x) => x.nombre !== nombreDoc && normP(x.nombre) === normP(nombreDoc)).map((x) => x.nombre).slice(0, 3) : [];
 
   const donde = venta
     ? { estado: "borrador", [Op.or]: [{ venta_id: venta.id }, ...(prov ? [{ proveedor_id: prov.id }] : [])] }
@@ -231,14 +236,14 @@ const leer = handler(async (req, res) => {
         // A nombre de quién viene el documento: su IVA va a esa empresa
         empresa_documento: empresaCompradora(e.cliente_rut, e.cliente_razon_social, await getParametros()) },
       proveedor_existente: prov ? { id: prov.id, nombre: prov.nombre } : null,
-      control: r.control, truncado: r.truncado, lineas, faltan, sugeridas, ya_registrada: yaRegistrada, mismo_monto: mismoMonto, compras_abiertas,
+      control: r.control, truncado: r.truncado, lineas, faltan, sugeridas, ya_registrada: yaRegistrada, mismo_monto: mismoMonto, compras_abiertas, proveedores_parecidos,
       totales: { neto, iva: Math.round(neto * 0.19), total: neto + Math.round(neto * 0.19) },
       orden: orden ? { id: orden.id, numero: orden.numero, total: Number(orden.total), estado: orden.estado, documento: orden.documento } : null,
       venta: ventaTitulo ? { id: ventaTitulo.id, numero: ventaTitulo.numero, empresa: ventaTitulo.empresa, cliente: ventaTitulo.cliente_nombre || "" } : null,
       // Para asociar a mano una línea de la factura con una línea del pedido o de la venta ("Es para:")
       orden_items: orden ? orden.items.map((it, k) => ({ k, producto_id: it.producto_id, nombre: it.descripcion_cliente || it.nombre, unidad: it.unidad, cantidad: Number(it.cantidad) })) : [],
       venta_items: ventaTitulo ? (ventaTitulo.items || []).map((it, k) => ({ k, producto_id: it.producto_id, nombre: it.descripcion_cliente || it.nombre, unidad: it.unidad, cantidad: Number(it.cantidad),
-        complemento: !!it.complemento_de, en_compra: it.producto_id ? enCompra(it.producto_id) : [], recibido: Number(estVenta[k]?.recibido) || 0 })).filter((x) => !x.complemento) : [],
+        complemento: !!it.complemento_de, en_compra: it.producto_id ? enCompra(it.producto_id) : [], recibido: Number(estVenta[k]?.recibido) || 0, stock: require("../services/cuadroCompra").stockDe(it) || 0 })).filter((x) => !x.complemento) : [],
       // Líneas de la venta de esta compra, para marcar un producto como "complemento de" una de ellas
       complementos: ventaTitulo ? (ventaTitulo.items || []).map((it, k) => ({ k, nombre: it.descripcion_cliente || it.nombre, complemento: !!it.complemento_de })).filter((x) => !x.complemento) : [],
     },
@@ -424,7 +429,22 @@ const registrarFactura = handler(async (req, res) => {
       const vItems = [...ventaPara.items];
       const tocadas = new Set();
       for (const c of cubre.filter(Boolean)) {
-        const k = c.pa.tipo === "venta" ? c.pa.indice : vItems.findIndex((it, j) => !tocadas.has(j) && Number(it.producto_id) === c.viejo);
+        // Desde una compra (no la línea de la venta): si varias líneas tienen el mismo N° (TAPA 1X4 y TABLA 1X8 con el mismo
+        // producto de referencia) se elige la que más se parece a lo facturado y con la misma cantidad, no la primera
+        let k = c.pa.tipo === "venta" ? c.pa.indice : -1;
+        if (k < 0) {
+          const pal = (x) => new Set(String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9/]+/g, " ").split(" ").filter((w) => w.length >= 2 || /\d/.test(w)));
+          const fac = pal(`${c.l.descripcion || ""} ${c.p.nombre}`);
+          const cant = Number(c.l.cantidad) || 0;
+          let mejor = -1; let pts = -1;
+          vItems.forEach((it, j) => {
+            if (tocadas.has(j) || Number(it.producto_id) !== c.viejo) return;
+            const w = pal(it.descripcion_cliente || it.nombre);
+            const pt = [...w].filter((x) => fac.has(x)).length + (Math.abs(Number(it.cantidad) - cant) < 0.001 ? 2 : 0);
+            if (pt > pts) { pts = pt; mejor = j; }
+          });
+          k = mejor;
+        }
         const it = vItems[k];
         if (!it || Number(it.producto_id) !== c.viejo) continue;
         tocadas.add(k);

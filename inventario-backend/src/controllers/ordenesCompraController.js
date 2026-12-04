@@ -90,7 +90,7 @@ const getOrden = handler(async (req, res) => {
   if (!oc) throw new ErrorNegocio("Orden no encontrada", 404);
   const pagos = await Pago.findAll({ where: { orden_compra_id: oc.id }, order: [["fecha", "ASC"], ["id", "ASC"]] });
   const documentos = await require("../models/DocumentoCompra").findAll({ where: { orden_id: oc.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "creado_por", "createdAt"], order: [["id", "ASC"]] });
-  const grupo = oc.factura_grupo ? await sequelize.query(`SELECT o.id, o.numero, o.total::float AS total, o.monto_pagado::float AS pagado, v.numero AS venta_numero, v.cliente_nombre AS venta_cliente, o.proveedor_nombre AS proveedor, o.documento FROM ordenes_compra o LEFT JOIN ventas v ON v.id = o.venta_id
+  const grupo = oc.factura_grupo ? await sequelize.query(`SELECT o.id, o.numero, o.total::float AS total, o.monto_pagado::float AS pagado, v.numero AS venta_numero, v.cliente_nombre AS venta_cliente, o.proveedor_nombre AS proveedor, o.documento, o.subtotal::float AS subtotal, o.items, o.venta_id, o.destino, o.estado FROM ordenes_compra o LEFT JOIN ventas v ON v.id = o.venta_id
     WHERE o.factura_grupo = :g AND o.estado <> 'anulada' ORDER BY o.id`, { replacements: { g: oc.factura_grupo }, type: sequelize.QueryTypes.SELECT }) : [];
   // Venta de la compra (para el nombre del archivo al imprimir)
   const v = oc.venta_id ? await Venta.findByPk(oc.venta_id, { attributes: ["numero", "cliente_nombre"] }) : null;
@@ -392,8 +392,93 @@ const quitarNotaCreditoCompra = handler(async (req, res) => {
 // Corrige un solo producto de una compra ya registrada (también compras antiguas): cantidad de la factura, presentación
 // ("1 de la factura = N"), precio; lo que no vino vuelve a "por comprar"; quitar un producto que no corresponde.
 // Recalcula la compra (neto, IVA, total, pagos automáticos), el costo de la venta y el precio de ese proveedor en el catálogo.
+// Mover una línea (toda o una parte) a otra venta, a otra compra de la misma factura o a inventario; o cambiarla a otro producto
+async function moverOCambiar(req, b, k, motivo, firma_) {
+  const Producto = require("../models/Producto");
+  return sequelize.transaction(async (t) => {
+    const o = await OrdenCompra.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!o) throw new ErrorNegocio("Compra no encontrada", 404);
+    if (o.estado === "anulada") throw new ErrorNegocio("La compra está anulada");
+    const items = [...(o.items || [])];
+    const it = items[k];
+    if (!it) throw new ErrorNegocio("Producto no encontrado en la compra");
+    const tocadas = new Set([o.venta_id].filter(Boolean));
+    let texto = "";
+    if (b.accion === "otro_producto") {
+      const p = await Producto.findByPk(Number(b.producto_id), { transaction: t });
+      if (!p) throw new ErrorNegocio("Elige el producto correcto del catálogo");
+      if (Number(p.id) === Number(it.producto_id)) throw new ErrorNegocio("Es el mismo producto");
+      items[k] = { ...it, producto_id: p.id, nombre: p.nombre, codigo: p.codigo, unidad: p.unidad || it.unidad, antes: `${it.nombre} (N° ${it.codigo || it.producto_id})` };
+      await o.update({ items }, { transaction: t });
+      // El precio de la factura sale del producto equivocado y pasa al correcto
+      if (o.documento && it.producto_id) {
+        await sequelize.query(`DELETE FROM precios_proveedor WHERE producto_id = :pid AND upper(trim(proveedor)) = upper(trim(:prov)) AND documento ILIKE :doc`,
+          { replacements: { pid: it.producto_id, prov: o.proveedor_nombre || "", doc: `%${String(o.documento).replace(/[%_]/g, "")}%` }, transaction: t });
+        const viejo = await Producto.findByPk(it.producto_id, { transaction: t });
+        if (viejo) await require("../services/precios").recalcular(viejo, { t, usuario: firma_, motivo: `${o.numero}: era otro producto` });
+        await require("./facturaCompraController").precioDesdeFactura(p, { proveedor: o.proveedor_nombre, precio: Number(it.precio), fecha: o.fecha_factura || o.fecha, documento: o.documento,
+          cantidad: Number(it.cantidad), unidad: p.unidad, descripcion: it.descripcion_proveedor || it.nombre, origen: "proveedor", usuario: firma_, motivo: `${o.numero}: era otro producto`, confirmado: "corrección: era otro producto" }, t);
+      }
+      texto = `${it.nombre} era otro producto → N° ${p.codigo} ${p.nombre}`;
+    } else {
+      const n = Math.min(Number(it.cantidad), Number(b.cantidad) > 0 ? Number(b.cantidad) : Number(it.cantidad));
+      const d = b.destino || {};
+      const neto = Math.round(n * Number(it.precio) * 100) / 100;
+      const ivaP = Number(o.subtotal) > 0 ? Math.round(neto * Number(o.iva) / Number(o.subtotal)) : Math.round(neto * 0.19);
+      // Destino
+      const grupo = o.factura_grupo || `F${o.id}`;
+      const mismaFactura = { estado: { [Op.ne]: "anulada" }, id: { [Op.ne]: o.id }, [Op.or]: [{ factura_grupo: grupo }, ...(o.documento ? [{ documento: o.documento, proveedor_id: o.proveedor_id }] : [])] };
+      let dest = null;
+      if (d.tipo === "orden") {
+        dest = await OrdenCompra.findOne({ where: { ...mismaFactura, id: Number(d.orden_id) }, transaction: t, lock: t.LOCK.UPDATE });
+        if (!dest) throw new ErrorNegocio("Elige una compra de la misma factura");
+      } else if (d.tipo === "venta" || d.tipo === "inventario") {
+        const vid = d.tipo === "venta" ? Number(d.venta_id) : null;
+        if (d.tipo === "venta") { const v = await Venta.findByPk(vid, { transaction: t }); if (!v) throw new ErrorNegocio("Elige la venta"); if (vid === Number(o.venta_id)) throw new ErrorNegocio("Es la misma venta"); }
+        dest = await OrdenCompra.findOne({ where: { ...mismaFactura, ...(d.tipo === "venta" ? { venta_id: vid } : { destino: "inventario" }) }, transaction: t, lock: t.LOCK.UPDATE });
+        if (!dest) {
+          const v2 = vid ? await Venta.findByPk(vid, { transaction: t, attributes: ["id", "empresa"] }) : null;
+          dest = await OrdenCompra.create({ proveedor_id: o.proveedor_id, proveedor_nombre: o.proveedor_nombre, venta_id: vid, fecha: o.fecha, empresa: o.empresa || v2?.empresa || null,
+            items: [], subtotal: 0, iva: 0, total: 0, documento: o.documento, fecha_factura: o.fecha_factura, estado: o.estado, fecha_recepcion: o.fecha_recepcion, fecha_vencimiento: o.fecha_vencimiento,
+            factura_grupo: grupo, tipo_pago: o.tipo_pago, destino: d.tipo === "inventario" ? "inventario" : null,
+            notas: d.tipo === "inventario" ? `📦 Para inventario · movido desde ${o.numero}` : `Movido desde ${o.numero} (misma factura)`, creado_por: firma_ }, { transaction: t });
+          await dest.update({ numero: numeroOC(dest.id) }, { transaction: t });
+          const DC = require("../models/DocumentoCompra");
+          for (const doc of await DC.findAll({ where: { orden_id: o.id }, transaction: t })) await DC.create({ orden_id: dest.id, folio: doc.folio, fecha: doc.fecha, monto: doc.monto, nombre_archivo: doc.nombre_archivo, mime: doc.mime, datos: doc.datos, creado_por: firma_, tipo: doc.tipo }, { transaction: t });
+        }
+      } else throw new ErrorNegocio("Elige a dónde va");
+      if (!o.factura_grupo) await o.update({ factura_grupo: grupo }, { transaction: t });
+      if (!dest.factura_grupo) await dest.update({ factura_grupo: grupo }, { transaction: t });
+      await OrdenCompra.quitarPagosAutomaticos(o, t);
+      await OrdenCompra.quitarPagosAutomaticos(dest, t);
+      await o.reload({ transaction: t }); await dest.reload({ transaction: t });
+      // Sale de esta compra
+      const resto = Number(it.cantidad) - n;
+      const nuevosO = resto > 0.0001 ? items.map((x, i) => (i === k ? { ...x, cantidad: Math.round(resto * 1000) / 1000 } : x)) : items.filter((_, i) => i !== k);
+      await o.update({ items: nuevosO, subtotal: Number(o.subtotal) - neto, iva: Number(o.iva) - ivaP, total: Number(o.total) - neto - ivaP, ...(nuevosO.length ? {} : { estado: "anulada", notas: `${o.notas ? o.notas + " · " : ""}Sin productos: todo se movió a ${dest.numero}` }) }, { transaction: t, hooks: !!nuevosO.length });
+      // Entra a la otra
+      const its2 = [...(dest.items || [])];
+      const j = its2.findIndex((x) => Number(x.producto_id) === Number(it.producto_id) && Math.abs(Number(x.precio) - Number(it.precio)) < 0.01);
+      if (j >= 0) its2[j] = { ...its2[j], cantidad: Math.round((Number(its2[j].cantidad) + n) * 1000) / 1000 };
+      else its2.push({ ...it, cantidad: n });
+      await dest.update({ items: its2, subtotal: Number(dest.subtotal) + neto, iva: Number(dest.iva) + ivaP, total: Number(dest.total) + neto + ivaP }, { transaction: t });
+      if (dest.venta_id) tocadas.add(dest.venta_id);
+      texto = `${it.nombre}: ${n} de ${it.cantidad} → ${dest.numero}${d.tipo === "inventario" ? " (inventario)" : ""}`;
+    }
+    await require("../services/precios").registrar({ usuario: firma_, tabla: "ordenes_compra", registro_id: o.id, campo: "items", antes: null, despues: null, motivo: `${o.numero}: ${texto}${motivo ? ` · ${motivo}` : ""}`.slice(0, 480) }, t);
+    for (const vid of tocadas) { const v = await Venta.findByPk(vid, { transaction: t }); if (v) await require("../models/HistorialVenta").anotar(v, "paso", `Corrigió ${o.numero}: ${texto}`, req, t, motivo || null); }
+    await o.reload({ transaction: t });
+    return { texto, antes: { total: 0 }, despues: { total: Math.round(Number(o.total)) } };
+  });
+}
+
 const modificarLinea = handler(async (req, res) => {
   const b = req.body || {};
+  if (["otro_producto", "mover"].includes(b.accion)) {
+    if (!String(b.motivo || "").trim()) throw new ErrorNegocio("Escribe el motivo (queda en el historial)");
+    const r = await moverOCambiar(req, b, Number(req.params.k), String(b.motivo).trim(), firma(req));
+    return res.json({ ok: true, data: r });
+  }
   const k = Number(req.params.k);
   const motivo = String(b.motivo || "").trim();
   const firma_ = require("../middlewares/auth").firma(req);
@@ -501,8 +586,66 @@ const adjuntarArchivo = handler(async (req, res) => {
   res.json({ ok: true, data: { id: d.id } });
 });
 
+// POST /api/ordenes-compra/:id/unir  { con_id, motivo } — dos compras de la misma factura y la misma venta quedan en una
+const unirCompras = handler(async (req, res) => {
+  const out = await sequelize.transaction(async (t) => {
+    const a = await OrdenCompra.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    const b = await OrdenCompra.findByPk(Number(req.body?.con_id), { transaction: t, lock: t.LOCK.UPDATE });
+    if (!a || !b || a.id === b.id) throw new ErrorNegocio("Compra no encontrada", 404);
+    if ([a.estado, b.estado].includes("anulada")) throw new ErrorNegocio("Una de las compras está anulada");
+    const mismaFactura = (a.factura_grupo && a.factura_grupo === b.factura_grupo) || (a.documento && a.documento === b.documento && a.proveedor_id === b.proveedor_id);
+    if (!mismaFactura) throw new ErrorNegocio("Solo se unen compras de la misma factura");
+    if (Number(a.venta_id || 0) !== Number(b.venta_id || 0)) throw new ErrorNegocio("Solo se unen compras de la misma venta");
+    await OrdenCompra.quitarPagosAutomaticos(a, t); await OrdenCompra.quitarPagosAutomaticos(b, t);
+    await a.reload({ transaction: t }); await b.reload({ transaction: t });
+    if (Number(b.monto_pagado) > 0) throw new ErrorNegocio(`${b.numero} tiene pagos registrados: quítalos antes de unir`);
+    const items = [...(a.items || [])];
+    for (const it of b.items || []) {
+      const j = items.findIndex((x) => Number(x.producto_id) === Number(it.producto_id) && Math.abs(Number(x.precio) - Number(it.precio)) < 0.01);
+      if (j >= 0) items[j] = { ...items[j], cantidad: Math.round((Number(items[j].cantidad) + Number(it.cantidad)) * 1000) / 1000 };
+      else items.push(it);
+    }
+    const nv = [...(a.no_vinieron || []), ...(b.no_vinieron || [])];
+    await a.update({ items, subtotal: Number(a.subtotal) + Number(b.subtotal), iva: Number(a.iva) + Number(b.iva), total: Number(a.total) + Number(b.total), no_vinieron: nv.length ? nv : null }, { transaction: t });
+    await b.update({ estado: "anulada", notas: `${b.notas ? b.notas + " · " : ""}Unida a ${a.numero}` }, { transaction: t, hooks: false });
+    const motivo = String(req.body?.motivo || "misma factura y misma venta").slice(0, 300);
+    await require("../services/precios").registrar({ usuario: firma(req), tabla: "ordenes_compra", registro_id: a.id, campo: "items", antes: b.numero, despues: a.numero, motivo: `Se unió ${b.numero} a ${a.numero}: ${motivo}` }, t);
+    if (a.venta_id) { const v = await Venta.findByPk(a.venta_id, { transaction: t }); if (v) await require("../models/HistorialVenta").anotar(v, "paso", `Se unió ${b.numero} a ${a.numero} (misma factura)`, req, t, motivo); }
+    return { numero: a.numero, unida: b.numero };
+  });
+  res.json({ ok: true, data: out });
+});
+
+// GET /api/ordenes-compra/revision — todas las ventas abiertas: productos cubiertos de más, factura repetida en dos compras,
+// compra recibida sin factura con los mismos productos que otra (posible compra repetida). Para no revisar venta por venta.
+const revision = handler(async (req, res) => {
+  const ventas = await Venta.findAll({ where: { estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "cliente_nombre", "items", "etapa"], order: [["id", "DESC"]] });
+  const ordenes = await OrdenCompra.findAll({ where: { estado: { [Op.ne]: "anulada" }, venta_id: ventas.map((v) => v.id) }, attributes: ["id", "numero", "venta_id", "proveedor_id", "proveedor_nombre", "documento", "estado", "items", "subtotal", "factura_grupo"] });
+  const CC = require("../services/cuadroCompra");
+  const folio = (d) => String(d || "").replace(/[^0-9A-Z]/gi, "").replace(/^0+/, "").toUpperCase();
+  const out = [];
+  for (const v of ventas) {
+    const os = ordenes.filter((o) => o.venta_id === v.id);
+    if (!os.length) continue;
+    const avisos = [];
+    const est = CC.estadoLineas(v.items || [], os);
+    est.forEach((e, k) => { if (e.sobra > 0) avisos.push({ tipo: "sobra", texto: `${(v.items[k].descripcion_cliente || v.items[k].nombre)}: llegaron ${e.llego_total} de ${Math.round((e.llego_total - e.sobra) * 1000) / 1000}` }); });
+    const rec = os.filter((o) => o.estado !== "borrador");
+    for (let i = 0; i < rec.length; i++) for (let j = i + 1; j < rec.length; j++) {
+      const a = rec[i], b = rec[j];
+      if (folio(a.documento) && folio(a.documento) === folio(b.documento)) avisos.push({ tipo: "misma_factura", texto: `${a.numero} y ${b.numero}: misma factura ${a.documento} en dos compras` });
+      const pa = new Set((a.items || []).map((x) => Number(x.producto_id))); const pb = (b.items || []).map((x) => Number(x.producto_id));
+      const comunes = pb.filter((x) => pa.has(x)).length; const mayor = Math.max(pa.size, pb.length);
+      if (mayor && comunes >= Math.ceil(mayor * 0.6) && !(folio(a.documento) && folio(a.documento) === folio(b.documento)))
+        avisos.push({ tipo: "repetida", texto: `${a.numero} (${a.proveedor_nombre}${a.documento ? ` F ${a.documento}` : ", sin factura"}) y ${b.numero} (${b.proveedor_nombre}${b.documento ? ` F ${b.documento}` : ", sin factura"}): mismos productos` });
+    }
+    if (avisos.length) out.push({ venta_id: v.id, numero: v.numero, cliente: v.cliente_nombre, etapa: v.etapa, avisos });
+  }
+  res.json({ ok: true, data: out });
+});
+
 module.exports = {
-  adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
+  revision, unirCompras, adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };
