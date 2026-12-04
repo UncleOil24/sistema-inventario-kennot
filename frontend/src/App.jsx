@@ -569,6 +569,30 @@ const styles = `
   @media (max-width: 700px) { .mod-comparar { grid-template-columns: 1fr; } .mod-opciones { grid-template-columns: 1fr; } }
   .chip-alerta { border-color: var(--danger) !important; color: var(--danger) !important; }
   .cubierto-con { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border); max-width: 240px; }
+  .aviso-rojo-claro { color: #9b2c2c; background: rgba(229,62,62,.07); border-color: rgba(229,62,62,.35); }
+  .compra-decidir { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .fila-check { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13px; cursor: pointer; }
+  .btn-rojo-claro { background: rgba(229,62,62,.08); color: #b83228; border: 1px solid rgba(229,62,62,.45); }
+  .btn-rojo-claro:hover { background: rgba(229,62,62,.15); }
+  .acciones-venta { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 0 0 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); }
+  .accion-venta { display: flex; flex-direction: column; gap: 3px; }
+  .accion-venta .btn { align-self: flex-start; }
+  .accion-venta .mini { font-size: 10.5px; color: var(--text3); }
+  .pasos-cuadro { margin: 6px 0 8px; }
+  .pasos-barra { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .paso { border: 1px solid var(--border); background: var(--surface); border-radius: 18px; padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--text2); }
+  .paso.activo { border-color: var(--accent); background: rgba(49,151,149,.1); color: var(--accent); font-weight: 600; }
+  .paso.vacio { opacity: .6; }
+  .paso.fin { border-color: rgba(76,175,125,.45); background: rgba(76,175,125,.1); color: #217a45; cursor: default; }
+  .paso.alerta { border-color: var(--danger); color: var(--danger); }
+  .paso.todo { margin-left: auto; }
+  .paso-n { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--surface2); font-size: 11px; }
+  .paso-flecha { margin-left: 8px; color: var(--text3); }
+  .paso-ayuda { margin-top: 4px; color: var(--text3); }
+  .ordenes-grupo { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; margin-bottom: 6px; }
+  .orden-chip { display: flex; flex-direction: column; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--surface); cursor: pointer; font: inherit; text-align: left; }
+  .orden-chip.activo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  @media (max-width: 700px) { .acciones-venta { grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; } .accion-venta .mini { display: none; } .accion-venta .btn { width: 100%; } .pasos-barra { flex-wrap: nowrap; overflow-x: auto; } .paso { white-space: nowrap; } .paso.todo { margin-left: 0; } }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }

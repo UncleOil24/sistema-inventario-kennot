@@ -58,6 +58,7 @@ function leerUno(doc) {
       valido_hasta: null, validez_dias: null, total_documento: Math.round(total) || null, neto: Math.round(neto) || null, iva: Math.round(iva) || null,
     },
     control: { suma_lineas: Math.round(suma), total_documento: refNeto ? Math.round(refNeto) : null, cuadra: refNeto ? Math.abs(suma - refNeto) <= Math.max(2, refNeto * 0.01) : null, precios_incluyen_iva: conIva },
+    referencia_factura: (bloques(doc, "Referencia").map((r) => ({ tipo: tag(r, "TpoDocRef"), folio: tag(r, "FolioRef") })).find((r) => ["33", "34", "46"].includes(r.tipo)) || {}).folio || null,
     lineas, truncado: false, origen: "xml",
   };
 }

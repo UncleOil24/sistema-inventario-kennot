@@ -645,7 +645,7 @@ const revision = handler(async (req, res) => {
 });
 
 module.exports = {
-  revision, unirCompras, adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
+  moverOCambiar, revision, unirCompras, adjuntarArchivo, panel, modificarLinea, notaCreditoCompra, quitarNotaCreditoCompra,
   asignarVenta, registrarFactura, datosRepartir, repartir,
   getOrdenes, getOrden, crearOrden, actualizarOrden, recibirOrden, anularOrden, eliminarOrden, registrarPago,
 };

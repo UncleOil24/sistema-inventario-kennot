@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, GastoVenta } from "./ui";
+import { AnularVenta, PasarInventario } from "./AnularVenta";
+import { HistorialVenta } from "./Recorrido";
 import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo, TIPOS_GASTO } from "./lib";
 import FacturaCompra from "./FacturaCompra";
 import { conConfirmacion } from "./Recorrido";
@@ -30,7 +32,9 @@ const fmtCant = (n) => (Number.isInteger(n) ? n : Math.round(n * 100) / 100).toL
 export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAdmin }) {
   const [data, setData] = useState(null);
   const [sel, setSel] = useState(new Set());
-  const [verGrupo, setVerGrupo] = useState(""); // filtro del resumen: "", por_comprar, pedido, comprado, sobra
+  const [verGrupo, setVerGrupoRaw] = useState(null); // paso: por_comprar (① crear órdenes), pedido (② órdenes creadas), comprado (③), "" = todo
+  const setVerGrupo = (g) => { setVerGrupoRaw(g); setSel(new Set()); };
+  const [abiertas, setAbiertas] = useState(() => new Set()); // líneas con "Cubierto con" a la vista
   const [ocupado, setOcupado] = useState(false);
   const [subir, setSubir] = useState(false);
   const [buscar, setBuscar] = useState(null); // índice de la línea donde se busca precio
@@ -62,6 +66,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   const soloVer = anulada || (yaLista && !editarLista);
   const porComprar = lineas.filter((l) => l.estado === "por_comprar");
   const borradores = ordenes.filter((o) => o.estado === "borrador");
+  const paso = verGrupo !== null ? verGrupo : lineas.some((l) => GRUPO_LINEA(l) === "por_comprar") && !soloVer ? "por_comprar" : lineas.some((l) => GRUPO_LINEA(l) === "pedido") ? "pedido" : yaLista ? "" : "comprado";
   const revision = revisarCompras(ordenes);
   const porRevisar = [...revision.values()].filter((a) => a.some((x) => x.tipo === "repetida" || x.tipo === "misma_factura" || x.tipo === "mismo_monto")).length;
 
@@ -183,6 +188,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
       <div className="cuadro-imprimible">
+        {!anulada && <AccionesVenta venta={venta} lineas={lineas} esAdmin={esAdmin} notify={notify} cargar={cargar} onGasto={() => setNuevoGasto(true)} onCerrar={onClose} />}
         {yaLista && (() => {
           const etapaTxt = { lista: "Material listo", despachada: "Venta despachada", entregada: "Venta entregada" }[venta.etapa];
           const fecha_ = venta.entrega_fecha || venta.despacho_fecha || venta.lista_fecha;
@@ -195,11 +201,22 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>;
         })()}
         {lineas.some((l) => l.sobra > 0) && <div className="aviso" style={{ color: "var(--danger)", margin: "6px 0" }}>⚠ Llegó más de lo pedido en {lineas.filter((l) => l.sobra > 0).length} producto(s) ({lineas.filter((l) => l.sobra > 0).map((l) => l.nombre).slice(0, 3).join(", ")}{lineas.filter((l) => l.sobra > 0).length > 3 ? "…" : ""}): revisa si hay una compra o factura repetida. El gasto de más baja la utilidad.</div>}
-        {(() => { // Resumen: qué falta, qué está pedido, qué llegó (toca para ver solo esas líneas)
+        {(() => { // Pasos: ① crear órdenes → ② órdenes creadas → ③ comprado. Abre en el paso que corresponde.
           const n = { por_comprar: 0, pedido: 0, comprado: 0, sobra: 0 };
           for (const l of lineas) { const g = GRUPO_LINEA(l); if (g in n) n[g]++; if (g === "sobra") n.comprado++; }
-          const chips = [["", `Todo ${lineas.length}`, ""], ["por_comprar", `📝 Por comprar ${n.por_comprar}`, "warn"], ["pedido", `🕒 Pedido ${n.pedido}`, "info"], ["comprado", `✓ Comprado ${n.comprado}`, "ok"], ...(n.sobra ? [["sobra", `⚠ Sobra ${n.sobra}`, "danger"]] : [])];
-          return <div className="chips resumen-cuadro" style={{ margin: "6px 0" }}>{chips.map(([v, t, tono]) => <button key={v || "todo"} className={`chip chip-${tono} ${verGrupo === v ? "activo" : ""}`} onClick={() => setVerGrupo(verGrupo === v ? "" : v)}>{t}</button>)}</div>;
+          const pasos = [["por_comprar", "① Crear órdenes", n.por_comprar, "Productos sin orden: elige proveedor y crea las órdenes."],
+            ["pedido", "② Órdenes creadas", n.pedido, "Órdenes enviadas esperando la factura: súbela cuando llegue el material."],
+            ["comprado", "③ Comprado", n.comprado, "Material recibido o de bodega: revisa y corrige si algo no calza."]];
+          const actual = paso;
+          return <div className="pasos-cuadro">
+            <div className="pasos-barra">
+              {pasos.map(([v, t, c], k) => <button key={v} className={`paso ${actual === v ? "activo" : ""} ${c === 0 ? "vacio" : ""}`} onClick={() => setVerGrupo(v)}>{t} <span className="paso-n">{c}</span>{k < 2 && <span className="paso-flecha">→</span>}</button>)}
+              {totales.todo_comprado && <span className="paso fin">✓ Material listo</span>}
+              <button className={`paso todo ${actual === "" ? "activo" : ""}`} onClick={() => setVerGrupo("")}>Todo {lineas.length}</button>
+              {n.sobra > 0 && <button className="paso alerta" onClick={() => setVerGrupo("comprado")}>⚠ Sobra {n.sobra}</button>}
+            </div>
+            {actual && <div className="mini paso-ayuda">{pasos.find((p) => p[0] === actual)?.[3]}</div>}
+          </div>;
         })()}
         {porRevisar > 0 && <div className="aviso" style={{ margin: "6px 0", color: "var(--danger)" }}>⚠ {porRevisar} compra(s) para revisar: factura repetida, mismos productos o mismo monto en dos compras. Ver «Compras y gastos de la venta» más abajo.</div>}
         {(() => { const viejos = ordenes.filter((o) => o.estado === "borrador" && diasDesde(o.fecha || o.createdAt) >= 3);
@@ -214,7 +231,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>
         )}
 
-        {!soloVer && porComprar.length > 0 && (
+        {!soloVer && paso === "por_comprar" && porComprar.length === 0 && <div className="panel" style={{ borderColor: "var(--success)" }}><strong style={{ color: "var(--success)" }}>✓ Todo tiene orden</strong> <span className="mini">· para comprar algo con otro proveedor, ve a ② y usa Modificar o Descartar orden.</span></div>}
+        {!soloVer && ["por_comprar", ""].includes(paso) && porComprar.length > 0 && (
           <div className="panel">
             <div className="panel-titulo">Sugerencia para lo que falta comprar ({porComprar.length} productos)</div>
             <div className="mini" style={{ marginBottom: 6 }}>Solo es una ayuda: antes de cambiar muestra "producto: antes → después". Lo que eliges a mano en cada línea es lo que va a la orden.</div>
@@ -222,7 +240,9 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           </div>
         )}
 
-        {!soloVer && (
+        {!soloVer && paso === "pedido" && <BarraOrdenes lineas={lineas} sel={sel} setSel={setSel} ordenes={ordenes} subirFacturaA={subirFacturaA} verCompra={verCompra} descartarOrden={descartarOrden} />}
+        {paso === "comprado" && <BarraComprado lineas={lineas} sel={sel} setSel={setSel} verCompra={verCompra} esAdmin={esAdmin} venta={venta} notify={notify} cargar={cargar} />}
+        {!soloVer && ["por_comprar", ""].includes(paso) && porComprar.length > 0 && (
           <div className="panel barra-seleccion">
             {sel.size ? <strong>{sel.size} marcado(s) · {fmt(marcadas.reduce((a, l) => a + (Number(l.total_compra) || 0), 0))} neto</strong> : <strong style={{ color: "var(--warn)" }}>{AVISO_SEL} ↓</strong>}
             {porComprar.length > 0 && <button className="btn btn-ghost btn-sm" title="Marca todos los productos que faltan comprar" onClick={() => setSel(new Set(porComprar.map((l) => l.indice)))}>☑ Marcar todo lo por comprar ({porComprar.length})</button>}
@@ -239,7 +259,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         <div className="table-wrap">
           <table className="table table-compacta">
             <thead><tr>
-              {!soloVer && <th><input type="checkbox" disabled={soloVer} checked={lineas.length > 0 && lineas.every((l) => sel.has(l.indice))} onChange={(e) => setSel(e.target.checked ? new Set(lineas.map((l) => l.indice)) : new Set())} title="Marcar todo (las órdenes se crean solo con lo que falta comprar)" /></th>}
+              {(!soloVer || paso === "comprado") && <th><input type="checkbox" disabled={soloVer} checked={lineas.length > 0 && lineas.every((l) => sel.has(l.indice))} onChange={(e) => setSel(e.target.checked ? new Set(lineas.map((l) => l.indice)) : new Set())} title="Marcar todo (las órdenes se crean solo con lo que falta comprar)" /></th>}
               <th className="col-desc">Producto{ayuda && <div className="th-ayuda">Lo que pidió el cliente</div>}</th><th>Cant.</th>
               <th>Estado{ayuda && <div className="th-ayuda">En qué va y qué falta</div>}</th>
               <th>Comprar con{ayuda && <div className="th-ayuda">Proveedor y precio. ★ = más barato · 🔍 busca otros</div>}</th>
@@ -247,7 +267,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
               <th>Venta unit.{ayuda && <div className="th-ayuda">Precio al cliente</div>}</th><th>Margen{ayuda && <div className="th-ayuda">Ganancia neta</div>}</th>
             </tr></thead>
             <tbody>
-              {lineas.filter((l) => !verGrupo || GRUPO_LINEA(l) === verGrupo || (verGrupo === "comprado" && GRUPO_LINEA(l) === "sobra")).map((l) => {
+              {lineas.filter((l) => !paso || GRUPO_LINEA(l) === paso || (paso === "comprado" && GRUPO_LINEA(l) === "sobra")).map((l) => {
                 const [txt, tono] = ESTADO_LINEA[l.estado] || [l.estado, "neutral"];
                 const borr = (l.compras || []).filter((c) => c.estado === "borrador");
                 const conOrden = l.estado === "pedido" && borr.length > 0;
@@ -256,24 +276,19 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                 const real = l.estado === "comprado" ? l.compras.find((c) => c.estado === "recibida") : null;
                 return (
                   <tr key={l.indice} className={l.estado === "stock" ? "fila-stock" : !(l.compra_unit > 0) ? "fila-alerta" : ""}>
-                    {!soloVer && <td><input type="checkbox" disabled={soloVer} checked={sel.has(l.indice)} onChange={() => toggle(l.indice)} /></td>}
+                    {(!soloVer || paso === "comprado") && <td><input type="checkbox" checked={sel.has(l.indice)} onChange={() => toggle(l.indice)} /></td>}
                     <td>{l.nombre}<div className="mini">{l.codigo ? `N° ${l.codigo}` : ""}</div>
                       {l.caso === "similar" && l.nombre_catalogo && l.nombre_catalogo !== l.nombre && <div className="mini" style={{ color: "var(--warn)" }} title="Los precios de las opciones son de este producto del catálogo: revisa que cumpla lo que pidió el cliente">precios de: {l.nombre_catalogo}</div>}
                       {l.complemento_de && <div className="mini" style={{ color: "var(--accent)" }}>↳ complemento de: {l.complemento_de}</div>}</td>
                     <td className="mini">{l.cantidad} {l.unidad}</td>
                     <td className="col-estado">
-                      <span className={`estado estado-${tono}`}>{txt}</span>
+                      <span className={`estado estado-${tono}`} style={{ cursor: (l.compras.length || l.stock) ? "pointer" : undefined }} title={(l.compras.length || l.stock) ? "Toca para ver con qué está cubierto" : undefined}
+                        onClick={() => (l.compras.length || l.stock) && setAbiertas((a) => { const n = new Set(a); if (n.has(l.indice)) n.delete(l.indice); else n.add(l.indice); return n; })}>{txt}{(l.compras.length || l.stock) ? (abiertas.has(l.indice) ? " ▴" : " ▾") : ""}</span>
                       <div className="situacion-linea">{l.estado === "stock" ? "🏠 Sale de bodega"
                         : l.estado === "comprado" ? `✅ Comprado y recibido${recibidas[0] ? ` · ${recibidas[0].numero} ${recibidas[0].proveedor}${recibidas[0].documento ? ` · F ${recibidas[0].documento}` : " · sin factura"}` : ""}`
                         : conOrden ? `📝 Orden creada, sin factura · ${borr.map((c) => `${c.numero} ${c.proveedor}`).join(", ")}${borr[0]?.fecha ? ` · hace ${diasDesde(borr[0].fecha)} día(s)` : ""}`
                         : l.estado === "parcial" ? `📦 Llegó una parte: faltan ${fmtCant(Math.max(0, (l.necesita || 0) - (l.recibido || 0)))}`
                         : l.estado === "por_comprar" ? (l.compras?.length ? "🛒 Por comprar (lo pedido no alcanza)" : "🛒 Por comprar · sin orden") : ""}</div>
-                      {conOrden && !soloVer && <div className="acciones-linea">
-                        {borr.map((c) => <span key={c.id}>
-                          <button className="btn btn-primary btn-xs" onClick={() => subirFacturaA(c.id)}>⇪ Subir factura</button>
-                          <button className="btn btn-ghost btn-xs" title="Abrir la orden para cambiar proveedor, cantidad o precio" onClick={() => verCompra(c.id)}>Modificar orden</button>
-                          <button className="btn btn-ghost btn-xs" style={{ color: "var(--danger)" }} onClick={() => descartarOrden(c)}>Descartar orden</button></span>)}
-                      </div>}
                       {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
                       {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}</div>}
                       {l.inventario && ["por_comprar", "parcial"].includes(l.estado) && !soloVer && <div className="mini" style={{ color: "var(--accent)" }} title="Material comprado para el inventario (bodega de materiales): úsalo con OK stock">📦 en inventario: {l.inventario.stock}</div>}
@@ -282,7 +297,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})
                         {!soloVer && <div><button className="link mini" onClick={() => comprarConOtro(l)}>Comprar con otro proveedor</button></div>}</div>}
                       {!soloVer && !conOrden && ["por_comprar", "parcial", "pedido"].includes(l.estado) && (ordenes || []).some((o) => o.estado === "recibida" && (o.items || []).some((it) => Number(it.producto_id) !== Number(l.producto_id))) && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}
-                      {(l.compras.length > 0 || l.stock > 0) && (() => {
+                      {(l.compras.length > 0 || l.stock > 0) && (abiertas.has(l.indice) || (() => { const t = (Number(l.stock) || 0) + l.compras.reduce((x, c) => x + (Number(c.cantidad) || 0), 0); return !l.comparte?.length && t - (Number(l.cantidad) || 0) > 0.001; })()) && (() => {
                         // Cubierto con: stock + cada compra (lo que llegó y lo pedido); de más si pasa lo que pide la venta
                         const total = (Number(l.stock) || 0) + l.compras.reduce((x, c) => x + (Number(c.cantidad) || 0), 0);
                         const pide = Number(l.cantidad) || 0;
@@ -345,7 +360,6 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         </div>
         <div className="mini">★ = más barato. Las fechas son las del último precio de cada proveedor. Cambiar el proveedor cambia el costo y el margen de la venta.</div>
 
-        {!anulada && <div style={{ margin: "12px 0" }}><button className="btn btn-gasto" title="Bencina, flete, comisión, pionetas u otro gasto de la venta (con o sin documento)" onClick={() => setNuevoGasto(true)}>💲 + Agregar gasto <span className="mini">(flete, bencina, pionetas…)</span></button></div>}
         {nuevoGasto && <GastoVenta ventas={[venta]} notify={notify} onClose={() => setNuevoGasto(false)} onListo={() => { setNuevoGasto(false); cargar(); }} inicial={{ venta_id: venta.id, empresa: venta.empresa }} />}
         {(ordenes.length > 0 || gastos.length > 0) && (
           <div className="panel">
@@ -858,4 +872,76 @@ export function revisarCompras(ordenes) {
     }
   }
   return av;
+}
+
+// Acciones de la venta, arriba del cuadro: cada una con una frase breve. Anular va en rojo claro (es importante).
+function AccionesVenta({ venta, lineas, esAdmin, notify, cargar, onGasto, onCerrar }) {
+  const [modal, setModal] = useState(null);
+  const [hist, setHist] = useState(null);
+  const recibidos = lineas.some((l) => (l.compras || []).some((c) => c.estado === "recibida"));
+  const cambiarFecha = async () => {
+    const f = await pedirTexto(`Nueva fecha de ${venta.numero} (AAAA-MM-DD). Solo cambia el mes en que se ve la venta; el IVA va por la fecha de cada factura.`, { titulo: "Cambiar fecha de la venta", valor: String(venta.fecha || "").slice(0, 10) });
+    if (!f) return;
+    const motivo = await pedirTexto("¿Por qué se cambia? (queda en el historial)", { titulo: "Motivo", valor: "Se cotizó y registró en este mes" });
+    if (!motivo) return;
+    try { await api(`/ventas/${venta.id}/fecha`, { method: "PUT", body: { fecha: f.trim(), motivo } }); notify("✓ Fecha de la venta cambiada"); cargar(); } catch (e) { notify(e.message, "danger"); }
+  };
+  const verHistorial = async () => { try { setHist(await api(`/ventas/${venta.id}`)); } catch (e) { notify(e.message, "danger"); } };
+  const acc = [
+    ["💲 Agregar gasto", "Flete, bencina, pionetas u otro gasto de esta venta.", onGasto, "btn-ghost", true],
+    ["📦 Pasar a inventario", "Lo comprado de uno, algunos o todos los productos va a la bodega de materiales.", () => setModal("inventario"), "btn-ghost", esAdmin && recibidos],
+    ["📅 Cambiar fecha", "Mes en que se ve la venta (cierre de mes).", cambiarFecha, "btn-ghost", esAdmin],
+    ["🕘 Ver historial", "Quién hizo qué y cuándo en esta venta.", verHistorial, "btn-ghost", true],
+    ["⚠ Anular compras y venta", "Sale de los montos; las compras van a inventario o se anulan. Si está facturada, pide la nota de crédito.", () => setModal("anular"), "btn-rojo-claro", esAdmin],
+  ].filter((a) => a[4]);
+  return (
+    <div className="acciones-venta">
+      {acc.map(([t, d, fn, cls]) => <div key={t} className="accion-venta"><button className={`btn btn-sm ${cls}`} onClick={fn}>{t}</button><span className="mini">{d}</span></div>)}
+      {modal === "inventario" && <PasarInventario venta={venta} lineas={lineas} notify={notify} onClose={() => setModal(null)} onAnular={esAdmin}
+        onHecho={(todos) => { setModal(todos ? "anular" : null); cargar(); }} />}
+      {modal === "anular" && <AnularVenta venta={venta} notify={notify} onClose={() => setModal(null)} onHecho={() => { setModal(null); cargar(); onCerrar?.(); }} />}
+      {hist && <Modal titulo={`// Historial · ${venta.numero}`} onClose={() => setHist(null)} ancho={720}><HistorialVenta venta={hist} abiertoInicial /></Modal>}
+    </div>
+  );
+}
+
+// ② Órdenes creadas: las órdenes en borrador agrupadas, y las acciones arriba (se marcan productos o la orden completa)
+function BarraOrdenes({ lineas, sel, setSel, ordenes, subirFacturaA, verCompra, descartarOrden }) {
+  const borr = ordenes.filter((o) => o.estado === "borrador");
+  const marcadasOrd = [...new Set(lineas.filter((l) => sel.has(l.indice)).flatMap((l) => (l.compras || []).filter((c) => c.estado === "borrador").map((c) => c.id)))];
+  const elegida = marcadasOrd.length === 1 ? borr.find((o) => o.id === marcadasOrd[0]) : null;
+  const marcarOrden = (id) => setSel(new Set(lineas.filter((l) => (l.compras || []).some((c) => c.id === id && c.estado === "borrador")).map((l) => l.indice)));
+  if (!borr.length) return <div className="panel"><span className="mini">No hay órdenes esperando factura.</span></div>;
+  return (
+    <div className="panel barra-seleccion">
+      <div className="ordenes-grupo">
+        {borr.map((o) => { const n = (o.items || []).length; return <button key={o.id} className={`orden-chip ${marcadasOrd.includes(o.id) ? "activo" : ""}`} onClick={() => marcarOrden(o.id)}>
+          <strong>{o.numero} {o.proveedor_nombre}</strong><span className="mini">{n} producto(s) · {fmt(o.subtotal)} neto · hace {diasDesde(o.fecha || o.createdAt)} día(s)</span></button>; })}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        {elegida ? <strong>{elegida.numero} {elegida.proveedor_nombre}:</strong> : <strong style={{ color: "var(--warn)" }}>{marcadasOrd.length > 1 ? "Marca productos de una sola orden" : "Elige una orden (o marca sus productos) ↓"}</strong>}
+        <button className="btn btn-primary btn-sm" disabled={!elegida} onClick={() => subirFacturaA(elegida.id)}>⇪ Subir factura</button>
+        <button className="btn btn-ghost btn-sm" disabled={!elegida} title="Cambiar proveedor, cantidad o precio de la orden" onClick={() => verCompra(elegida.id)}>Modificar orden</button>
+        <button className="btn btn-ghost btn-sm" style={{ color: "var(--danger)" }} disabled={!elegida} onClick={() => descartarOrden({ id: elegida.id, numero: elegida.numero, proveedor: elegida.proveedor_nombre })}>Descartar orden</button>
+        {sel.size > 0 && <button className="link mini" onClick={() => setSel(new Set())}>Quitar marcas</button>}
+      </div>
+    </div>
+  );
+}
+
+// ③ Comprado: acciones arriba sobre los productos marcados
+function BarraComprado({ lineas, sel, setSel, verCompra, esAdmin, venta, notify, cargar }) {
+  const [inv, setInv] = useState(false);
+  const marcadas = lineas.filter((l) => sel.has(l.indice));
+  const compras = [...new Map(marcadas.flatMap((l) => (l.compras || []).filter((c) => c.estado === "recibida")).map((c) => [c.id, c])).values()];
+  return (
+    <div className="panel barra-seleccion">
+      {marcadas.length ? <strong>{marcadas.length} marcado(s)</strong> : <strong style={{ color: "var(--text3)" }}>Marca productos para corregir o pasar a inventario ↓</strong>}
+      <button className="btn btn-ghost btn-sm" disabled={compras.length !== 1} title={compras.length > 1 ? "Están en varias compras: marca productos de una" : "Abre la compra: ✎ en cada producto para corregir"} onClick={() => verCompra(compras[0].id)}>✎ Corregir{compras.length === 1 ? ` en ${compras[0].numero}` : ""}</button>
+      <button className="btn btn-ghost btn-sm" disabled={compras.length !== 1} onClick={() => verCompra(compras[0].id)}>📄 Ver factura</button>
+      {esAdmin && <button className="btn btn-ghost btn-sm" disabled={!compras.length} onClick={() => setInv(true)}>📦 Pasar a inventario</button>}
+      {sel.size > 0 && <button className="link mini" onClick={() => setSel(new Set())}>Quitar marcas</button>}
+      {inv && <PasarInventario marcarTodo venta={venta} lineas={marcadas} notify={notify} onClose={() => setInv(false)} onHecho={() => { setInv(false); setSel(new Set()); cargar(); }} />}
+    </div>
+  );
 }

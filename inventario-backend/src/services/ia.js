@@ -530,6 +530,15 @@ const HERR_SII = {
   },
 };
 async function leerDocumentoSII(file, usuario) {
+  // XML del SII: se lee exacto, sin IA (tipo, folio, montos y la factura que corrige una nota de crédito)
+  const dte = require("./dte");
+  if (dte.esXML(file)) {
+    const [d] = dte.leerDTE(file.buffer);
+    const e = d.datos.encabezado;
+    return { tipo: e.tipo_documento === "factura" && e.tipo_dte === 34 ? "factura_exenta" : e.tipo_documento, folio: e.numero_documento, fecha: e.fecha,
+      rut_emisor: e.rut, razon_social_emisor: e.razon_social, rut_receptor: e.cliente_rut, razon_social_receptor: e.cliente_razon_social,
+      neto: e.neto, iva: e.iva, total: e.total_documento, referencia_factura: d.datos.referencia_factura, origen: "xml" };
+  }
   const contenido = await contenidoArchivo(file);
   const { datos, uso } = await llamar({
     system: "Lees documentos tributarios electrónicos chilenos emitidos en el portal del SII (factura electrónica 33, factura exenta 34, guía de despacho 52, nota de crédito 61), en PDF o en foto. Extrae tipo, folio, fecha, RUT y razón social del emisor y del receptor, montos neto, IVA, exento y total, y la OC referenciada si aparece. Indica si es la copia CEDIBLE (dice 'CEDIBLE' abajo) u ORIGINAL, y si el acuse de recibo del pie está llenado a mano o firmado (nombre, fecha, recinto). Los montos chilenos usan punto como separador de miles ($1.392 = 1392).",

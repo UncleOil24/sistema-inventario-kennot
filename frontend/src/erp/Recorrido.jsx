@@ -302,8 +302,8 @@ export function PanelFacturas({ venta, puedeVender, notify, onCambio, esAdmin: e
 
 // Historial de la venta: cada paso, quién y cuándo; los retrocesos y facturas quitadas con su motivo
 const ICONO = { paso: "•", factura: "🧾", retroceso: "↺", factura_quitada: "✕", anulacion: "⛔" };
-export function HistorialVenta({ venta }) {
-  const [abierto, setAbierto] = useState(false);
+export function HistorialVenta({ venta, abiertoInicial = false }) {
+  const [abierto, setAbierto] = useState(abiertoInicial);
   const h = venta.historial || [];
   const alertas = h.filter((x) => ["retroceso", "factura_quitada", "anulacion"].includes(x.tipo)).length;
   return (
