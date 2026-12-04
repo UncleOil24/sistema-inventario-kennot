@@ -450,6 +450,29 @@ const conectarLibre = handler(async (req, res) => {
   res.json({ ok: true, data: r });
 });
 
+// POST /api/ventas/:id/sobra-a-bodega { indice } — lo que llegó de más de esa línea pasa a 📦 Inventario (misma factura):
+// sale del costo de la venta y queda guardado en bodega con su costo. Solo lo libre (nunca lo que cubre otra línea).
+const sobraABodega = handler(async (req, res) => {
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const linea = (v.items || [])[Number(req.body?.indice)];
+  if (!linea) throw new ErrorNegocio("Línea no encontrada");
+  const ocs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: "recibida" } });
+  const lib = require("../services/libres").libresDeVenta(v, ocs);
+  const { moverOCambiar } = require("./ordenesCompraController");
+  const hechos = [];
+  // De atrás hacia adelante: si una línea completa sale de la compra, las anteriores no cambian de posición
+  for (const [key, q] of Object.entries(lib).sort((x, y) => Number(y[0].split(":")[1]) - Number(x[0].split(":")[1]))) {
+    const [oid, k] = key.split(":").map(Number);
+    const o = ocs.find((x) => x.id === oid);
+    if (Number(o?.items?.[k]?.producto_id) !== Number(linea.producto_id)) continue;
+    await moverOCambiar({ ...req, params: { id: oid } }, { accion: "mover", cantidad: q, destino: { tipo: "inventario" } }, k, `Llegó de más: ${q} a bodega`, firma(req));
+    hechos.push(`${q} de ${o.numero}`);
+  }
+  if (!hechos.length) throw new ErrorNegocio("No hay nada de más en esta línea");
+  res.json({ ok: true, data: { hechos } });
+});
+
 // GET /api/ventas/:id/anulacion   -> resumen para la ventana de anulación
 const resumenAnulacion = handler(async (req, res) => {
   const v = await Venta.findByPk(req.params.id);
@@ -1752,7 +1775,7 @@ const cambiarFecha = handler(async (req, res) => {
 });
 
 module.exports = {
-  libresVenta, conectarLibre, aInventario,
+  sobraABodega, libresVenta, conectarLibre, aInventario,
   cambiarFecha,
   internaSimple, buscarPrecio, precioLinea, cambiarProducto,
   resumenAnulacion,
