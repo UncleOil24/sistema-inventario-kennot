@@ -11,35 +11,44 @@ export default function Inventario({ notify, esGerencia }) {
   const [busca, setBusca] = useState("");
   const [verMov, setVerMov] = useState(null);
   const [ajuste, setAjuste] = useState(null);
+  const [resumen, setResumen] = useState(null);
+  const [cat, setCat] = useState("");
+  const [soloStock, setSoloStock] = useState(true);
   const cargar = useCallback(async () => {
     setCargando(true);
-    try { setLista(await api("/inventario")); } catch (e) { notify(e.message, "danger"); } finally { setCargando(false); }
+    try { const [l, r] = await Promise.all([api("/inventario"), api("/inventario/resumen").catch(() => null)]); setLista(l); setResumen(r); }
+    catch (e) { notify(e.message, "danger"); } finally { setCargando(false); }
   }, [notify]);
   useEffect(() => { cargar(); }, [cargar]);
   const q = busca.trim().toUpperCase();
-  const vis = lista.filter((x) => !q || `${x.codigo} ${x.nombre}`.toUpperCase().includes(q));
+  const vis = lista.filter((x) => (!q || `${x.codigo} ${x.nombre} ${x.origen || ""}`.toUpperCase().includes(q)) && (!cat || x.categoria === cat) && (!soloStock || x.stock > 0));
+  const categorias = [...new Set(lista.filter((x) => x.stock > 0).map((x) => x.categoria).filter(Boolean))].sort();
   const conStock = lista.filter((x) => x.stock > 0);
   const valor = conStock.reduce((a, x) => a + x.valor, 0);
   return (
     <>
       <div className="aviso" style={{ marginBottom: 12 }}>
         <strong>📦 Inventario (bodega de materiales)</strong> — material comprado sin venta, para usar después. No confundir con <strong>📥 Documentos</strong> (la bandeja de archivos).
-        Entra al registrar una factura con la línea <strong>"→ Inventario"</strong>; sale con <strong>"OK stock"</strong> en el cuadro de compra de una venta, y su costo pasa a esa venta.
+        Entra al registrar una factura con la línea <strong>"→ Inventario"</strong> o al pasar a bodega lo que llegó de más; sale con <strong>"Usar de bodega"</strong> en el cuadro de compra de una venta, y su costo pasa a esa venta. Mientras está guardado no es gasto: es plata invertida en material.
       </div>
       <div className="stats">
-        <div className="stat-card"><div className="stat-label">Productos con stock</div><div className="stat-value">{conStock.length}</div></div>
-        {esGerencia && <div className="stat-card"><div className="stat-label">Valor en bodega (neto)</div><div className="stat-value" style={{ color: "var(--accent)" }}>{fmt(valor)}</div></div>}
+        {esGerencia && <div className="stat-card"><div className="stat-label">Invertido en bodega (neto)</div><div className="stat-value" style={{ color: "var(--accent)" }}>{fmt(valor)}</div><div className="mini">plata guardada en material</div></div>}
+        <div className="stat-card"><div className="stat-label">Productos con stock</div><div className="stat-value">{conStock.length}</div>{resumen?.quietos > 0 && <div className="mini" style={{ color: "var(--warn)" }}>{resumen.quietos} sin moverse hace 90+ días</div>}</div>
+        {esGerencia && resumen && <div className="stat-card"><div className="stat-label">Entró este mes</div><div className="stat-value">{fmt(resumen.entro)}</div><div className="mini">sobrantes y compras para bodega</div></div>}
+        {esGerencia && resumen && <div className="stat-card"><div className="stat-label">Salió este mes</div><div className="stat-value">{fmt(resumen.salio)}</div><div className="mini">usado en ventas (su costo pasó a cada venta){resumen.ajuste ? ` · ajustes ${fmt(resumen.ajuste)}` : ""}</div></div>}
       </div>
       <div className="toolbar">
-        <div className="search-wrap"><span className="search-icon">⌕</span><input className="search-input" placeholder="Buscar producto…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="search-wrap"><span className="search-icon">⌕</span><input className="search-input" placeholder="Buscar producto, V-… o C-…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <select className="input" style={{ maxWidth: 220 }} value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Todas las categorías</option>{categorias.map((c) => <option key={c}>{c}</option>)}</select>
+        <label className="mini" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={soloStock} onChange={(e) => setSoloStock(e.target.checked)} /> Solo con stock</label>
         {esGerencia && <button className="btn btn-ghost" onClick={() => setAjuste({})} title="Stock inicial, conteo físico, merma o pérdida">± Ajustar inventario</button>}
       </div>
       <div className="table-wrap">
         <table className="table table-compacta">
-          <thead><tr><th>N°</th><th className="col-desc">Producto</th><th>Stock</th><th>Entró</th><th>Salió</th>{esGerencia && <><th>Costo prom.</th><th>Valor</th></>}<th>Último mov.</th><th></th></tr></thead>
+          <thead><tr><th>N°</th><th className="col-desc">Producto</th><th>Stock</th><th>Entró</th><th>Salió</th>{esGerencia && <><th>Costo prom.</th><th>Valor</th></>}<th>De dónde viene</th><th>Guardado</th><th></th></tr></thead>
           <tbody>
-            {cargando ? <tr className="empty-row"><td colSpan={9}><span className="spinner"></span>Cargando...</td></tr>
-              : !vis.length ? <tr className="empty-row"><td colSpan={9}>// el inventario está vacío: al registrar una factura, elige "→ Inventario" en las líneas que quedan en bodega</td></tr>
+            {cargando ? <tr className="empty-row"><td colSpan={10}><span className="spinner"></span>Cargando...</td></tr>
+              : !vis.length ? <tr className="empty-row"><td colSpan={10}>// el inventario está vacío: al registrar una factura, elige "→ Inventario" en las líneas que quedan en bodega</td></tr>
               : vis.map((x) => (
                 <tr key={x.id} className={x.stock > 0 ? "" : "fila-anulada"}>
                   <td className="mini">{x.codigo}</td>
@@ -47,7 +56,8 @@ export default function Inventario({ notify, esGerencia }) {
                   <td><strong>{x.stock}</strong> <span className="mini">{x.unidad}</span></td>
                   <td className="mini">{x.entradas}</td><td className="mini">{x.salidas}</td>
                   {esGerencia && <><td className="price-cell">{fmt(x.costo_prom)}</td><td className="price-cell">{fmt(x.valor)}</td></>}
-                  <td className="mini">{String(x.ultimo || "").slice(0, 10).split("-").reverse().join("-")}</td>
+                  <td className="mini">{x.origen || "—"}</td>
+                  <td className="mini" style={{ color: x.dias >= 90 ? "var(--warn)" : undefined }} title={`Último movimiento: ${String(x.ultimo || "").slice(0, 10).split("-").reverse().join("-")}`}>{x.dias == null ? "—" : x.dias === 0 ? "hoy" : `hace ${x.dias} día(s)`}</td>
                   <td><div className="actions">
                     <button className="btn btn-ghost btn-sm" onClick={() => setVerMov(x)}>Movimientos</button>
                     {esGerencia && <button className="btn btn-ghost btn-sm" onClick={() => setAjuste({ producto: x })}>± Ajustar</button>}

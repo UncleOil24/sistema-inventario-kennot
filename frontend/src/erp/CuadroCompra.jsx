@@ -141,16 +141,29 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   };
   const imprimir = () => imprimirCuadroDatos(data, esAdmin);
   const excelCuadro = () => descargar(`/ventas/${ventaId}/cuadro-excel`).catch((e) => notify(e.message, "danger"));
-  // OK stock: la línea (o parte) sale de bodega; costo $0 para la venta (ya está en gastos generales)
+  // OK stock: la línea (o parte) sale de bodega; con registro en Inventario su costo promedio pasa a la venta (sin registro = stock antiguo, $0)
   const okStock = async (l) => {
     const falta = Math.max(0, l.cantidad - (l.stock || 0) - (l.recibido || 0) - (l.pedido || 0)) + (l.stock || 0);
     const inv = l.inventario;
+    if (!inv && !(await confirmar(`"${l.nombre}" no tiene registro en 📦 Inventario.\n\nSolo úsalo si es stock antiguo que existe en bodega: sale con costo $0 para esta venta.`, { titulo: "Stock antiguo (sin registro)", boton: "Sí, es stock antiguo" }))) return;
     const sug = inv ? Math.min(falta || l.cantidad, inv.stock) : falta || l.cantidad;
     const r = await pedirTexto(`¿Cuántos de "${l.nombre}" salen de stock? (pide ${l.cantidad} ${l.unidad || ""})${inv ? `\n\n📦 En el inventario (bodega de materiales) hay ${inv.stock}, costo promedio ${fmt(inv.costo_prom)} c/u: ese costo pasa a esta venta.` : "\n\nNo hay registro en el inventario: sale como stock antiguo (costo $0)."}`, { titulo: "OK stock", valor: String(sug) });
     if (r == null) return;
     const n = Number(String(r).replace(",", "."));
     if (!(n > 0) || n > l.cantidad) return notify(`Cantidad entre 1 y ${l.cantidad}`, "danger");
     ejecutar(() => api(`/ventas/${ventaId}/stock`, { method: "POST", body: { indice: l.indice, cantidad: n } }), n < l.cantidad ? `${n} de stock: faltan ${l.cantidad - n} por comprar` : "✓ Sale de stock");
+  };
+  // Usar lo que hay en bodega en todas las líneas que pueden (cada una hasta lo que falta)
+  const enBodega = (data?.lineas || []).filter((l) => l.inventario?.stock > 0 && ["por_comprar", "parcial"].includes(l.estado));
+  const faltaDe = (l) => Math.max(0, l.cantidad - (l.stock || 0) - (l.recibido || 0) - (l.pedido || 0)) + (l.stock || 0);
+  const usarBodegaTodo = async () => {
+    const lista = enBodega.map((l) => ({ l, n: Math.min(faltaDe(l) || l.cantidad, l.inventario.stock) })).filter((x) => x.n > 0);
+    if (!(await confirmar(`Sale de 📦 bodega:\n${lista.map(({ l, n }) => `• ${l.nombre}: ${n} ${l.unidad || ""} a ${fmt(l.inventario.costo_prom)} c/u`).join("\n")}\n\nEse costo pasa a esta venta. Lo que falte sigue por comprar.`, { titulo: "Usar bodega primero", boton: "Usar bodega" }))) return;
+    ejecutar(async () => { for (const { l, n } of lista) await api(`/ventas/${ventaId}/stock`, { method: "POST", body: { indice: l.indice, cantidad: n } }); }, `✓ ${lista.length} producto(s) salen de bodega`);
+  };
+  const sobraABodega = async (l) => {
+    if (!(await confirmar(`Llegaron ${l.llego_total} y la venta pide ${l.llego_total - l.sobra}.\n\nLas ${l.sobra} de más pasan a 📦 Inventario con su costo (misma factura): salen del costo de esta venta y quedan guardadas para usarlas después.`, { titulo: "Pasar a bodega", boton: `Pasar ${l.sobra} a bodega` }))) return;
+    ejecutar(() => api(`/ventas/${ventaId}/sobra-a-bodega`, { method: "POST", body: { indice: l.indice } }), (r) => `✓ A bodega: ${r.hechos.join(", ")}`);
   };
   const quitarStock = (l) => ejecutar(() => api(`/ventas/${ventaId}/stock`, { method: "POST", body: { indice: l.indice, cantidad: 0 } }), "Ya no sale de stock");
   // La línea quedó "por comprar" o "no vino" aunque se compró (la factura la conectó con otra línea): se elige
@@ -252,6 +265,12 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         )}
 
         {!soloVer && paso === "por_comprar" && porComprar.length === 0 && <div className="panel" style={{ borderColor: "var(--success)" }}><strong style={{ color: "var(--success)" }}>✓ Todo tiene orden</strong> <span className="mini">· para comprar algo con otro proveedor, ve a ② y usa Modificar o Descartar orden.</span></div>}
+        {!soloVer && enBodega.length > 0 && ["por_comprar", ""].includes(paso) && <div className="panel" style={{ borderColor: "var(--accent)" }}>
+          <div className="panel-titulo">📦 En bodega hay material para {enBodega.length} producto(s) de esta venta</div>
+          <div className="mini" style={{ marginBottom: 6 }}>Úsalo antes de comprar: su costo pasa a esta venta y baja el stock. Lo que falte sigue por comprar.</div>
+          {enBodega.map((l) => <div key={l.indice} className="mini">• {l.nombre}: hay {l.inventario.stock} {l.unidad} a {fmt(l.inventario.costo_prom)} c/u (pide {l.cantidad})</div>)}
+          <button className="btn btn-primary btn-sm" style={{ marginTop: 6, width: "auto", alignSelf: "flex-start" }} disabled={ocupado} onClick={usarBodegaTodo}>Usar bodega primero</button>
+        </div>}
         {!soloVer && ["por_comprar", ""].includes(paso) && porComprar.length > 0 && (
           <div className="panel">
             <div className="panel-titulo">Sugerencia para lo que falta comprar ({porComprar.length} productos)</div>
@@ -313,10 +332,11 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       {!soloVer && libresV[l.indice]?.length > 0 && (() => { const c = libresV[l.indice][0]; return <div className="mini sugerencia-libre">💡 {c.numero} {c.proveedor} trae {c.nombre} ({c.libre} libre{c.esta_venta ? "" : ` · sobrante de ${c.venta_numero}`})
                         <div><button className="btn btn-ghost btn-xs" onClick={() => conectarLibre(l, c)}>Conectar</button>{libresV[l.indice].length > 1 && <button className="link mini" onClick={() => setLibreDe(l)}> ver {libresV[l.indice].length - 1} más</button>}</div></div>; })()}
                       {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
-                      {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}</div>}
-                      {l.inventario && ["por_comprar", "parcial"].includes(l.estado) && !soloVer && <div className="mini" style={{ color: "var(--accent)" }} title="Material comprado para el inventario (bodega de materiales): úsalo con OK stock">📦 en inventario: {l.inventario.stock}</div>}
+                      {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}{esAdmin && !anulada && <div><button className="btn btn-ghost btn-xs" onClick={() => sobraABodega(l)}>📦 Pasar {fmtCant(l.sobra)} a bodega</button></div>}</div>}
+                      {l.inventario && ["por_comprar", "parcial"].includes(l.estado) && !soloVer && <div className="mini sugerencia-libre">📦 Bodega: {l.inventario.stock} {l.unidad} a {fmt(l.inventario.costo_prom)} c/u
+                        <div><button className="btn btn-ghost btn-xs" onClick={() => okStock(l)}>Usar de bodega</button></div></div>}
                       {l.stock > 0 && <div className="mini">{l.stock} de stock{l.stock < l.cantidad ? ` · faltan ${l.cantidad - l.stock}` : ""}{!soloVer && <> · <button className="link mini" onClick={() => quitarStock(l)}>deshacer</button></>}</div>}
-                      {!soloVer && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" title="Se cubre con lo que hay en bodega (va en gastos generales: costo $0 para la venta)" onClick={() => okStock(l)}>OK stock</button></div>}
+                      {!soloVer && !l.inventario && ["por_comprar", "parcial"].includes(l.estado) && <div><button className="link mini" style={{ color: "var(--text3)" }} title="Sin registro en 📦 Inventario: solo si existe en bodega desde antes (costo $0 para la venta)" onClick={() => okStock(l)}>stock antiguo (sin registro)</button></div>}
                       {l.no_vino && <div className="mini" style={{ color: "var(--danger)" }}>no vino en {l.no_vino.orden} ({l.no_vino.proveedor})
                         {!soloVer && <div><button className="link mini" onClick={() => comprarConOtro(l)}>Comprar con otro proveedor</button></div>}</div>}
                       {((!soloVer && !conOrden && ["por_comprar", "parcial", "pedido"].includes(l.estado)) || (l.sobra > 0 && (!soloVer || esAdmin))) && (ordenes || []).some((o) => o.estado === "recibida" && (o.items || []).some((it) => Number(it.producto_id) !== Number(l.producto_id))) && <div><button className="link mini" title="Si ya se compró pero quedó conectado con otra línea (ej. la factura lo asoció a otro producto)" onClick={() => yaComprado(l)}>ya se compró…</button></div>}

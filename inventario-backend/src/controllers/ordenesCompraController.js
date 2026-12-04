@@ -447,10 +447,11 @@ async function moverOCambiar(req, b, k, motivo, firma_) {
         dest = await OrdenCompra.findOne({ where: { ...mismaFactura, ...(d.tipo === "venta" ? { venta_id: vid } : { destino: "inventario" }) }, transaction: t, lock: t.LOCK.UPDATE });
         if (!dest) {
           const v2 = vid ? await Venta.findByPk(vid, { transaction: t, attributes: ["id", "empresa"] }) : null;
+          const vOrigen = d.tipo === "inventario" && o.venta_id ? (await Venta.findByPk(o.venta_id, { transaction: t, attributes: ["numero"] }))?.numero : null;
           dest = await OrdenCompra.create({ proveedor_id: o.proveedor_id, proveedor_nombre: o.proveedor_nombre, venta_id: vid, fecha: o.fecha, empresa: o.empresa || v2?.empresa || null,
             items: [], subtotal: 0, iva: 0, total: 0, documento: o.documento, fecha_factura: o.fecha_factura, estado: o.estado, fecha_recepcion: o.fecha_recepcion, fecha_vencimiento: o.fecha_vencimiento,
             factura_grupo: grupo, tipo_pago: o.tipo_pago, destino: d.tipo === "inventario" ? "inventario" : null,
-            notas: d.tipo === "inventario" ? `📦 Para inventario · movido desde ${o.numero}` : `Movido desde ${o.numero} (misma factura)`, creado_por: firma_ }, { transaction: t });
+            notas: d.tipo === "inventario" ? `📦 Para inventario · movido desde ${o.numero}${vOrigen ? ` (sobrante de ${vOrigen})` : ""}` : `Movido desde ${o.numero} (misma factura)`, creado_por: firma_ }, { transaction: t });
           await dest.update({ numero: numeroOC(dest.id) }, { transaction: t });
           const DC = require("../models/DocumentoCompra");
           for (const doc of await DC.findAll({ where: { orden_id: o.id }, transaction: t })) await DC.create({ orden_id: dest.id, folio: doc.folio, fecha: doc.fecha, monto: doc.monto, nombre_archivo: doc.nombre_archivo, mime: doc.mime, datos: doc.datos, creado_por: firma_, tipo: doc.tipo }, { transaction: t });

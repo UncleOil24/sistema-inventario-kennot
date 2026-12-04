@@ -15,6 +15,22 @@ router.get("/", handler(async (req, res) => {
   res.json({ ok: true, data });
 }));
 
+// GET /api/inventario/resumen?mes=YYYY-MM → invertido en bodega, lo que entró y salió (neto) en el mes
+router.get("/resumen", handler(async (req, res) => {
+  const mes = /^\d{4}-\d{2}$/.test(String(req.query.mes || "")) ? req.query.mes : new Date().toISOString().slice(0, 7);
+  const mov = await movimientos();
+  const ex = await existencias();
+  let entro = 0, salio = 0, ajuste = 0;
+  for (const m of mov) {
+    if (!String(m.fecha || "").startsWith(mes)) continue;
+    const v = m.cantidad * m.costo_unit;
+    if (m.tipo === "entrada") entro += v; else if (m.tipo === "salida") salio += v; else ajuste += m.tipo === "ajuste +" ? v : -v;
+  }
+  const lista = [...ex.values()].filter((x) => x.stock > 0);
+  res.json({ ok: true, data: { mes, invertido: lista.reduce((a, x) => a + x.valor, 0), productos: lista.length, entro: Math.round(entro), salio: Math.round(salio), ajuste: Math.round(ajuste),
+    quietos: lista.filter((x) => x.dias >= 90).length } });
+}));
+
 // GET /api/inventario/:productoId/movimientos
 router.get("/:productoId/movimientos", handler(async (req, res) => {
   res.json({ ok: true, data: await movimientos([Number(req.params.productoId)]) });
