@@ -750,13 +750,14 @@ function NotasCreditoCompra({ orden, puede, esAdmin, notify, onCambio }) {
 const OPCIONES_MOD = [
   ["modificar", "Cantidad o precio mal leídos", "La factura se leyó mal. Ej.: eran 4 bidones de 5 L, no 20."],
   ["otro_producto", "Era otro producto del catálogo", "Facturaron otra cosa. Ej.: unión simple, no unión americana."],
+  ["linea", "Cubre otra línea del pedido", "La factura está bien, pero quedó conectada a la línea equivocada de la venta (ej. el aceite marcado como codo)."],
   ["venta", "Es para otra venta", "Este producto (o una parte) se compró para otra venta."],
   ["orden", "Va a otra compra de la misma factura", "La factura está repartida y esto va en la otra compra."],
   ["inventario", "Va a inventario (bodega)", "Sobró o se compró para tener en bodega."],
   ["no_vino", "No vino una parte", "Lo que no llegó vuelve a \"por comprar\" en la venta."],
   ["quitar", "No corresponde: quitar", "Sale de esta compra. Si era de la venta, vuelve a \"por comprar\"."],
 ];
-const MOTIVOS_RAPIDOS = { modificar: "mal leído", otro_producto: "era otro producto", venta: "es de otra venta", orden: "va en la otra compra", inventario: "sobrante a bodega", no_vino: "no llegó", quitar: "no corresponde" };
+const MOTIVOS_RAPIDOS = { linea: "conectada a la línea equivocada", modificar: "mal leído", otro_producto: "era otro producto", venta: "es de otra venta", orden: "va en la otra compra", inventario: "sobrante a bodega", no_vino: "no llegó", quitar: "no corresponde" };
 function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
   const it = linea.it;
   const productos = useProductos();
@@ -767,6 +768,9 @@ function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
   const [ordenId, setOrdenId] = useState("");
   const [ventas, setVentas] = useState([]);
   const [guardando, setGuardando] = useState(false);
+  const [lineasVenta, setLineasVenta] = useState(null);
+  const [lineaSel, setLineaSel] = useState("");
+  useEffect(() => { if (orden.venta_id) api(`/ventas/${orden.venta_id}`).then((v) => setLineasVenta(v.items || [])).catch(() => setLineasVenta([])); }, [orden.venta_id]);
   useEffect(() => { api("/ventas?ligero=1").then((vs) => setVentas(vs.filter((v) => v.estado !== "anulada" && v.id !== orden.venta_id))).catch(() => {}); }, [orden.venta_id]);
   const otras = (orden.grupo || []).filter((g) => g.id !== orden.id);
   const cant = Number(f.cantidad) || 0; const factor = Number(f.factor) > 0 ? Number(f.factor) : 1; const precio = Number(f.precio) || 0;
@@ -779,14 +783,18 @@ function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
   const oSel = otras.find((g) => String(g.id) === String(ordenId));
   const destinoTxt = accion === "venta" ? (vSel ? `${vSel.numero} ${nombreCorto(vSel.cliente_nombre, 20)}` : "la otra venta") : accion === "orden" ? (oSel ? oSel.numero : "la otra compra") : "inventario";
   const listo = !guardando && f.motivo.trim() && (
-    accion === "modificar" ? cant > 0 : accion === "otro_producto" ? !!producto : accion === "venta" ? !!ventaId && mov > 0 : accion === "orden" ? !!ordenId && mov > 0 : accion === "inventario" ? mov > 0 : true);
-  const boton = accion === "modificar" ? "Guardar corrección" : accion === "otro_producto" ? `Cambiar a N° ${producto?.codigo ?? "…"}` : moviendo ? `Mover ${mov} a ${destinoTxt}` : accion === "no_vino" ? `Marcar ${f.no_vino} que no vino` : "Quitar de la compra";
+    accion === "modificar" ? cant > 0 : accion === "linea" ? lineaSel !== "" : accion === "otro_producto" ? !!producto : accion === "venta" ? !!ventaId && mov > 0 : accion === "orden" ? !!ordenId && mov > 0 : accion === "inventario" ? mov > 0 : true);
+  const boton = accion === "linea" ? `Conectar con la línea ${lineaSel !== "" ? Number(lineaSel) + 1 : "…"}` : accion === "modificar" ? "Guardar corrección" : accion === "otro_producto" ? `Cambiar a N° ${producto?.codigo ?? "…"}` : moviendo ? `Mover ${mov} a ${destinoTxt}` : accion === "no_vino" ? `Marcar ${f.no_vino} que no vino` : "Quitar de la compra";
   const guardar = async () => {
     setGuardando(true);
     try {
       const body = moviendo ? { accion: "mover", cantidad: mov, destino: accion === "venta" ? { tipo: "venta", venta_id: Number(ventaId) } : accion === "orden" ? { tipo: "orden", orden_id: Number(ordenId) } : { tipo: "inventario" }, motivo: f.motivo }
         : accion === "otro_producto" ? { accion, producto_id: producto.id, motivo: f.motivo }
         : { accion, cantidad: cant, factor, precio, no_vino: Number(f.no_vino), motivo: f.motivo };
+      if (accion === "linea") {
+        await api(`/ventas/${orden.venta_id}/linea-comprada`, { method: "POST", body: { indice: Number(lineaSel), orden_id: orden.id, item: linea.k, motivo: f.motivo } });
+        notify(`✓ ${it.nombre}: ahora cubre la línea ${Number(lineaSel) + 1} del pedido`); onHecho(); return;
+      }
       const r = await api(`/ordenes-compra/${orden.id}/linea/${linea.k}`, { method: "POST", body });
       notify(`✓ ${r.texto}`); onHecho();
     } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
@@ -796,7 +804,11 @@ function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
     : orden.archivo_factura ? () => verArchivo(orden.archivo_factura.url, orden.archivo_factura.nombre) : null;
   // "Así queda": en palabras
   const queda = [];
-  if (accion === "modificar") {
+  if (accion === "linea") {
+    const lv = lineaSel !== "" ? (lineasVenta || [])[Number(lineaSel)] : null;
+    queda.push(lv ? `La línea ${Number(lineaSel) + 1} «${lv.descripcion_cliente || lv.nombre}» pasa a ${it.nombre} (N° ${it.codigo ?? "—"}) y queda cubierta con esta compra a ${fmt(it.precio)}` : "Elige la línea del pedido que cubre este producto");
+    if (lv) queda.push(`Lo que pide el cliente no cambia (se anota "antes: ${lv.nombre}"). Si otra línea quedó con este producto por error, revísala: volverá a "por comprar" si nada la cubre`);
+  } else if (accion === "modificar") {
     queda.push(`${it.nombre}: ${Math.round(cant * factor * 1000) / 1000} ${it.unidad || ""} a ${fmt(precio / factor)} = ${fmt(cant * precio)} neto (antes ${fmt(antes)})`);
     queda.push(`Costo de ${ventaTxt}: ${Math.round(cant * precio) === Math.round(antes) ? "no cambia" : `${cant * precio > antes ? "sube" : "baja"} ${fmt(Math.abs(cant * precio - antes))}`}`);
     queda.push(`Catálogo: el precio de ${orden.proveedor_nombre} pasa a ${fmt(precio / factor)} por ${String(it.unidad || "unidad").toLowerCase()}`);
@@ -831,7 +843,7 @@ function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
     </div>
     <div className="mod-titulo" style={{ margin: "12px 0 6px" }}>¿Qué pasó?</div>
     <div className="mod-opciones">
-      {OPCIONES_MOD.filter(([v]) => v !== "orden" || otras.length).map(([v, t, d]) => (
+      {OPCIONES_MOD.filter(([v]) => (v !== "orden" || otras.length) && (v !== "linea" || orden.venta_id)).map(([v, t, d]) => (
         <button key={v} type="button" className={`mod-opcion ${accion === v ? "activo" : ""}`} onClick={() => { setAccion(v); if (!f.motivo || Object.values(MOTIVOS_RAPIDOS).includes(f.motivo)) setF((x) => ({ ...x, motivo: MOTIVOS_RAPIDOS[v] })); }}>
           <strong>{t}</strong><span>{d}</span></button>))}
     </div>
@@ -845,6 +857,12 @@ function ModificarLinea({ orden, linea, notify, onClose, onHecho }) {
             {factor !== 1 && <span className="mini" style={{ color: "var(--primary)" }}>→ {fmt(precio / factor)} por {String(it.unidad || "unidad").toLowerCase()}</span>}</div>
         </div>
       </>}
+      {accion === "linea" && <div className="field"><label>¿Qué línea del pedido cubre este producto?</label>
+        {!orden.venta_id ? <span className="mini">Esta compra no es de una venta.</span> : !lineasVenta ? <span className="mini">Cargando el pedido…</span> :
+        <select value={lineaSel} onChange={(e) => setLineaSel(e.target.value)}><option value="">— elige la línea —</option>
+          {lineasVenta.map((x, k) => <option key={k} value={k} disabled={Number(x.producto_id) === Number(it.producto_id)}>{k + 1}. {x.descripcion_cliente || x.nombre} · {x.cantidad} {x.unidad}{x.codigo != null ? ` · hoy N° ${x.codigo}` : ""}{Number(x.producto_id) === Number(it.producto_id) ? " (ya es este producto)" : ""}</option>)}
+        </select>}
+        <span className="mini">Ej.: «Aceite mezcla 2 tiempos» del pedido quedó con el N° del codo: elige esa línea para que quede con este aceite.</span></div>}
       {accion === "otro_producto" && <div className="field"><label>Producto correcto del catálogo</label>
         <SelectorProducto valor={producto} productos={productos.filter((p) => p.id !== Number(it.producto_id))} precioDe={(p) => p.precio_compra} onChange={setProducto} permitirNinguno={false} />
         <span className="mini">Si no existe, créalo primero en Catálogo (+ Nuevo producto) y vuelve aquí.</span></div>}
