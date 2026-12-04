@@ -547,12 +547,37 @@ const styles = `
   .venta-titulo { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.3; }
   .venta-sub { font-size: 11.5px; color: var(--text3); margin-top: 2px; padding-left: 14px; }
   .tachado { text-decoration: line-through; color: var(--text3); }
-  .estado-compras { display: inline-flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: 12.5px; border: 1px solid transparent; min-width: 150px; }
-  .ec-warn { background: rgba(214,158,46,.16); color: #8a5a00; border-color: rgba(214,158,46,.5); }
-  .ec-info { background: rgba(49,130,206,.13); color: #1f5f99; border-color: rgba(49,130,206,.45); }
-  .ec-ok-claro { background: rgba(47,158,91,.12); color: #217a45; border-color: rgba(47,158,91,.55); }
-  .ec-ok { background: rgba(47,158,91,.22); color: #1b6b3b; border-color: rgba(47,158,91,.6); }
-  .ec-ok-oscuro { background: #2f7d4f; color: #fff; }
+  .archivo-factura { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .aviso-fila { font-size: 11.5px; color: var(--warn); margin-top: 3px; }
+  .aviso-fila.peligro { color: var(--danger); }
+  .th-ayuda { font-size: 9.5px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text3); margin-top: 2px; white-space: normal; max-width: 180px; }
+  .ayuda-cuadro { margin: 6px 0 2px; color: var(--text3); }
+  .situacion-linea { font-size: 11.5px; font-weight: 600; color: var(--text2); margin: 4px 0 2px; max-width: 230px; }
+  .acciones-linea { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+  .acciones-linea span { display: contents; }
+  .btn-xs { font-size: 10.5px; padding: 3px 7px; }
+  .mod-comparar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mod-caja { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--surface2); }
+  .mod-titulo { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); margin-bottom: 4px; }
+  .mod-opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+  .mod-opcion { text-align: left; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 2px; }
+  .mod-opcion span { font-size: 11px; color: var(--text3); }
+  .mod-opcion.activo { border-color: var(--accent); background: rgba(49,151,149,.08); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .mod-detalle { margin-top: 10px; }
+  .mod-queda { margin-top: 10px; border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--surface2); border-radius: 4px; }
+  .mod-queda ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+  @media (max-width: 700px) { .mod-comparar { grid-template-columns: 1fr; } .mod-opciones { grid-template-columns: 1fr; } }
+  .chip-alerta { border-color: var(--danger) !important; color: var(--danger) !important; }
+  .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .buscador-docs input { flex: 1 1 260px; min-width: 0; }
+  .buscador-docs select { flex: 0 1 180px; }
+  .estado-compras { display: inline-flex; flex-direction: column; gap: 3px; padding: 4px 9px; border-radius: 6px; font-weight: 600; font-size: 11.5px; border: 1px solid transparent; min-width: 140px; }
+  /* Tonos suaves, como los chips Entregada / Facturada, apenas más marcados */
+  .ec-warn { background: rgba(214,158,46,.09); color: #8a5a00; border-color: rgba(214,158,46,.38); }
+  .ec-info { background: rgba(49,130,206,.08); color: #1f5f99; border-color: rgba(49,130,206,.35); }
+  .ec-ok-claro { background: rgba(76,175,125,.08); color: #2a7d50; border-color: rgba(76,175,125,.38); }
+  .ec-ok { background: rgba(76,175,125,.11); color: #217a45; border-color: rgba(76,175,125,.42); }
+  .ec-ok-oscuro { background: rgba(76,175,125,.14); color: #1b6b3b; border-color: rgba(76,175,125,.5); }
   .ec-neutral { background: var(--surface2); color: var(--text3); border-color: var(--border); }
   .ec-barra { display: block; height: 4px; background: rgba(0,0,0,.1); border-radius: 3px; overflow: hidden; }
   .ec-barra span { display: block; height: 100%; background: currentColor; }
@@ -807,7 +832,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
         const ths = t.tHead?.rows?.[0]?.cells;
         if (!ths) return;
         const nombres = [];
-        for (const th of ths) for (let k = 0; k < (th.colSpan || 1); k++) nombres.push((th.innerText || "").trim());
+        for (const th of ths) for (let k = 0; k < (th.colSpan || 1); k++) nombres.push(((th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.innerText) || "").trim());
         for (const tb of t.tBodies) for (const tr of tb.rows) {
           let c = 0;
           for (const td of tr.cells) {

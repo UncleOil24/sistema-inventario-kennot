@@ -285,3 +285,12 @@ export function ultimosMeses(n = 12) {
   for (let k = 0; k < n; k++) { const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); r.push([`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, `${NOMBRE_MES[d.getMonth()]} ${d.getFullYear()}`]); }
   return r;
 }
+
+// Pista breve junto a un código (V-0013 · Ejército de Chile / C-0096 · MADESUR): solo el nombre, corto
+export function nombreCorto(n, max = 24) {
+  let s = String(n || "").trim();
+  if (!s) return "";
+  if (s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s.(-])([a-záéíóúñ])/g, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Las|Los) /g, (w) => w.toLowerCase());
+  s = s.replace(/^(I\.?|Ilustre)\s*Municipalidad\s+de\s+/i, "Muni. ").replace(/^Universidad\s+de\s+/i, "U. de ").replace(/^Corp(oraci[oó]n)?\.?\s+/i, "Corp. ");
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
+}

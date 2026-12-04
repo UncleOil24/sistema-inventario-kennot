@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { encuadrarSolo } from "./Respaldo";
-import { api, fmt, authFetch, API_URL } from "./lib";
+import { api, fmt, authFetch, API_URL, ultimosMeses } from "./lib";
 import { DeshacerRegistro, Cargando, confirmar, GastoVenta } from "./ui";
 import FacturaCompra from "./FacturaCompra";
 import DocumentoProveedor from "./DocumentoProveedor";
@@ -35,9 +35,19 @@ export default function Bandeja({ notify, puedeOperar, esGerencia, proveedores =
   const camara = useRef(null);
   const galeria = useRef(null);
 
+  // Buscador: N° de documento, proveedor, monto, archivo, nota, compra (C-…) o venta (V-…); con texto busca en todos los estados
+  const [busca, setBusca] = useState("");
+  const [buscaYa, setBuscaYa] = useState("");
+  const [mes, setMes] = useState("");
+  const [tipoDoc, setTipoDoc] = useState("");
+  useEffect(() => { const t = setTimeout(() => setBuscaYa(busca.trim()), 350); return () => clearTimeout(t); }, [busca]);
   const cargar = useCallback(async () => {
-    try { setDatos(await api(`/bandeja?estado=${estado}`)); } catch (e) { notify(e.message, "danger"); }
-  }, [estado, notify]);
+    const p = new URLSearchParams({ estado });
+    if (buscaYa) p.set("q", buscaYa);
+    if (mes) p.set("mes", mes);
+    if (tipoDoc) p.set("clase", tipoDoc);
+    try { setDatos(await api(`/bandeja?${p}`)); } catch (e) { notify(e.message, "danger"); }
+  }, [estado, notify, buscaYa, mes, tipoDoc]);
   useEffect(() => { cargar(); }, [cargar]);
   // Mientras haya documentos leyéndose, se actualiza solo
   useEffect(() => {
@@ -46,7 +56,7 @@ export default function Bandeja({ notify, puedeOperar, esGerencia, proveedores =
     return () => clearTimeout(t);
   }, [datos, cargar]);
   useEffect(() => {
-    api("/ventas").then((vs) => {
+    api("/ventas?ligero=1").then((vs) => {
       const activas = (Array.isArray(vs) ? vs : vs.ventas || []).filter((v) => v.estado !== "anulada");
       setTodasVentas(activas);
       setVentas(activas.filter((v) => v.etapa !== "entregada"));
@@ -146,11 +156,22 @@ export default function Bandeja({ notify, puedeOperar, esGerencia, proveedores =
         </>}
       </div>
 
-      <div className="chips" style={{ margin: "14px 0 10px" }}>
-        {ESTADOS.map(([e, t]) => <button key={e} className={`chip ${estado === e ? "activo" : ""}`} onClick={() => setEstado(e)}>{t}{conteo[e] ? ` (${conteo[e]})` : ""}</button>)}
+      <div className="buscador-docs">
+        <input type="search" placeholder="🔍 Buscar: N° de factura, proveedor, monto, C-0096, V-0007…" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar documentos" />
+        <select value={tipoDoc} onChange={(e) => setTipoDoc(e.target.value)} aria-label="Tipo de documento">
+          <option value="">Todos los tipos</option><option value="compra">Compras</option><option value="gasto">Gastos</option><option value="venta">Documentos de venta</option><option value="cotizacion">Cotizaciones</option>
+        </select>
+        <select value={mes} onChange={(e) => setMes(e.target.value)} aria-label="Mes">
+          <option value="">Todos los meses</option>
+          {ultimosMeses(12).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        </select>
       </div>
+      {buscaYa ? <div className="mini" style={{ margin: "4px 0 10px" }}>Resultados de «{buscaYa}» en todos los estados (por procesar, procesados, duplicados y descartados) · <button className="link mini" onClick={() => setBusca("")}>limpiar</button></div> : (
+      <div className="chips" style={{ margin: "10px 0 10px" }}>
+        {ESTADOS.map(([e, t]) => <button key={e} className={`chip ${estado === e ? "activo" : ""}`} onClick={() => setEstado(e)}>{t}{conteo[e] ? ` (${conteo[e]})` : ""}</button>)}
+      </div>)}
 
-      {!datos ? <Cargando /> : !datos.documentos.length ? <div className="empty">// no hay documentos {ESTADOS.find(([e]) => e === estado)?.[1].toLowerCase()}</div> : (
+      {!datos ? <Cargando /> : !datos.documentos.length ? <div className="empty">{buscaYa || mes || tipoDoc ? "// no hay documentos con ese filtro" : `// no hay documentos ${ESTADOS.find(([e]) => e === estado)?.[1].toLowerCase()}`}</div> : (
         <div className="bandeja-lista">
           {datos.documentos.map((d) => (
             <div key={d.id} className={`bandeja-doc estado-${d.estado}`}>

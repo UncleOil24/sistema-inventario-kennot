@@ -477,16 +477,26 @@ const RELLENO = new Set(["DE", "DEL", "CON", "PARA", "SIN", "LOS", "LAS", "UNA",
 const SINONIMOS = { MARCO: "ARCO", HUINCHA: "CINTA", TAPE: "CINTA", TEIPE: "CINTA", CANERIA: "TUBERIA", CANO: "TUBO", TUBOS: "TUBO", LLAVE: "LLAVE", VALVULA: "LLAVE",
   PERNO: "PERNO", TORNILLO: "TORNILLO", BROCA: "BROCA", ESCOBA: "ESCOBILLON", HUINCHAS: "CINTA", CEMENTO: "CEMENTO", PEGAMENTO: "ADHESIVO", ADHESIVO: "ADHESIVO", MANGUERA: "MANGUERA", SILICONA: "SELLANTE", SELLADOR: "SELLANTE", TEFLON: "TEFLON" };
 const canon = (w) => { const b = w.length > 4 && /[A-Z]S$/.test(w) && !/\d/.test(w) ? w.replace(/ES$/, (m, i) => (/[LNRD]ES$/.test(w) ? "" : "E")).replace(/S$/, "") : w; return SINONIMOS[w] || SINONIMOS[b] || b; };
-const palabrasDe = (t) => sinTildes(String(t || "")).toUpperCase().replace(/[^A-Z0-9/.,]+/g, " ").split(" ")
+// "60L/H" = "60 L/H" (número pegado a su unidad)
+const palabrasDe = (t) => sinTildes(String(t || "")).toUpperCase().replace(/(\d)(L\/H|MM|MTS?|CM|KG|LTS?|CC|GR|M|L|W|V)(?![A-Z0-9])/g, "$1 $2").replace(/[^A-Z0-9/.,]+/g, " ").split(" ")
   .filter((w) => w && !RELLENO.has(w) && (w.length >= 3 || /\d/.test(w))).map(canon);
 // Qué tanto se parece la línea del documento a una línea del pedido o de la venta: palabras en común, y mucho más
 // si coincide la primera palabra de lo pedido (lo que es: GUARDAPOLVO no es JUNQUILLO aunque ambos sean "pino finger 3/4")
+// Palabras pegadas o separadas cuentan igual: "MICRO JET" = "MICROJET"
+const conPegadas = (ws) => { const r = new Set(ws); for (let i = 0; i < ws.length - 1; i++) if (!/\d/.test(ws[i] + ws[i + 1])) r.add(ws[i] + ws[i + 1]); return r; };
 function parecidoA(desc, nombre) {
-  const a = new Set(palabrasDe(desc));
+  const da = palabrasDe(desc);
+  const a = conPegadas(da);
   const b = palabrasDe(nombre);
-  const comunes = b.filter((w) => a.has(w)).length;
+  // palabra de lo pedido presente en la factura, o pegada/separada (MICROJET ↔ MICRO JET)
+  const esta = (w) => a.has(w);
+  let comunes = b.filter(esta).length;
+  // pares separados en lo pedido que en la factura vienen pegados
+  for (let i = 0; i < b.length - 1; i++) if (!esta(b[i]) && !esta(b[i + 1]) && a.has(b[i] + b[i + 1])) comunes += 1;
   const sustantivo = b.find((w) => !/\d/.test(w));
-  return { comunes, sustantivo: !!sustantivo && a.has(sustantivo) };
+  const k = b.indexOf(sustantivo);
+  const sus = !!sustantivo && (a.has(sustantivo) || (k >= 0 && k < b.length - 1 && a.has(sustantivo + b[k + 1])) || [...da].some((w, i) => da[i + 1] && w + da[i + 1] === sustantivo));
+  return { comunes, sustantivo: sus };
 }
 
 export function prepararLineas(lineas, items, productos) {

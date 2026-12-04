@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { Op } = require("sequelize");
+const sequelize = require("../../config/database");
 const { firma } = require("../middlewares/auth");
 const DocumentoBandeja = require("../models/DocumentoBandeja");
 const OrdenCompra = require("../models/OrdenCompra");
@@ -104,7 +105,30 @@ const subir = handler(async (req, res) => {
 // GET /api/bandeja?estado=por_procesar|procesado|descartado|duplicado|todos
 const listar = handler(async (req, res) => {
   const estado = String(req.query.estado || "por_procesar");
-  const where = estado === "todos" ? {} : { estado };
+  // Búsqueda: N° de documento, proveedor, monto, archivo, nota, compra (C-…) o venta (V-…). Con búsqueda se mira en todos los estados.
+  const q = String(req.query.q || "").trim();
+  const where = q || estado === "todos" ? {} : { estado };
+  const y = [];
+  if (q) {
+    const t = `%${q}%`;
+    const digitos = q.replace(/[^0-9]/g, "");
+    const o = [
+      { proveedor: { [Op.iLike]: t } }, { folio: { [Op.iLike]: t } }, { nombre_archivo: { [Op.iLike]: t } }, { nota: { [Op.iLike]: t } },
+      sequelize.literal(`"DocumentoBandeja"."venta_id" IN (SELECT id FROM ventas WHERE numero ILIKE ${sequelize.escape(t)} OR cliente_nombre ILIKE ${sequelize.escape(t)})`),
+      sequelize.literal(`"DocumentoBandeja"."orden_id" IN (SELECT id FROM ordenes_compra WHERE numero ILIKE ${sequelize.escape(t)})`),
+    ];
+    if (digitos.length >= 3) {
+      o.push({ folio: { [Op.iLike]: `%${digitos}%` } });
+      o.push(sequelize.literal(`ROUND("DocumentoBandeja"."total")::text LIKE ${sequelize.escape(`%${digitos}%`)}`));
+    }
+    y.push({ [Op.or]: o });
+  }
+  if (/^\d{4}-\d{2}$/.test(String(req.query.mes || ""))) {
+    const m = String(req.query.mes);
+    y.push(sequelize.literal(`to_char(COALESCE("DocumentoBandeja"."fecha_documento", "DocumentoBandeja"."createdAt"::date), 'YYYY-MM') = ${sequelize.escape(m)}`));
+  }
+  if (["compra", "venta", "cotizacion", "gasto"].includes(req.query.clase)) y.push(req.query.clase === "gasto" ? { gasto_id: { [Op.ne]: null } } : { clase: req.query.clase });
+  if (y.length) where[Op.and] = y;
   const docs = await DocumentoBandeja.findAll({ where, attributes: { exclude: ["datos", "lectura"] }, order: [["createdAt", "DESC"]], limit: 300 });
   const ventaIds = [...new Set(docs.map((d) => d.venta_id).filter(Boolean))];
   const ventas = ventaIds.length ? await Venta.findAll({ where: { id: ventaIds }, attributes: ["id", "numero", "cliente_nombre", "empresa"] }) : [];
