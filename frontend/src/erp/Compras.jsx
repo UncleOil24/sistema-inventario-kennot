@@ -639,7 +639,8 @@ export function DetalleOrden({ orden, esAdmin, puedeOperar, notify, onClose, onE
             {orden.items.map((i, k) => (
               <tr key={k}>
                 <td>{i.descripcion_cliente || i.nombre}{i.presentacion && <div className="mini">{i.presentacion}</div>}</td>
-                <td className="mini">{Math.round(Number(i.cantidad) * 1000) / 1000} {i.unidad}</td>
+                <td className="mini">{Math.round(Number(i.cantidad) * 1000) / 1000} {i.unidad}
+                  {orden.libres?.[k] > 0 && <div style={{ color: "var(--accent)" }} title="Lo que no cubre ninguna línea de la venta: se puede usar en otra línea u otra venta (ya se compró…)">{Math.round(orden.libres[k] * 1000) / 1000} libre</div>}</td>
                 <td className="price-cell compra">{fmt(i.precio)}</td>
                 <td className="price-cell">{fmt(i.precio * i.cantidad)}</td>
                 {orden.estado === "recibida" && puedeOperar && <td>{esAdmin
@@ -930,12 +931,19 @@ function ArchivoFactura({ orden, puede, notify, onCambio }) {
     try { await subirArchivo(`/ordenes-compra/${orden.id}/adjuntar`, f); notify("✓ Archivo de la factura adjuntado"); onCambio(); }
     catch (e) { notify(e.message, "danger"); } finally { setSubiendo(false); }
   };
+  const volverPedida = async () => {
+    const m = await pedirTexto(`${orden.numero} vuelve a "pedida" (sin factura). Sus productos dejan de contar como recibidos hasta que subas la factura.\n\n¿Motivo?`, { titulo: "Volver a pedida", valor: "se marcó recibida por error, aún no llega" });
+    if (!m || !m.trim()) return;
+    try { await api(`/ordenes-compra/${orden.id}/volver-pedida`, { method: "POST", body: { motivo: m.trim() } }); notify(`✓ ${orden.numero} volvió a pedida`); onCambio(); }
+    catch (e) { notify(e.message, "danger"); }
+  };
   if (orden.estado === "borrador" && !docs.length) return null;
   return (
     <div className="archivo-factura">
       {docs.map((d) => <button key={d.id} className="btn btn-ghost btn-sm" onClick={() => verArchivo(`/ordenes-compra/${orden.id}/documentos/${d.id}`, d.nombre_archivo)}>📄 Ver factura{d.folio ? ` ${d.folio}` : ""}</button>)}
       {!docs.length && orden.archivo_factura && <button className="btn btn-ghost btn-sm" title={orden.archivo_factura.nombre} onClick={() => verArchivo(orden.archivo_factura.url, orden.archivo_factura.nombre)}>📄 Ver factura <span className="mini">({orden.archivo_factura.origen})</span></button>}
       {!docs.length && !orden.archivo_factura && <span className="mini" style={{ color: "var(--warn)" }}>{orden.estado === "recibida" && !orden.documento ? "⚠ Recibida sin factura" : "Sin archivo de la factura"}</span>}
+      {!docs.length && puede && orden.estado === "recibida" && !orden.documento && !orden.archivo_factura && <button className="btn btn-ghost btn-sm" title="Se dio por recibida por error y aún no llega: vuelve a pedida (paso ② del cuadro)" onClick={volverPedida}>↶ Volver a pedida (aún no llega)</button>}
       {!docs.length && puede && orden.estado !== "anulada" && <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer" }}>{subiendo ? "Subiendo…" : "📎 Adjuntar archivo"}
         <input type="file" accept="image/*,application/pdf,.xml" style={{ display: "none" }} disabled={subiendo} onChange={(e) => adjuntar(e.target.files?.[0])} /></label>}
     </div>

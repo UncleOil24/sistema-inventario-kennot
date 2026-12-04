@@ -16,6 +16,7 @@ router.post("/registros/:id/deshacer", soloAdmin, fc.deshacerRegistro);
 router.get("/:id/documentos/:docId", fc.descargar);
 router.post("/:id/adjuntar", operativo, subirFactura.single("archivo"), c.adjuntarArchivo);
 router.post("/:id/unir", soloAdmin, c.unirCompras);
+router.post("/:id/volver-pedida", operativo, c.volverPedida);
 router.get("/panel", c.panel);
 router.get("/revision", c.revision);
 router.get("/", c.getOrdenes);

@@ -46,7 +46,7 @@ const eliminarPago = handler(async (req, res) => {
     if (pago.gasto_id) await sequelize.query(`DELETE FROM gastos WHERE id = :id`, { replacements: { id: pago.gasto_id }, transaction: t });
     if (doc) {
       const pagado = Math.max(0, Number(doc.monto_pagado) - Number(pago.monto));
-      await doc.update({ monto_pagado: pagado, estado_pago: estadoPago(pagado, Number(doc.total) - Number(doc.nc_total || 0)) }, { transaction: t });
+      await doc.update({ monto_pagado: pagado, estado_pago: estadoPago(pagado, Number(doc.total) - Number(doc.nc_total || 0)) }, { transaction: t, hooks: false }); // sin hooks: una compra de contado volvería a crear su pago automático
     }
   });
   res.json({ ok: true, message: "Pago eliminado" });

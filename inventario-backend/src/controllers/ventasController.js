@@ -371,6 +371,85 @@ const aInventario = handler(async (req, res) => {
   res.json({ ok: true, data: { hechos } });
 });
 
+// GET /api/ventas/:id/libres — para cada línea pedida o por comprar, lo LIBRE de compras recibidas que calza (mismo producto
+// o parecido). Nunca lo que ya cubre otra línea u otra venta.
+const libresVenta = handler(async (req, res) => {
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const L = require("../services/libres");
+  const ocs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: { [Op.ne]: "anulada" } } });
+  const est = require("../services/cuadroCompra").estadoLineas(v.items || [], ocs);
+  const libres = await L.todosLosLibres();
+  const out = {};
+  (v.items || []).forEach((i, k) => {
+    if (!["por_comprar", "pedido", "parcial"].includes(est[k]?.estado)) return;
+    const borr = ocs.find((o) => o.estado === "borrador" && (o.items || []).some((it) => Number(it.producto_id) === Number(i.producto_id)));
+    const c = L.candidatosPara(i, v.id, libres, borr?.proveedor_id);
+    if (c.length) out[k] = c;
+  });
+  res.json({ ok: true, data: out });
+});
+
+// POST /api/ventas/:id/conectar-libre { indice, orden_id, k, motivo } — la línea queda cubierta con lo libre de esa compra
+// (si es de otra venta, esa cantidad se mueve a esta venta con la misma factura) y sale de la orden borrador donde estaba pedida.
+const conectarLibre = handler(async (req, res) => {
+  const b = req.body || {};
+  const motivo = String(b.motivo || "").trim() || "ya se compró en otra factura";
+  const L = require("../services/libres");
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const k = Number(b.indice);
+  const linea = (v.items || [])[k];
+  if (!linea) throw new ErrorNegocio("Línea no encontrada");
+  const libres = await L.todosLosLibres();
+  const lib = libres.find((x) => x.orden_id === Number(b.orden_id) && x.k === Number(b.k));
+  if (!lib) throw new ErrorNegocio("Ese producto ya no está libre: cubre otra línea u otra venta");
+  const cant = Math.min(lib.libre, Math.max(0, (Number(linea.cantidad) || 0) - require("../services/cuadroCompra").stockDe(linea)));
+  if (!(cant > 0)) throw new ErrorNegocio("La línea no necesita más");
+  let ordenId = lib.orden_id; let item = lib.k;
+  // De otra venta: esa cantidad pasa a esta venta (misma factura)
+  if (lib.venta_id !== v.id) {
+    const { moverOCambiar } = require("./ordenesCompraController");
+    await moverOCambiar({ ...req, params: { id: lib.orden_id } }, { accion: "mover", cantidad: cant, destino: { tipo: "venta", venta_id: v.id } }, lib.k, `${motivo} (sobrante de ${lib.venta_numero})`, firma(req));
+    const dest = await OrdenCompra.findOne({ where: { venta_id: v.id, estado: "recibida", [Op.or]: [{ id: lib.orden_id }, { documento: lib.documento || "__", proveedor_id: lib.proveedor_id }] }, order: [["id", "DESC"]] });
+    if (!dest) throw new ErrorNegocio("No se encontró la compra movida");
+    ordenId = dest.id; item = (dest.items || []).findIndex((it) => Number(it.producto_id) === lib.producto_id);
+  }
+  const r = await sequelize.transaction(async (t) => {
+    const venta = await Venta.findByPk(v.id, { transaction: t, lock: t.LOCK.UPDATE });
+    const items = [...venta.items];
+    const i = items[k];
+    const o = await OrdenCompra.findByPk(ordenId, { transaction: t });
+    const it = (o.items || [])[item];
+    const viejo = Number(i.producto_id);
+    if (Number(it.producto_id) !== viejo) {
+      const { stock, ...resto } = i; void stock;
+      items[k] = { ...resto, producto_id: Number(it.producto_id), codigo: it.codigo ?? null, nombre: it.nombre, unidad: it.unidad || i.unidad,
+        costo: Math.round(Number(it.precio) || 0), proveedor: o.proveedor_nombre || i.proveedor, cambio: { antes: i.nombre, fecha: new Date().toISOString().slice(0, 10), motivo: `Comprado en ${o.numero}` } };
+      await venta.update({ items, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
+    }
+    // Sale de la orden borrador donde estaba pedida (si queda vacía, se descarta)
+    let quitar = cant; const tocadas = [];
+    const borrs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: "borrador" }, transaction: t, lock: t.LOCK.UPDATE });
+    const { calcularTotales } = require("../services/erp");
+    for (const ob of borrs) {
+      if (quitar <= 0) break;
+      let cambio = false;
+      const its = (ob.items || []).map((x) => {
+        if (quitar <= 0 || ![viejo, Number(it.producto_id)].includes(Number(x.producto_id))) return x;
+        const usa = Math.min(quitar, Number(x.cantidad)); quitar -= usa; cambio = true;
+        return { ...x, cantidad: Math.round((Number(x.cantidad) - usa) * 1000) / 1000 };
+      }).filter((x) => Number(x.cantidad) > 0);
+      if (!cambio) continue;
+      await ob.update(its.length ? { items: its, ...calcularTotales(its) } : { items: its, ...calcularTotales(its), estado: "anulada", notas: `${ob.notas ? ob.notas + " · " : ""}Sin productos: ya se compró en ${o.numero}` }, { transaction: t });
+      tocadas.push(`${ob.numero}${its.length ? "" : " (descartada, quedó vacía)"}`);
+    }
+    await HistorialVenta.anotar(venta, "paso", `${i.descripcion_cliente || i.nombre}: ya se compró en ${o.numero} (${cant})${tocadas.length ? ` · sale de ${tocadas.join(", ")}` : ""}`, req, t, motivo);
+    return { compra: o.numero, cantidad: cant, ordenes: tocadas };
+  });
+  res.json({ ok: true, data: r });
+});
+
 // GET /api/ventas/:id/anulacion   -> resumen para la ventana de anulación
 const resumenAnulacion = handler(async (req, res) => {
   const v = await Venta.findByPk(req.params.id);
@@ -1673,7 +1752,7 @@ const cambiarFecha = handler(async (req, res) => {
 });
 
 module.exports = {
-  aInventario,
+  libresVenta, conectarLibre, aInventario,
   cambiarFecha,
   internaSimple, buscarPrecio, precioLinea, cambiarProducto,
   resumenAnulacion,
