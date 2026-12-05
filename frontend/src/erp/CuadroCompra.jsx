@@ -318,7 +318,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                 const recibidas = (l.compras || []).filter((c) => c.estado === "recibida");
                 const real = l.estado === "comprado" ? l.compras.find((c) => c.estado === "recibida") : null;
                 return (
-                  <tr key={l.indice} className={l.estado === "stock" ? "fila-stock" : !(l.compra_unit > 0) ? "fila-alerta" : ""}>
+                  <tr key={l.indice} id={`linea-${l.indice}`} className={l.estado === "stock" ? "fila-stock" : !(l.compra_unit > 0) ? "fila-alerta" : ""}>
                     {(!soloVer || paso === "comprado") && <td><input type="checkbox" checked={sel.has(l.indice)} onChange={() => toggle(l.indice)} /></td>}
                     <td>{l.nombre}<div className="mini">{l.codigo ? `N° ${l.codigo}` : ""}</div>
                       {l.caso === "similar" && l.nombre_catalogo && l.nombre_catalogo !== l.nombre && <div className="mini" style={{ color: "var(--warn)" }} title="Los precios de las opciones son de este producto del catálogo: revisa que cumpla lo que pidió el cliente">precios de: {l.nombre_catalogo}</div>}
@@ -986,6 +986,11 @@ function BarraOrdenes({ lineas, sel, setSel, ordenes, subirFacturaA, verCompra, 
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {elegida ? <strong>{elegida.numero} {elegida.proveedor_nombre}:</strong> : <strong style={{ color: "var(--warn)" }}>{marcadasOrd.length > 1 ? "Marca productos de una sola orden" : "Elige una orden (o marca sus productos) ↓"}</strong>}
+        <button className="btn btn-ghost btn-sm" disabled={!elegida} title="Baja directo a los productos de esta orden en la tabla" onClick={() => {
+          const ks = lineas.filter((l) => sel.has(l.indice)).map((l) => l.indice);
+          const el = ks.length ? document.getElementById(`linea-${Math.min(...ks)}`) : null;
+          if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); ks.forEach((k) => { const f = document.getElementById(`linea-${k}`); if (f) { f.classList.add("fila-destacada"); setTimeout(() => f.classList.remove("fila-destacada"), 2500); } }); }
+        }}>👁 Ver productos</button>
         <button className="btn btn-primary btn-sm" disabled={!elegida} onClick={() => subirFacturaA(elegida.id)}>⇪ Subir factura</button>
         <button className="btn btn-ghost btn-sm" disabled={!elegida} title="Cambiar proveedor, cantidad o precio de la orden" onClick={() => verCompra(elegida.id)}>Modificar orden</button>
         <button className="btn btn-ghost btn-sm" style={{ color: "var(--danger)" }} disabled={!elegida} onClick={() => descartarOrden({ id: elegida.id, numero: elegida.numero, proveedor: elegida.proveedor_nombre })}>Descartar orden</button>
