@@ -132,7 +132,7 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
                           if (!c.id_solicitud) return notify("Primero agrega el ID de Mercado Público a la cotización (ej. 3287-537-COT26)", "danger");
                           if (!window.confirm(`¿Confirmas que ${nombreCot(c)} se postuló en Mercado Público (${c.id_solicitud})?`)) return;
                           api(`/cotizaciones/${c.id}/postular`, { method: "POST", body: {} })
-                            .then((r) => { notify(`✓ ${r.data.codigo} postulada${r.data.origen === "creada" ? " (el proceso se creó con los datos de la cotización)" : r.data.origen === "traida" ? " (el proceso se trajo de Mercado Público)" : ""}`); cargar(); })
+                            .then((r) => { notify(`✓ ${r.codigo} postulada${r.origen === "creada" ? " (el proceso se creó con los datos de la cotización)" : r.origen === "traida" ? " (el proceso se trajo de Mercado Público)" : ""}`); cargar(); })
                             .catch((e) => notify(e.message, "danger"));
                         }}>✓ Marcar postulada</button>
                     )}
