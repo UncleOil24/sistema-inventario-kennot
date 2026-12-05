@@ -256,7 +256,9 @@ const getCotizaciones = handler(async (req, res) => {
   const data = await Cotizacion.findAll({ where, order: [["anterior", "ASC"], ["createdAt", "DESC"]] });
   // Las que se postularon en Mercado Público (confirmado a mano en Licitaciones)
   const ids = data.map((c) => c.id);
-  const [pos] = ids.length ? await sequelize.query(`SELECT postulada_cotizacion_id AS id, codigo, postulada_en FROM licitaciones WHERE postulada_cotizacion_id IN (:ids)`, { replacements: { ids } }) : [[]];
+  // Marcada desde Merc. Público o desde Cotizaciones: la cotización elegida, o la de la empresa que postuló (o "ambas") del mismo proceso
+  const [pos] = ids.length ? await sequelize.query(`SELECT c.id, l.codigo, l.postulada_en FROM cotizaciones c JOIN licitaciones l ON UPPER(TRIM(c.id_solicitud)) = l.codigo
+    WHERE c.id IN (:ids) AND l.estado_interno = 'postulada' AND (l.postulada_cotizacion_id = c.id OR (l.postulada_cotizacion_id IS NULL OR l.postulada_empresa = 'ambas') AND l.postulada_empresa IN (c.empresa, 'ambas'))`, { replacements: { ids } }) : [[]];
   const porId = Object.fromEntries(pos.map((p) => [p.id, { codigo: p.codigo, fecha: p.postulada_en }]));
   res.json({ ok: true, data: data.map((c) => ({ ...vista(req)(c), postulada: porId[c.id] || null })) });
 });

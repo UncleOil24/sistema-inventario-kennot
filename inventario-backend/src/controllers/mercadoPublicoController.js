@@ -73,6 +73,12 @@ const postular = handler(async (req, res) => {
     const [[c]] = await sequelize.query(`SELECT id FROM cotizaciones WHERE id = :id AND UPPER(TRIM(id_solicitud)) = UPPER(:cod)`, { replacements: { id: cotizacion_id, cod: l.codigo } });
     if (!c) throw new ErrorNegocio("Esa cotización no es de este proceso");
   }
+  // Sin cotización elegida: la de este proceso (de la empresa que postuló, la más reciente) para que se vea en Cotizaciones
+  if (!cotizacion_id) {
+    const [[c]] = await sequelize.query(`SELECT id FROM cotizaciones WHERE UPPER(TRIM(id_solicitud)) = UPPER(:cod) AND estado NOT IN ('borrador','espera_proveedor','rechazada','vencida')
+      ORDER BY (empresa = :emp) DESC, "createdAt" DESC LIMIT 1`, { replacements: { cod: l.codigo, emp: empresa } });
+    cotizacion_id = c?.id || null;
+  }
   await l.update({ estado_interno: "postulada", descarte_auto: false, postulada_en: new Date(), postulada_por: firma(req), postulada_empresa: empresa, postulada_cotizacion_id: cotizacion_id, empresa_postula: empresa });
   res.json({ ok: true, data: l });
 });
