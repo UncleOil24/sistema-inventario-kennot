@@ -594,6 +594,9 @@ const styles = `
   .orden-chip.activo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   @media (max-width: 700px) { .acciones-venta { grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; } .accion-venta .mini { display: none; } .accion-venta .btn { width: 100%; } .pasos-barra { flex-wrap: nowrap; overflow-x: auto; } .paso { white-space: nowrap; } .paso.todo { margin-left: 0; } }
   .sugerencia-libre { margin: 4px 0; padding: 4px 6px; border-left: 2px solid var(--accent); background: rgba(49,151,149,.06); max-width: 240px; }
+  .material-toggle { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--accent); border-radius: 6px; background: rgba(49,151,149,.06); cursor: pointer; }
+  .material-lineas table { width: 100%; }
+  .material-lineas td, .material-lineas th { padding: 4px 6px; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }

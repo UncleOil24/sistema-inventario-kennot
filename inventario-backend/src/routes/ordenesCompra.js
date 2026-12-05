@@ -10,6 +10,7 @@ router.post("/factura/leer", operativo, subirFactura.single("archivo"), fc.leer)
 router.post("/factura/archivo", operativo, subirFactura.single("archivo"), fc.archivoPendiente);
 router.post("/factura/registrar", operativo, fc.registrarFactura);
 router.post("/factura/gasto", operativo, fc.registrarGasto);
+router.post("/factura/manual", operativo, fc.compraManual);
 router.get("/gastos/:gastoId/documento", operativo, fc.descargarGasto);
 router.get("/registros", operativo, fc.verRegistro);
 router.post("/registros/:id/deshacer", soloAdmin, fc.deshacerRegistro);
