@@ -62,7 +62,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     api(`/ventas/${ventaId}/libres`).then(setLibresV).catch(() => setLibresV({}));
     api("/bandeja?estado=por_procesar").then((r) => setSinProcesar((r?.documentos || []).filter((d) => d.clase === "compra"))).catch(() => setSinProcesar([]));
   }, [data, ventaId]);
-  const [libreDe, setLibreDe] = useState(null); // línea para elegir entre lo libre
+  const [libreDe, setLibreDe] = useState(null);
+  const [conectarGasto, setConectarGasto] = useState(null); // gasto que era material de la venta // línea para elegir entre lo libre
   const [facturaBandeja, setFacturaBandeja] = useState(null); // { bandeja, orden }
 
   const lineas = data?.lineas || [];
@@ -71,6 +72,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   if (!data) return <Modal titulo="// Cuadro de compra" onClose={onClose} ancho="min(1600px, 98vw)"><Cargando /></Modal>;
   const { venta, sugerencias, resumen_proveedores, totales, ordenes, gastos } = data;
   const anulada = venta.estado === "anulada";
+  // Para "Es material de esta venta" (gasto → compra): las líneas en su posición de la venta
+  const ventaConItems = { ...venta, items: (data.lineas || []).reduce((arr, l) => { arr[l.indice] = { ...l, costo: l.costo ?? l.costo_unit }; return arr; }, []) };
   // Venta ya con el material listo (o despachada / entregada): el cuadro queda solo de consulta; gerencia puede "Editar compras"
   const yaLista = !anulada && ["lista", "despachada", "entregada"].includes(venta.etapa);
   const soloVer = anulada || (yaLista && !editarLista);
@@ -403,7 +406,11 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         </div>
         <div className="mini">★ = más barato. Las fechas son las del último precio de cada proveedor. Cambiar el proveedor cambia el costo y el margen de la venta.</div>
 
-        {nuevoGasto && <GastoVenta ventas={[venta]} notify={notify} onClose={() => setNuevoGasto(false)} onListo={() => { setNuevoGasto(false); cargar(); }} inicial={{ venta_id: venta.id, empresa: venta.empresa }} />}
+        {conectarGasto && <GastoVenta ventas={[ventaConItems]} notify={notify} onClose={() => setConectarGasto(null)} onListo={() => { setConectarGasto(null); cargar(); }}
+          inicial={{ gasto_id: conectarGasto.id, venta_id: venta.id, total: Number(conectarGasto.monto), iva: Number(conectarGasto.iva) || 0, descripcion: conectarGasto.descripcion,
+            tipo_documento: Number(conectarGasto.iva) > 0 ? "factura" : "boleta", documento: String(conectarGasto.comprobante || "").replace(/^(FACT|BOL)\.?\s*/i, ""),
+            proveedor: String(conectarGasto.descripcion || "").split(" · ").slice(1).join(" ") || "", fecha: String(conectarGasto.fecha || "").slice(0, 10), empresa: conectarGasto.empresa || venta.empresa }} />}
+        {nuevoGasto && <GastoVenta ventas={[ventaConItems]} notify={notify} onClose={() => setNuevoGasto(false)} onListo={() => { setNuevoGasto(false); cargar(); }} inicial={{ venta_id: venta.id, empresa: venta.empresa }} />}
         {(ordenes.length > 0 || gastos.length > 0) && (
           <div className="panel">
             <div className="panel-titulo">Compras y gastos de la venta</div>
@@ -422,7 +429,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                     <td className="price-cell compra">{fmt(o.subtotal)}</td>
                   </tr>); })}
                 {gastos.map((g) => (
-                  <tr key={`g${g.id}`}><td className="mini">Gasto</td><td>{g.descripcion}</td><td className="mini">{g.comprobante || "—"}</td><td><span className="estado estado-neutral">{TIPOS_GASTO[g.tipo] || g.tipo}</span><div className="mini">{Number(g.iva) > 0 ? `factura · IVA ${fmt(g.iva)} (crédito)` : "sin documento o boleta · no recupera IVA"}</div></td><td className="price-cell compra">{fmt(g.monto)}</td></tr>
+                  <tr key={`g${g.id}`}><td className="mini">Gasto</td><td>{g.descripcion}</td><td className="mini">{g.comprobante || "—"}</td><td><span className="estado estado-neutral">{TIPOS_GASTO[g.tipo] || g.tipo}</span><div className="mini">{Number(g.iva) > 0 ? `factura · IVA ${fmt(g.iva)} (crédito)` : "sin documento o boleta · no recupera IVA"}</div>
+                    {esAdmin && !anulada && <button className="link mini" title="Era material de la venta (ej. aspersores): pasa a compra y cubre esos productos, sin duplicar el monto" onClick={() => setConectarGasto(g)}>↔ Conectar a productos</button>}</td><td className="price-cell compra">{fmt(g.monto)}</td></tr>
                 ))}
               </tbody>
             </table>

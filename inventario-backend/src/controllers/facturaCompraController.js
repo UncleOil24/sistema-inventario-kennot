@@ -701,4 +701,63 @@ const descargar = handler(async (req, res) => {
   res.end(d.datos);
 });
 
-module.exports = { verRegistro, deshacerRegistro, leer, archivoPendiente, registrarFactura, registrarGasto, descargar, descargarGasto, precioDesdeFactura };
+// POST /api/ordenes-compra/factura/manual — material de una venta registrado a mano (sin leer archivo), o un gasto que en
+// realidad era material ("↔ Conectar a productos"): queda como compra recibida que cubre esas líneas de la venta.
+// { venta_id, gasto_id?, proveedor, documento, tipo_documento (factura|boleta), fecha, empresa, tipo_pago, total,
+//   lineas: [{ indice, cantidad, precio (neto unitario) }], motivo? }
+const compraManual = handler(async (req, res) => {
+  const b = req.body || {};
+  if (b.gasto_id && !esGerencia(req)) throw new ErrorNegocio("Solo gerencia puede pasar un gasto a compra", 403);
+  const proveedor = normProv(b.proveedor || "");
+  if (!proveedor) throw new ErrorNegocio("Escribe el proveedor (dónde se compró)");
+  const boleta = b.tipo_documento === "boleta";
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha || "") ? b.fecha : hoyISO();
+  const folio = String(b.documento || "").trim();
+  const usuario = firma(req);
+  const out = await sequelize.transaction(async (t) => {
+    const venta = await Venta.findByPk(Number(b.venta_id), { transaction: t, lock: t.LOCK.UPDATE });
+    if (!venta) throw new ErrorNegocio("Elige la venta");
+    const gasto = b.gasto_id ? await Gasto.findByPk(Number(b.gasto_id), { transaction: t, lock: t.LOCK.UPDATE }) : null;
+    if (b.gasto_id && !gasto) throw new ErrorNegocio("El gasto ya no existe");
+    const items = [];
+    for (const l of b.lineas || []) {
+      const it = (venta.items || [])[Number(l.indice)];
+      const cant = Number(l.cantidad); const precio = Math.round(Number(l.precio));
+      if (!it || !it.producto_id || !(cant > 0) || !(precio > 0)) continue;
+      const p = await Producto.findByPk(Number(it.producto_id), { transaction: t });
+      if (!p) continue;
+      items.push({ p, it: { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, unidad: p.unidad, cantidad: cant, precio } });
+    }
+    if (!items.length) throw new ErrorNegocio("Marca al menos un producto con cantidad y precio");
+    const netoL = items.reduce((a, x) => a + x.it.precio * x.it.cantidad, 0);
+    // Montos oficiales: los del gasto (si viene de uno) o el total escrito; si no, el de las líneas
+    let total = gasto ? Math.round(Number(gasto.monto)) : Number(b.total) > 0 ? Math.round(Number(b.total)) : boleta ? netoL : Math.round(netoL * 1.19);
+    let iva = boleta ? 0 : gasto ? Math.round(Number(gasto.iva) || 0) : Math.round(total - total / 1.19);
+    let neto = total - iva;
+    if (Math.abs(neto - netoL) > Math.max(10, items.length * 2)) throw new ErrorNegocio(`Las líneas suman ${pesos(netoL)} neto y el documento ${pesos(neto)}: usa "Repartir el total"`);
+    let ficha = await Proveedor.findOne({ where: sequelize.where(sequelize.fn("upper", sequelize.col("nombre")), proveedor), transaction: t });
+    if (!ficha) ficha = await Proveedor.create({ nombre: proveedor, tipo: "proveedor" }, { transaction: t });
+    const empresa = ["kenott", "tactics"].includes(b.empresa) ? b.empresa : gasto?.empresa || venta.empresa || null;
+    const doc = folio ? `${boleta ? "BOL." : "FACT."} ${folio}` : null;
+    const o = await OrdenCompra.create({ proveedor_id: ficha.id, proveedor_nombre: ficha.nombre, venta_id: venta.id, fecha, empresa,
+      items: items.map((x) => x.it), subtotal: neto, iva, total, documento: folio || null, fecha_factura: fecha, estado: "recibida", fecha_recepcion: fecha,
+      fecha_vencimiento: sumarDias(fecha, ficha.plazo_pago_dias || 0), tipo_pago: ["contado", "credito_empresa", "credito_proveedor"].includes(b.tipo_pago) ? b.tipo_pago : undefined,
+      notas: gasto ? `Era el gasto «${gasto.descripcion || ""}» (${pesos(gasto.monto)}), conectado a productos` : "Registrada a mano (sin archivo leído)", creado_por: usuario }, { transaction: t });
+    await o.update({ numero: numeroCompra(o.id) }, { transaction: t });
+    const origen = await origenDe(ficha.nombre, t);
+    for (const { p, it } of items) {
+      await precioDesdeFactura(p, { proveedor: ficha.nombre, precio: it.precio, fecha, documento: doc || "registro manual", cantidad: it.cantidad, unidad: p.unidad,
+        descripcion: p.nombre, calce: "exacto", origen, usuario, motivo: `${doc || "Registro manual"} ${ficha.nombre} (${o.numero})` }, t);
+    }
+    if (gasto) {
+      await DocumentoCompra.update({ gasto_id: null, orden_id: o.id }, { where: { gasto_id: gasto.id }, transaction: t });
+      await registrar({ usuario, tabla: "gastos", registro_id: gasto.id, campo: "pasado_a_compra", antes: `${gasto.descripcion || ""} ${pesos(gasto.monto)}`, despues: o.numero, motivo: String(b.motivo || "Era material de la venta").slice(0, 300) }, t);
+      await gasto.destroy({ transaction: t });
+    }
+    await require("../models/HistorialVenta").anotar(venta, "paso", `${o.numero} ${ficha.nombre}: ${items.map((x) => `${x.it.cantidad} ${x.it.nombre}`).join(", ")}${gasto ? " (era un gasto)" : " (registro manual)"}`, req, t, b.motivo || null);
+    return o;
+  });
+  res.status(201).json({ ok: true, data: { numero: out.numero, id: out.id } });
+});
+
+module.exports = { compraManual, verRegistro, deshacerRegistro, leer, archivoPendiente, registrarFactura, registrarGasto, descargar, descargarGasto, precioDesdeFactura };

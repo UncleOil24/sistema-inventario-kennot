@@ -772,9 +772,38 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
   const [guardando, setGuardando] = useState(false);
   const set = (c) => setG((x) => ({ ...x, ...c }));
   const total = Math.round(Number(g.total) || 0);
-  const iva = g.tipo_documento === "factura" ? Math.round(total - total / 1.19) : 0;
+  const iva = inicial.gasto_id ? Math.round(Number(inicial.iva) || 0) : g.tipo_documento === "factura" ? Math.round(total - total / 1.19) : 0;
   const venta = ventas.find((v) => String(v.id) === g.venta_id);
+  // "Es material de esta venta": en vez de gasto, compra recibida que cubre líneas de la venta
+  const [material, setMaterial] = useState(!!inicial.gasto_id);
+  const [mat, setMat] = useState({}); // indice → { cantidad, precio }
+  const lineasV = (venta?.items || []).map((it, k) => ({ ...it, k })).filter((it) => it && !it.complemento_de && it.producto_id);
+  const marcadas = Object.entries(mat).filter(([, x]) => x.on);
+  const netoMat = marcadas.reduce((a, [, x]) => a + (Number(x.cantidad) || 0) * (Number(x.precio) || 0), 0);
+  const netoDoc = g.tipo_documento === "boleta" ? total : total - iva;
+  const repartir = () => {
+    // El neto del documento se reparte según el costo de cada línea (o por cantidad si no tiene costo)
+    const pesoDe = (k, x) => (Number(x.cantidad) || 0) * (Number(lineasV.find((l) => l.k === Number(k))?.costo) || 1);
+    const base = marcadas.reduce((a, [k, x]) => a + pesoDe(k, x), 0) || 1;
+    const nuevo = { ...mat };
+    marcadas.forEach(([k, x]) => { const c = Number(x.cantidad) || 1; nuevo[k] = { ...x, precio: String(Math.round((netoDoc * pesoDe(k, x) / base) / c)) }; });
+    setMat(nuevo);
+  };
+  const cuadra = marcadas.length > 0 && Math.abs(netoMat - netoDoc) <= Math.max(10, marcadas.length * 2);
+  const guardarMaterial = async () => {
+    setGuardando(true);
+    try {
+      const r = await api("/ordenes-compra/factura/manual", { method: "POST", body: {
+        venta_id: g.venta_id, gasto_id: inicial.gasto_id || null, proveedor: g.proveedor, documento: g.tipo_documento === "ninguno" ? "" : g.documento,
+        tipo_documento: g.tipo_documento === "boleta" ? "boleta" : "factura", fecha: g.fecha, empresa: g.empresa || venta?.empresa || "", total,
+        lineas: marcadas.map(([k, x]) => ({ indice: Number(k), cantidad: Number(x.cantidad), precio: Number(x.precio) })),
+      } });
+      notify(`✓ ${r.numero}: ${marcadas.length} producto(s) de ${venta?.numero} quedan comprados${inicial.gasto_id ? " (el gasto pasó a compra)" : ""}`);
+      onListo?.();
+    } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
+  };
   const guardar = async () => {
+    if (material) return guardarMaterial();
     setGuardando(true);
     try {
       const r = await conAvisoDuplicado((ok) => api("/ordenes-compra/factura/gasto", { method: "POST", body: {
@@ -788,9 +817,12 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
     } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
   };
   return (
-    <Modal titulo="// Gasto del proyecto" onClose={onClose} ancho={620}
+    <Modal titulo={inicial.gasto_id ? "// Conectar gasto a productos" : "// Gasto del proyecto"} onClose={onClose} ancho={material ? 760 : 620}
       footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={!(total > 0) || guardando || (g.tipo_documento === "factura" && !g.empresa && !venta?.empresa)} onClick={guardar}>{guardando ? "Guardando..." : "Registrar gasto"}</button></>}>
+        {material && marcadas.length > 0 && !cuadra && <span className="mini" style={{ color: "var(--danger)" }}>Las líneas suman {fmt(netoMat)} neto y el documento {fmt(netoDoc)}</span>}
+        <button className="btn btn-primary" disabled={!(total > 0) || guardando || (g.tipo_documento === "factura" && !g.empresa && !venta?.empresa) || (material && (!cuadra || !g.proveedor.trim()))} onClick={guardar}>{guardando ? "Guardando..." : material ? (inicial.gasto_id ? "Pasar a compra" : "Registrar compra") : "Registrar gasto"}</button></>}>
+      {venta && lineasV.length > 0 && !inicial.gasto_id && <label className="material-toggle"><input type="checkbox" checked={material} onChange={(e) => setMaterial(e.target.checked)} /> <strong>Es material de esta venta</strong> <span className="mini">(productos que pidió el cliente: quedan comprados en el cuadro y su precio va al catálogo)</span></label>}
+      {inicial.gasto_id && <div className="aviso">El gasto «{inicial.descripcion}» ({fmt(total)}) pasa a ser una compra de {venta?.numero}: marca los productos que eran. El gasto desaparece; el monto y el IVA no se duplican.</div>}
       <div className="mini" style={{ marginBottom: 10 }}>Lo que no es material (bencina, flete, pago a pionetas, comisión, otro gasto): se suma a los gastos de la venta y su IVA (si es factura) al crédito de la empresa. Pagos sin boleta (pionetas, ayudantes): elige "Sin documento", no recuperan IVA.</div>
       <div className="fields-row">
         <div className="field"><label htmlFor="gv-tipo">Tipo de gasto</label>
@@ -801,11 +833,11 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
             {ventas.map((v) => <option key={v.id} value={v.id}>{v.numero} · {v.cliente_nombre}</option>)}
           </select></div>
       </div>
-      <div className="field"><label htmlFor="gv-desc">Descripción</label>
-        <input id="gv-desc" value={g.descripcion} placeholder="Ej: bencina viaje a Curicó" onChange={(e) => set({ descripcion: e.target.value })} /></div>
+      {!material && <div className="field"><label htmlFor="gv-desc">Descripción</label>
+        <input id="gv-desc" value={g.descripcion} placeholder="Ej: bencina viaje a Curicó" onChange={(e) => set({ descripcion: e.target.value })} /></div>}
       <div className="fields-row">
         <div className="field campo-clave"><label htmlFor="gv-total">★ Total pagado (con IVA)</label>
-          <input id="gv-total" type="number" inputMode="numeric" value={g.total} onChange={(e) => set({ total: e.target.value })} />
+          <input id="gv-total" type="number" inputMode="numeric" value={g.total} disabled={!!inicial.gasto_id} onChange={(e) => set({ total: e.target.value })} />
           {iva > 0 && <div className="mini">IVA {fmt(iva)} · neto {fmt(total - iva)}</div>}</div>
         <div className="field"><label htmlFor="gv-fecha">Fecha</label>
           <input id="gv-fecha" type="date" value={g.fecha} onChange={(e) => set({ fecha: e.target.value })} /></div>
@@ -817,9 +849,22 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
           </select></div>
         {g.tipo_documento !== "ninguno" && <div className="field"><label htmlFor="gv-num">N° documento</label>
           <input id="gv-num" value={g.documento} onChange={(e) => set({ documento: e.target.value })} /></div>}
-        <div className="field"><label htmlFor="gv-prov">Proveedor / dónde</label>
+        <div className={`field ${material ? "campo-clave" : ""}`}><label htmlFor="gv-prov">{material ? "★ Proveedor" : "Proveedor / dónde"}</label>
           <input id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" onChange={(e) => set({ proveedor: e.target.value })} /></div>
       </div>
+      {material && <div className="material-lineas">
+        <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. "Repartir el total" reparte el neto del documento ({fmt(netoDoc)}).{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
+        <table className="table-mini"><thead><tr><th></th><th>Producto de {venta?.numero}</th><th>Cant.</th><th>Neto unit.</th><th>Neto</th></tr></thead><tbody>
+          {lineasV.map((l) => { const x = mat[l.k] || {}; const upd = (c) => setMat({ ...mat, [l.k]: { cantidad: String(l.cantidad), precio: "", ...x, ...c } });
+            return <tr key={l.k}><td><input type="checkbox" aria-label={`Marcar ${l.nombre}`} checked={!!x.on} onChange={(e) => upd({ on: e.target.checked })} /></td>
+              <td className="mini">{l.descripcion_cliente || l.nombre}<div style={{ color: "var(--text3)" }}>pide {l.cantidad} {l.unidad || ""}</div></td>
+              <td><input className="qty-input" style={{ width: 60 }} type="number" disabled={!x.on} value={x.cantidad ?? l.cantidad} onChange={(e) => upd({ cantidad: e.target.value })} /></td>
+              <td><input className="qty-input" style={{ width: 90 }} type="number" disabled={!x.on} value={x.precio ?? ""} onChange={(e) => upd({ precio: e.target.value })} /></td>
+              <td className="mini">{x.on ? fmt((Number(x.cantidad ?? l.cantidad) || 0) * (Number(x.precio) || 0)) : ""}</td></tr>; })}
+        </tbody></table>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}><button className="btn btn-ghost btn-sm" disabled={!marcadas.length || !(netoDoc > 0)} onClick={repartir}>Repartir el total</button>
+          <span className="mini">Líneas: {fmt(netoMat)} neto · documento: {fmt(netoDoc)} neto {cuadra ? "✓" : ""}</span></div>
+      </div>}
       {g.tipo_documento === "factura" && <EmpresaCompra valor={g.empresa || venta?.empresa || ""} detectada={inicial.bandeja_id ? inicial.empresa || null : null} ventaEmpresa={venta?.empresa || null} conDocumento={!!inicial.bandeja_id} onChange={(empresa) => set({ empresa })} />}
     </Modal>
   );
