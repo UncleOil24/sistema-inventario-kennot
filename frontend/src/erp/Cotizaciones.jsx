@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { Modal, Estado, Totales, confirmar, modoPedido, motivoRechazo } from "./ui";
 import { conConfirmacion } from "./Recorrido";
-import { api, fmt, fecha, descargar, imprimirPDF, fichaMP, cargarProductos, hoyISO, idCot, nombreCot, subirArchivo, nombreArchivo } from "./lib";
+import { api, fmt, fecha, descargar, imprimirPDF, fichaMP, cargarProductos, hoyISO, idCot, nombreCot, subirArchivo, nombreArchivo, authFetch, API_URL } from "./lib";
+import VistaPrevia from "./VistaPrevia";
 
 // Pestañas: En ejecución (borrador) · Esperando proveedor · Enviadas (con sus resultados)
 const SUB_ENVIADAS = [["cotizacion", "Sin respuesta"], ["aceptada", "Aceptadas"], ["rechazada", "Rechazadas"], ["vencida", "Vencidas"], ["enviadas", "Todas"]];
@@ -35,8 +36,9 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
 
   const accion = async (fn, ok) => { try { await fn(); notify(ok); cargar(); } catch (e) { notify(e.message, "danger"); } };
   const nombreArchivo = (c, ext) => `${idCot(c)}${c.anterior ? "_anterior" : ""}-${c.cliente || "cliente"}.${ext}`;
-  const excel = (c) => descargar(`/cotizaciones/${c.id}/excel`, nombreArchivo(c, "xlsx")).catch((e) => notify(e.message, "danger"));
-  const pdf = (c) => descargar(`/cotizaciones/${c.id}/pdf`, nombreArchivo(c, "pdf")).catch((e) => notify(e.message, "danger"));
+  const excel = (c, papel = "carta") => descargar(`/cotizaciones/${c.id}/excel?papel=${papel}`, nombreArchivo(c, "xlsx")).catch((e) => notify(e.message, "danger"));
+  const pdf = (c, papel = "carta") => descargar(`/cotizaciones/${c.id}/pdf?papel=${papel}`, nombreArchivo(c, "pdf")).catch((e) => notify(e.message, "danger"));
+  const [verPdf, setVerPdf] = useState(null); // vista previa antes de descargar o imprimir
   const rechazar = async (c) => {
     const motivo = await motivoRechazo(nombreCot(c));
     if (motivo !== null) accion(() => api(`/cotizaciones/${c.id}/estado`, { method: "POST", body: { estado: "rechazada", motivo } }), "Cotización marcada como rechazada");
@@ -159,8 +161,16 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
         )}
 
       {abierta && <DetalleCotizacion cot={abierta} esAdmin={esAdmin} notify={notify} onClose={() => setAbierta(null)}
-        acciones={{ pdf: () => pdf(abierta), excel: () => excel(abierta), interna: (modo) => descargar(`/cotizaciones/${abierta.id}/interna?modo=${modo}`, `INTERNA_${modo.toUpperCase()}_${idCot(abierta)}.xlsx`).catch((e) => notify(e.message, "danger")),
+        acciones={{ pdf: () => setVerPdf(abierta), excel: () => setVerPdf(abierta), interna: (modo) => descargar(`/cotizaciones/${abierta.id}/interna?modo=${modo}`, `INTERNA_${modo.toUpperCase()}_${idCot(abierta)}.xlsx`).catch((e) => notify(e.message, "danger")),
           seguimiento: () => { const c = abierta; setAbierta(null); setSeguimiento(c); } }} />}
+      {verPdf && <VistaPrevia titulo={nombreCot(verPdf)} onClose={() => setVerPdf(null)}
+        cargar={(papel) => authFetch(`${API_URL}/api/cotizaciones/${verPdf.id}/pdf?papel=${papel}&ver=1`)}
+        botones={(papel) => <>
+          <button className="btn btn-ghost" onClick={() => setVerPdf(null)}>Cerrar</button>
+          <button className="btn btn-ghost" onClick={() => imprimirPDF(`/cotizaciones/${verPdf.id}/pdf?papel=${papel}`, null, nombreArchivo("Cotizacion", nombreCot(verPdf), verPdf.cliente_nombre || verPdf.cliente)).catch((e) => notify(e.message, "danger"))}>🖨 Imprimir</button>
+          <button className="btn btn-ghost" onClick={() => excel(verPdf, papel)}>↓ Excel</button>
+          <button className="btn btn-primary" onClick={() => pdf(verPdf, papel)}>↓ PDF</button>
+        </>} />}
       {seguimiento && <Seguimiento cot={seguimiento} notify={notify} onClose={() => setSeguimiento(null)} onHecho={() => { setSeguimiento(null); cargar(); }} />}
       {proveedorDe && <SubirProveedor cot={proveedorDe} notify={notify} onClose={() => setProveedorDe(null)}
         onHecho={(cot) => { setProveedorDe(null); cargar(); editar(cot); }} />}
@@ -177,8 +187,7 @@ function DetalleCotizacion({ cot, esAdmin, notify, onClose, acciones }) {
     <Modal titulo={`// ${nombreCot(cot)}`} onClose={onClose} ancho={820}
       footer={<>
         {enviada && <button className="btn btn-ghost" onClick={() => imprimirPDF(`/cotizaciones/${cot.id}/pdf`, null, nombreArchivo("Cotizacion", nombreCot(cot), cot.cliente_nombre || cot.cliente)).catch((e) => notify(e.message, "danger"))}>🖨 Imprimir</button>}
-        {enviada && <button className="btn btn-ghost" onClick={acciones.pdf}>↓ PDF</button>}
-        {enviada && <button className="btn btn-ghost" onClick={acciones.excel}>↓ Excel</button>}
+        {enviada && <button className="btn btn-primary" title="Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel" onClick={acciones.pdf}>👁 Ver y descargar</button>}
         {esAdmin && <button className="btn btn-ghost" title="Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad. No se envía al cliente" onClick={() => acciones.interna("simple")}>↓ Interna simple</button>}
         {esAdmin && <button className="btn btn-ghost" title="Todo el detalle interno con costos. No se envía al cliente" onClick={() => acciones.interna("full")}>↓ Interna full</button>}
         {cot.estado === "cotizacion" && <button className="btn btn-ghost" onClick={acciones.seguimiento}>☎ Seguimiento</button>}

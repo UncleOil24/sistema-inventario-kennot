@@ -3,7 +3,8 @@ import { Totales, Estado, confirmar, modoPedido } from "./ui";
 import ImportarLista from "./ImportarLista";
 import ControlPresupuesto from "./Presupuesto";
 import { conConfirmacion } from "./Recorrido";
-import { contenidoDe, fmt, useProductos, precioSegun, sinTildes, descargar, lineaDesdeProducto, haceMeses, idCot, nombreCot } from "./lib";
+import { contenidoDe, fmt, useProductos, precioSegun, sinTildes, descargar, lineaDesdeProducto, haceMeses, idCot, nombreCot, authFetch, API_URL } from "./lib";
+import VistaPrevia from "./VistaPrevia";
 
 // Identificador de la línea: su clave (el mismo producto puede ir en varias líneas, ej. tinetas de distintos colores);
 // las líneas antiguas sin clave se identifican por el producto
@@ -180,7 +181,32 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
     notify(`✓ ${nuevas.length} líneas de la cotización externa, con sus precios. Completa cliente e ID si faltan y guárdala como enviada.`);
   };
 
-  const guardar = async (estadoPedido, salida = null) => {
+  const [previa, setPrevia] = useState(false);
+  // Lo que se manda al guardar (también para la vista previa del PDF)
+  const cuerpo = (estado) => {
+    return {
+      cliente_id: borrador.cliente_id ? Number(borrador.cliente_id) : null,
+      ...(esGeneral ? { cliente: String(borrador.cliente_nombre_doc || "").trim() } : {}),
+      id_solicitud: String(borrador.id_solicitud || "").trim() || null,
+      plazo_entrega: String(borrador.plazo_entrega || "").trim() || null,
+      tipo_precio: tipo,
+      empresa,
+      nombre_cotizacion: borrador.nombre_cotizacion || undefined,
+      validez_dias: Number(borrador.validez_dias) || 30,
+      notas: borrador.notas || null,
+      archivo_cliente: borrador.archivo_cliente || null,
+      estado,
+      presupuesto: borrador.presupuesto || null,
+      lugar_entrega: borrador.lugar_entrega || null,
+      items: items.map((i) => ({
+        producto_id: i.producto_id || null, clave: i.clave || null, caso: i.caso || "mismo", cantidad: Number(i.cantidad),
+        precio: i.precio === "" ? null : Number(i.precio), descripcion_cliente: i.descripcion_cliente || null, grupo: i.grupo || null,
+        nota_interna: i.nota_interna || null, unidad: i.unidad, envase: i.envase || null,
+        componentes: (i.componentes || []).filter((c) => Number(c.por_unidad) > 0).map((c) => ({ producto_id: c.producto_id, por_unidad: Number(c.por_unidad), costo: c.costo })),
+      })),
+    };
+  };
+  const guardar = async (estadoPedido, salida = null, papel = "carta") => {
     if (!items.length) return;
     let modo = null;
     if (salida === "pedido-proveedor") { modo = await modoPedido(items); if (!modo) return; }
@@ -191,33 +217,13 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
     if (esGeneral && !String(borrador.cliente_nombre_doc || "").trim()) { notify("Cliente general: escribe el nombre que va en esta cotización", "danger"); return; }
     setGuardando(true);
     try {
-      const body = {
-        cliente_id: borrador.cliente_id ? Number(borrador.cliente_id) : null,
-        ...(esGeneral ? { cliente: borrador.cliente_nombre_doc.trim() } : {}),
-        id_solicitud: String(borrador.id_solicitud || "").trim() || null,
-        plazo_entrega: String(borrador.plazo_entrega || "").trim() || null,
-        tipo_precio: tipo,
-        empresa,
-        nombre_cotizacion: borrador.nombre_cotizacion || undefined,
-        validez_dias: Number(borrador.validez_dias) || 30,
-        notas: borrador.notas || null,
-        archivo_cliente: borrador.archivo_cliente || null,
-        estado,
-        presupuesto: borrador.presupuesto || null,
-        lugar_entrega: borrador.lugar_entrega || null,
-        items: items.map((i) => ({
-          producto_id: i.producto_id || null, clave: i.clave || null, caso: i.caso || "mismo", cantidad: Number(i.cantidad),
-          precio: i.precio === "" ? null : Number(i.precio), descripcion_cliente: i.descripcion_cliente || null, grupo: i.grupo || null,
-          nota_interna: i.nota_interna || null, unidad: i.unidad, envase: i.envase || null,
-          componentes: (i.componentes || []).filter((c) => Number(c.por_unidad) > 0).map((c) => ({ producto_id: c.producto_id, por_unidad: Number(c.por_unidad), costo: c.costo })),
-        })),
-      };
+      const body = cuerpo(estado);
       // Si la otra empresa ya cotizó este proceso, el servidor avisa (art. 60) y se pide confirmación
       const cot = borrador.id
         ? await conConfirmacion(`/cotizaciones/${borrador.id}`, body, "PUT")
         : await conConfirmacion("/cotizaciones", body);
       if (salida === "pedido-proveedor") await descargar(`/cotizaciones/${cot.id}/pedido-proveedor?modo=${modo}`, `Pedido_cotizacion_${idCot(cot)}.xlsx`);
-      else if (salida) await descargar(`/cotizaciones/${cot.id}/${salida}`, `${idCot(cot)}${cot.anterior ? "_anterior" : ""}-${cot.cliente || "cliente"}.${salida === "excel" ? "xlsx" : "pdf"}`);
+      else if (salida) await descargar(`/cotizaciones/${cot.id}/${salida}?papel=${papel}`, `${idCot(cot)}${cot.anterior ? "_anterior" : ""}-${cot.cliente || "cliente"}.${salida === "excel" ? "xlsx" : "pdf"}`);
       const que = { borrador: "guardada (En ejecución)", espera_proveedor: "guardada en Esperando proveedor · Excel del pedido descargado", cotizacion: "finalizada (Enviadas)" }[estado];
       notify(`✓ ${nombreCot(cot)} ${que}${salida && salida !== "pedido-proveedor" ? ` · ${salida === "excel" ? "Excel" : "PDF"} descargado` : ""}`);
       limpiar();
@@ -440,10 +446,16 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
         {guardando && <span className="mini"><span className="spinner"></span>Guardando...</span>}
         <button className="btn btn-ghost" title="Queda en Cotizaciones → En ejecución para seguir después" onClick={() => guardar("borrador")} disabled={!items.length || guardando}>Guardar</button>
         <button className="btn btn-ghost" title="Descarga el detalle de materiales sin valores (hoja General y una por especialidad) para enviar a cotizar. Queda en Esperando proveedor." onClick={() => guardar("espera_proveedor", "pedido-proveedor")} disabled={!items.length || guardando}>Pedir cotización a proveedor{sinCostoTodas ? ` (${sinCostoTodas})` : ""}</button>
-        <button className="btn btn-ghost" title="Queda en Enviadas" onClick={() => guardar("cotizacion", "excel")} disabled={!items.length || guardando}>Finalizar + Excel</button>
-        <button className="btn btn-primary" title="Queda en Enviadas" onClick={() => guardar("cotizacion", "pdf")} disabled={!items.length || guardando}>Finalizar + PDF</button>
+        <button className="btn btn-primary" title="Ver cómo queda el PDF (papel Carta u Oficio) y desde ahí finalizar con PDF o Excel" onClick={() => setPrevia(true)} disabled={!items.length || guardando}>👁 Vista previa y finalizar</button>
         {borrador.externa && !borrador.id && <button className="btn btn-success" title="Ya se envió al cliente fuera del sistema: queda en Enviadas sin descargar nada" onClick={() => guardar("cotizacion")} disabled={!items.length || guardando}>✓ Guardar como enviada</button>}
       </div>
+      {previa && <VistaPrevia titulo={borrador.nombre_cotizacion || "cotización"} onClose={() => setPrevia(false)}
+        cargar={(papel) => authFetch(`${API_URL}/api/cotizaciones/vista-previa?papel=${papel}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...cuerpo("cotizacion"), id: borrador.id || null }) })}
+        botones={(papel) => <>
+          <button className="btn btn-ghost" onClick={() => setPrevia(false)}>Seguir editando</button>
+          <button className="btn btn-ghost" title="Queda en Enviadas" disabled={guardando} onClick={() => { setPrevia(false); guardar("cotizacion", "excel", papel); }}>Finalizar + Excel</button>
+          <button className="btn btn-primary" title="Queda en Enviadas" disabled={guardando} onClick={() => { setPrevia(false); guardar("cotizacion", "pdf", papel); }}>Finalizar + PDF</button>
+        </>} />}
       {importar && <ImportarLista tipo={tipo} esAdmin={esAdmin} notify={notify} onClose={() => setImportar(false)} onAgregar={agregarLista} />}
       {externa && <ImportarLista externa tipo={tipo} esAdmin={esAdmin} notify={notify} onClose={() => setExterna(false)} onAgregar={agregarExterna} />}
     </>
