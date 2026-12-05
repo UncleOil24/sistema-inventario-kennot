@@ -187,6 +187,43 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
     return exceso > 0.001 && (recibido + stock) > 0 ? { pedido, recibido, stock, exceso, unidad: l.producto.unidad || "" } : null;
   };
   const mapa = res ? compraDeLineas(res, activas, orden) : { its: [], V: null, principal: null, porVenta: {} };
+  // "Este producto no está en esta venta": la línea va a la venta desde donde se sube, pero ninguna línea de la venta lo pide.
+  // Se buscan las ventas abiertas que sí lo piden (mismo producto o 2+ palabras en común) para sugerirlas.
+  const NO_PAL = new Set(["DE", "LA", "EL", "LOS", "LAS", "CON", "PARA", "POR", "EN", "UN", "UNA", "Y", "X", "TIPO", "UNIDAD", "UND", "UN."]);
+  const palF = (t) => new Set(String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => w && !NO_PAL.has(w) && (w.length > 1 || /\d/.test(w))));
+  // 2+ palabras en común y al menos una es palabra de verdad (no solo números como 1/2 o 20)
+  const comunes = (a, b) => { const c = [...a].filter((w) => b.has(w)); return c.some((w) => /[A-Z]{3,}/.test(w)) ? c.length : 0; };
+  const nombreDe = (l) => `${l.producto?.nombre || l.nuevo?.nombre || ""} ${l.descripcion || ""}`;
+  const fueraDe = (l) => {
+    if (!res?.venta || esGasto(l) || l.fuera_ok || (l.destino?.tipo && l.destino.tipo !== "compra")) return null;
+    const it = l.para ? mapa.its.find((x) => x.clave === l.para) : null;
+    if (it && (it.clave.startsWith("v") || it.clave.startsWith("o") || (it.clave.startsWith("q") && (it.orden_venta || null) === res.venta.id))) return null;
+    const pid = Number(l.producto?.id) || null;
+    const vi = res.venta_items || [];
+    if (pid && vi.some((x) => Number(x.producto_id) === pid)) return null;
+    const mias = palF(nombreDe(l));
+    if (vi.some((x) => comunes(mias, palF(x.nombre)) >= 2)) return null;
+    const cand = [];
+    for (const v of ventas) {
+      if (v.id === res.venta.id || ["entregada", "pagada", "terminada"].includes(v.etapa)) continue;
+      (v.items || []).forEach((x, k) => {
+        if (x.complemento_de) return;
+        const mismo = pid && Number(x.producto_id) === pid;
+        const c = comunes(mias, palF(`${x.descripcion_cliente || ""} ${x.nombre || ""}`));
+        if (mismo || c >= 2) cand.push({ v, k, x, puntos: (mismo ? 100 : 0) + c });
+      });
+    }
+    return { cand: cand.sort((a, b) => b.puntos - a.puntos).slice(0, 3) };
+  };
+  const fueras = activas.filter((l) => fueraDe(l));
+  // ¿Toda la factura es de otra venta? (todas las líneas fuera, con la misma venta como primera sugerencia)
+  const otraVentaTodo = (() => {
+    const deVenta = activas.filter((l) => !esGasto(l) && !(l.destino?.tipo && l.destino.tipo !== "compra"));
+    if (!res?.venta || !deVenta.length || fueras.length !== deVenta.length) return null;
+    const vs = deVenta.map((l) => fueraDe(l).cand[0]?.v?.id || null);
+    return vs[0] && vs.every((x) => x === vs[0]) ? ventas.find((v) => v.id === vs[0]) : null;
+  })();
+  const mandarAVenta = (l, c) => set(l.i, { destino: { tipo: "venta", venta_id: String(c.v.id), orden_id: "", indice: String(c.k) }, para: "" });
   // Lo elegido en "Es para" por fila (para marcarlo en las demás filas): clave → [{ fila, cant }]
   const usadosPor = (i) => {
     const u = {};
@@ -325,10 +362,11 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
         {!enc.empresa && <span className="mini" style={{ color: "var(--danger)" }}>Elige la empresa que compra</span>}
         {destinoIncompleto && <span className="mini" style={{ color: "var(--warn)" }}>Falta elegir la venta o la línea de destino</span>}
+        {fueras.length > 0 && <span className="mini" style={{ color: "var(--danger)" }}>Hay productos que no están en {res.venta?.numero}: elige en la línea marcada ⚠</span>}
         {activas.some((l) => sobraDe(l)) && <span className="mini" style={{ color: "var(--danger)" }}>Hay productos que ya estaban cubiertos: elige en la línea marcada ⚠</span>}
         {activas.some((l) => !esGasto(l) && precioDudoso(l)) && <span className="mini" style={{ color: "var(--danger)" }}>Hay precios dudosos: convierte o confirma en la línea marcada ⚠</span>}
         {activas.some((l) => l.decidir && !esGasto(l)) && <span className="mini" style={{ color: "var(--warn)" }}>Define en las líneas marcadas si es el mismo producto o uno nuevo</span>}
-        <button className="btn btn-primary" disabled={faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l)) || activas.some((l) => !esGasto(l) && precioDudoso(l)) || activas.some((l) => sobraDe(l))} onClick={registrar}>
+        <button className="btn btn-primary" disabled={fueras.length > 0 || faltaArchivo || !activas.length || !enc.proveedor || !enc.documento || !enc.empresa || guardando || destinoIncompleto || activas.some((l) => l.decidir && !esGasto(l)) || activas.some((l) => !esGasto(l) && precioDudoso(l)) || activas.some((l) => sobraDe(l))} onClick={registrar}>
           {guardando ? "Guardando..." : "Registrar factura"}
         </button>
       </> : <>
@@ -397,6 +435,9 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
             {res.control.precios_incluyen_iva && <span className="estado estado-info">Precios venían con IVA: ya se dividieron por 1,19</span>}
             <CuadreDocumento control={res.control} lineas={lineas} onAplicar={(f) => { const nl = aplicarFactorPrecios(lineas, f); setLineas(nl); setEnc({ ...enc, ...montosTrasFactor(nl, res.control) }); }} />
           </div>
+          {otraVentaTodo && <div className="aviso" style={{ borderColor: "var(--danger)" }}>⚠ Ningún producto de esta factura está en {res.venta.numero}. <strong>Parece de {otraVentaTodo.numero}</strong> {nombreCorto(otraVentaTodo.cliente_nombre, 24)}.
+            <div style={{ marginTop: 6 }}><button className="btn btn-primary btn-sm" onClick={() => fueras.forEach((l) => { const c = fueraDe(l).cand.find((x) => x.v.id === otraVentaTodo.id); if (c) mandarAVenta(l, c); })}>Cambiar todo a {otraVentaTodo.numero}</button></div></div>}
+          {!otraVentaTodo && fueras.length > 0 && <div className="aviso" style={{ borderColor: "var(--danger)" }}>⚠ {fueras.length} producto(s) de esta factura no están en {res.venta.numero}. En cada línea marcada elige de qué venta es (se crea una compra por venta con la misma factura), inventario o gasto.</div>}
           {res.orden_sugerida && !orden && <div className="aviso" style={{ borderColor: "var(--accent)" }}>📌 {enc.proveedor || "Este proveedor"} ya tiene en esta venta la <strong>{res.orden_sugerida.numero}</strong> ({res.orden_sugerida.estado === "borrador" ? "pedida, sin factura" : "recibida sin factura"}). Para no duplicar, carga la factura ahí.
             <div style={{ marginTop: 6 }}><button className="btn btn-primary btn-sm" onClick={() => cargarEnOrden(res.orden_sugerida.id)}>Cargar en {res.orden_sugerida.numero}</button> <span className="mini">· o sigue para crear una compra nueva</span></div></div>}
           {!res.ya_registrada?.length && res.mismo_monto?.length > 0 && <div className="aviso" style={{ color: "var(--danger)" }}>⚠ Ya hay una compra de este proveedor por el mismo monto: {res.mismo_monto.map((o) => `${o.numero} (doc ${o.documento || "—"}, ${o.venta})`).join(", ")}. Revisa que no sea la misma factura o su guía.</div>}
@@ -422,6 +463,14 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
                       {Number(l.factor) > 0 && Number(l.factor) !== 1 && l.producto && <div className="mini" style={{ color: "var(--primary)" }}>→ {fmt(Number(l.precio_neto) / Number(l.factor))} por {String(l.producto.unidad || "unidad").toLowerCase()}</div>}</td>
                     <td>
                       {!l.omitir && <DestinoLinea l={l} ventas={ventas} ventaActual={ventaActual} onChange={(destino) => set(l.i, destino?.tipo === "inventario" ? { destino, para: "" } : { destino })} />}
+                      {!l.omitir && (() => { const f = fueraDe(l); if (!f) return l.fuera_ok ? <div className="mini">✓ agregado a {res.venta?.numero} aunque no estaba: {l.fuera_ok}</div> : null;
+                        return <div className="aviso-envase" style={{ borderColor: "var(--danger)" }}>⚠ <strong>Este producto no está en {res.venta.numero}</strong>{f.cand.length ? ". Lo piden:" : ": ninguna venta abierta lo pide."}
+                          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                            {f.cand.map((c) => <button key={`${c.v.id}:${c.k}`} className="btn btn-primary btn-sm" onClick={() => mandarAVenta(l, c)}>Es para {c.v.numero} · {(c.x.descripcion_cliente || c.x.nombre || "").slice(0, 30)} ({c.x.cantidad})</button>)}
+                            <button className="btn btn-ghost btn-sm" onClick={() => set(l.i, { destino: { tipo: "inventario" }, para: "" })}>→ Inventario</button>
+                            <button className="btn btn-ghost btn-sm" onClick={() => set(l.i, { destino: { tipo: "gasto", gasto_tipo: "general", venta_id: "" }, para: "" })}>Gasto general</button>
+                            <button className="btn btn-ghost btn-sm" onClick={async () => { const m = await pedirTexto(`¿Por qué va a ${res.venta.numero} si la venta no lo pide? (ej. el cliente lo pidió después)`, { titulo: "Agregar a esta venta" }); if (m && m.trim()) set(l.i, { fuera_ok: m.trim() }); }}>Agregar a {res.venta.numero}</button>
+                          </div><div className="mini" style={{ marginTop: 4 }}>Si es el mismo producto con otro nombre, elígelo arriba en "Es para".</div></div>; })()}
                       {!l.omitir && (() => { const sb = sobraDe(l); if (!sb) return l.sobra_ok ? <div className="mini">✓ confirmado aunque ya estaba cubierto: {l.sobra_ok}</div> : null;
                         return <div className="aviso-envase" style={{ borderColor: "var(--danger)" }}>⚠ Ya cubierto en {res.venta.numero}: pide {sb.pedido} {sb.unidad}{sb.recibido ? ` · ya llegaron ${sb.recibido}` : ""}{sb.stock ? ` · ${sb.stock} con stock` : ""}. Con esta factura sobran <strong>{sb.exceso}</strong>.
                           <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>

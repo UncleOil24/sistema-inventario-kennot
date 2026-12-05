@@ -153,8 +153,9 @@ const getVentas = handler(async (req, res) => {
   if (req.query.estado_factura) where.estado_factura = String(req.query.estado_factura).split(",");
   // Lista liviana para selectores (N°, cliente, estado): carga rápido
   if (req.query.ligero) {
-    const vs = await Venta.findAll({ where, attributes: ["id", "numero", "cliente_nombre", "estado", "etapa", "fecha", "subtotal", "orden_compra_cliente", "id_solicitud"], order: [["id", "DESC"]] });
-    return res.json({ ok: true, data: vs.map((v) => v.toJSON()) });
+    const vs = await Venta.findAll({ where, attributes: ["id", "numero", "cliente_nombre", "estado", "etapa", "fecha", "subtotal", "orden_compra_cliente", "id_solicitud", "items"], order: [["id", "DESC"]] });
+    // Líneas resumidas (para "es para otra venta" al subir facturas)
+    return res.json({ ok: true, data: vs.map((v) => ({ ...v.toJSON(), items: (v.items || []).map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, descripcion_cliente: i.descripcion_cliente, cantidad: i.cantidad, unidad: i.unidad, complemento_de: i.complemento_de })) })) });
   }
   const data = await Venta.findAll({ where, order: [["id", "DESC"]] });
   // Órdenes de compra de cada venta: cuántas hay y cuántas llegaron (para saber qué falta comprar o recibir)
