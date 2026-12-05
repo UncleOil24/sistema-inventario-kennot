@@ -10,6 +10,7 @@ router.get("/:id/costos", soloAdmin, c.getCostos);
 router.put("/:id/costos", soloAdmin, c.corregirCostos);
 router.get("/:id/excel", c.descargarExcel);
 router.get("/:id/pdf", c.descargarPdf);
+router.post("/vista-previa", c.vistaPrevia);
 router.get("/:id/interna", c.descargarInterna);
 router.get("/:id/pedido-proveedor", c.descargarPedidoProveedor);
 router.post("/:id/leer-proveedor", comercial, require("multer")({ storage: require("multer").memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } }).single("archivo"), c.leerProveedor);

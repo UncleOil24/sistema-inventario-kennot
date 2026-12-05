@@ -560,7 +560,7 @@ const descargarExcel = async (req, res) => {
   try {
     const cot = await Cotizacion.findByPk(req.params.id);
     if (!cot) return res.status(404).json({ ok: false, error: "Cotización no encontrada" });
-    const wb = await excelCotizacion(cot.toJSON(), datosEmpresa(cot.empresa, await getParametros()));
+    const wb = await excelCotizacion(cot.toJSON(), datosEmpresa(cot.empresa, await getParametros()), { papel: req.query.papel });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${nombreArchivo(cot, "xlsx")}"`);
     await wb.xlsx.write(res);
@@ -600,9 +600,9 @@ const descargarPdf = async (req, res) => {
     if (!cot) return res.status(404).json({ ok: false, error: "Cotización no encontrada" });
     const emp = datosEmpresa(cot.empresa, await getParametros());
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${nombreArchivo(cot, "pdf")}"`);
+    res.setHeader("Content-Disposition", `${req.query.ver === "1" ? "inline" : "attachment"}; filename="${nombreArchivo(cot, "pdf")}"`);
     res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
-    pdfCotizacion(cot.toJSON(), emp, res);
+    pdfCotizacion(cot.toJSON(), emp, res, { papel: req.query.papel });
   } catch (error) {
     console.error(error);
     if (!res.headersSent) res.status(500).json({ ok: false, error: error.message });
@@ -654,7 +654,31 @@ const corregirCostos = handler(async (req, res) => {
   res.json({ ok: true, data: { costo_total: Number(cot.costo_total) } });
 });
 
+// POST /api/cotizaciones/vista-previa?papel=carta|oficio  (mismo cuerpo que crear/guardar; no guarda nada)
+// Para ver cómo queda el PDF antes de finalizar la cotización.
+const vistaPrevia = handler(async (req, res) => {
+  const b = req.body || {};
+  const previa = await sequelize.transaction(async (t) => {
+    const { codigo_cliente, ...cliente } = await datosCliente(b, t);
+    const actual = b.id ? await Cotizacion.findByPk(Number(b.id), { transaction: t }) : null;
+    const items = await armarItems(b.items, cliente.tipo_precio, actual?.items || null, t);
+    const params = await getParametros(t);
+    const fecha = actual?.fecha || hoyISO();
+    const validez = Number(b.validez_dias) || Number(params.validez_cotizacion_dias) || 30;
+    const empresa = validarEmpresa(b.empresa);
+    return { numero: actual?.numero || "(vista previa)", empresa, ...cliente,
+      id_solicitud: String(b.id_solicitud || "").trim() || (codigo_cliente && codigo_cliente !== "P-001" ? codigo_cliente : null),
+      lugar_entrega: String(b.lugar_entrega || "").trim() || null, plazo_entrega: String(b.plazo_entrega || "").trim() || params.plazo_entrega || null,
+      nombre_cotizacion: sinIdEnNombre(b.nombre_cotizacion, b.id_solicitud) || null, fecha, fecha_validez: sumarDias(fecha, validez),
+      items, ...calcularTotales(items), params };
+  });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", 'inline; filename="vista-previa.pdf"');
+  pdfCotizacion(previa, datosEmpresa(previa.empresa, previa.params), res, { papel: req.query.papel });
+});
+
 module.exports = {
+  vistaPrevia,
   getCostos, corregirCostos, costoLineaUnit, costoCotizacion,
   postularCotizacion,
   descargarPedidoProveedor, leerProveedor, aplicarProveedor,

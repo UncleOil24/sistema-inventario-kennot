@@ -56,14 +56,14 @@ const filasCliente = (fmt, cot) => [
 // ---------------------------------------------------------------- Excel
 // Esquina de una imagen: columna/fila (desde 0) + desplazamiento en EMU
 const ancla = (nativeCol, nativeColOff, nativeRow, nativeRowOff) => ({ nativeCol, nativeColOff, nativeRow, nativeRowOff });
-async function excelCotizacion(cot, emp) {
+async function excelCotizacion(cot, emp, opciones = {}) {
   const clave = emp.clave === "tactics" ? "tactics" : "kenott";
   const fmt = FORMATOS[clave];
   const COLOR = `FF${fmt.color}`; const CLARO = `FF${fmt.claro}`; const LINEA = `FF${fmt.linea}`;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Cotización", {
     views: [{ showGridLines: false }],
-    pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } },
+    pageSetup: { paperSize: opciones.papel === "oficio" ? 14 : 1, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } },
   });
   ws.columns = [{ width: 5 }, { width: 51 }, { width: 10 }, { width: 13 }, { width: 14 }, { width: 16 }];
   const f = (o = {}) => ({ name: "Arial", size: 10, ...o });
@@ -261,11 +261,15 @@ async function excelCotizacion(cot, emp) {
 
 // ---------------------------------------------------------------- PDF
 // Escribe el PDF en `destino` (stream)
-function pdfCotizacion(cot, emp, destino) {
+// Papel: carta (por defecto) u oficio chileno (216 × 330 mm). La cotización se ajusta sola a una hoja si le
+// falta poco (filas y letra un poco más compactas); si igual necesita dos, las últimas filas pasan con los totales.
+const PAPELES = { carta: "LETTER", oficio: [612.3, 935.4] };
+const PIE_RESERVA = 250; // alto de totales + condiciones + firma + transferencia + pie
+function pdfCotizacion(cot, emp, destino, opciones = {}) {
   const clave = emp.clave === "tactics" ? "tactics" : "kenott";
   const fmt = FORMATOS[clave];
   const COLOR = `#${fmt.color}`; const CLARO = `#${fmt.claro}`; const LINEA = `#${fmt.linea}`; const BORDE = `#${BORDE_TABLA}`;
-  const doc = new PDFDocument({ size: "LETTER", margins: { top: 30, bottom: 30, left: 36, right: 36 }, bufferPages: true,
+  const doc = new PDFDocument({ size: PAPELES[opciones.papel] || "LETTER", margins: { top: 30, bottom: 30, left: 36, right: 36 }, bufferPages: true,
     info: { Title: `Cotización ${cot.numero}`, Author: emp.nombre } });
   doc.pipe(destino);
   const X = 36;
@@ -330,26 +334,38 @@ function pdfCotizacion(cot, emp, destino) {
   y += altoCli + 10;
   y = encabezadoTabla(y);
 
-  (cot.items || []).forEach((it, idx) => {
-    doc.font("Helvetica").fontSize(8.5);
-    const alto = Math.max(17, doc.heightOfString(descImpresa(it) || "", { width: col[1].w - 8 }) + 8);
-    if (y + alto > doc.page.height - 60) {
+  // Escala de las filas: la normal, o más compacta si así cabe todo en una hoja
+  const items = cot.items || [];
+  const ESCALAS = [{ fs: 8.5, pad: 8, min: 17 }, { fs: 8, pad: 6, min: 15 }, { fs: 7.5, pad: 4, min: 13 }];
+  const altoFila = (it, e) => { doc.font("Helvetica").fontSize(e.fs); return Math.max(e.min, doc.heightOfString(descImpresa(it) || "", { width: col[1].w - 8 }) + e.pad); };
+  const limite = doc.page.height - PIE_RESERVA;
+  const E = ESCALAS.find((e) => y + items.reduce((a, it) => a + altoFila(it, e), 0) <= limite) || ESCALAS[0];
+  const altosF = items.map((it) => altoFila(it, E));
+  // Si no cabe en una hoja: que la última no quede solo con los totales (pasan las últimas filas con ellos)
+  const conTotales = Math.min(3, Math.max(0, items.length - 1));
+  let inicioPagina = y; // donde parten las filas en la hoja actual
+  items.forEach((it, idx) => {
+    const alto = altosF[idx];
+    const ultimas = conTotales > 0 && idx === items.length - conTotales && y > inicioPagina
+      && y + altosF.slice(idx).reduce((a, h) => a + h, 0) > limite;
+    if (y + alto > doc.page.height - 60 || ultimas) {
       doc.addPage();
       y = encabezadoTabla(cabecera());
+      inicioPagina = y;
     }
     const valores = [idx + 1, descImpresa(it), it.unidad || "Unidad", cantidadTxt(it.cantidad), `$ ${pesos(it.precio)}`, `$ ${pesos(Number(it.precio) * Number(it.cantidad))}`];
     let x = X;
     valores.forEach((v, k) => {
       if (idx % 2 === 1) doc.rect(x, y, col[k].w, alto).fill(CLARO);
       doc.lineWidth(0.5).strokeColor(BORDE).rect(x, y, col[k].w, alto).stroke();
-      doc.fillColor("black").font("Helvetica").fontSize(8.5).text(String(v ?? ""), x + 4, y + 5, { width: col[k].w - 8, align: col[k].a });
+      doc.fillColor("black").font("Helvetica").fontSize(E.fs).text(String(v ?? ""), x + 4, y + E.pad / 2 + 1, { width: col[k].w - 8, align: col[k].a });
       x += col[k].w;
     });
     y += alto;
   });
 
   // Condiciones, totales, firma y transferencia (página nueva si no caben)
-  if (y > doc.page.height - 300) { doc.addPage(); y = cabecera(); }
+  if (y > limite) { doc.addPage(); y = cabecera(); }
   y += 12;
   const tx = X + W - col[4].w - col[5].w;
   [["Precio neto:", cot.subtotal], ["IVA 19%:", cot.iva], ["TOTAL:", cot.total]].forEach(([e, v], k) => {
