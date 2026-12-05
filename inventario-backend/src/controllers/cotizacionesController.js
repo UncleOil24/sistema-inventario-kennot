@@ -213,6 +213,10 @@ const anotarPostulacion = async (id_solicitud, t) => {
   await l.update({ empresa_postula, ...(l.estado_interno === "nueva" || l.estado_interno === "revisada" ? { estado_interno: "cotizada" } : {}) }, { transaction: t });
 };
 
+// El código del cliente va como ID solo si es un código de cliente (P-002, 3385…), nunca el ID de un proceso
+// de Mercado Público (ej. "434-818-COT26"): ese es de otra cotización y confundiría la postulación.
+const esCodigoProceso = (x) => /^\d+-\d+-[A-Z0-9]+$/i.test(String(x || "").trim());
+const idDeCliente = (codigo) => (codigo && codigo !== "P-001" && !esCodigoProceso(codigo) ? codigo : null);
 const datosCliente = async (body, t) => {
   if (body.cliente_id) {
     const c = await Cliente.findByPk(body.cliente_id, { transaction: t });
@@ -276,7 +280,7 @@ const crearCotizacion = handler(async (req, res) => {
     const fecha = hoyISO();
     const validez = Number(b.validez_dias) || Number(params.validez_cotizacion_dias) || 30;
     const empresa = validarEmpresa(b.empresa);
-    const idSol = String(b.id_solicitud || "").trim() || (codigo_cliente && codigo_cliente !== "P-001" ? codigo_cliente : null);
+    const idSol = String(b.id_solicitud || "").trim() || idDeCliente(codigo_cliente);
     await revisarPostulacion({ id_solicitud: idSol, empresa, forzar: b.forzar }, t);
     const numero = await siguienteNumero(t, empresa);
     const nueva = await Cotizacion.create({
@@ -316,7 +320,7 @@ const actualizarCotizacion = handler(async (req, res) => {
       const { codigo_cliente, ...cli } = await datosCliente({ cliente_id: c.cliente_id, cliente: c.cliente, ...b }, t);
       Object.assign(cambios, cli);
       // Si cambia el cliente y no se indicó otro ID, toma el del cliente nuevo
-      if (cli.cliente_id !== c.cliente_id && !("id_solicitud" in b) && codigo_cliente && codigo_cliente !== "P-001") cambios.id_solicitud = codigo_cliente;
+      if (cli.cliente_id !== c.cliente_id && !("id_solicitud" in b) && idDeCliente(codigo_cliente)) cambios.id_solicitud = idDeCliente(codigo_cliente);
     }
     if (b.id_solicitud !== undefined) cambios.id_solicitud = String(b.id_solicitud || "").trim() || null;
     if (b.plazo_entrega !== undefined) cambios.plazo_entrega = String(b.plazo_entrega || "").trim() || null;
@@ -654,6 +658,29 @@ const corregirCostos = handler(async (req, res) => {
   res.json({ ok: true, data: { costo_total: Number(cot.costo_total) } });
 });
 
+// GET /api/cotizaciones/revisar-id?id=&cliente_id=&nombre=
+// ¿El ID de la cotización es un proceso que está en Merc. Público? Si no (o va sin ID), procesos abiertos o recientes
+// del mismo organismo para sugerir el correcto.
+const revisarId = handler(async (req, res) => {
+  const id = String(req.query.id || "").trim().toUpperCase();
+  const existe = esCodigoProceso(id) ? !!(await Licitacion.findByPk(id)) : null;
+  let sugerencias = [];
+  if (!existe) {
+    const c = req.query.cliente_id ? await Cliente.findByPk(Number(req.query.cliente_id)) : null;
+    const NO = new Set(["I", "IL", "ILUSTRE", "MUNICIPALIDAD", "MUNICIPAL", "DE", "DEL", "LA", "LAS", "LOS", "EL", "Y", "GOBIERNO", "REGIONAL", "SERVICIO"]);
+    const pal = String(c?.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => w.length > 1 && !NO.has(w));
+    if (pal.length) {
+      const desde = new Date(Date.now() - 30 * 86400000);
+      const ls = await Licitacion.findAll({ where: { [Op.and]: pal.map((w) => ({ organismo: { [Op.iLike]: `%${w}%` } })), [Op.or]: [{ fecha_cierre: { [Op.gte]: desde } }, { fecha_cierre: null }] },
+        attributes: ["codigo", "nombre", "organismo", "fecha_cierre", "estado_interno"], order: [["fecha_cierre", "DESC"]], limit: 8 });
+      const palN = new Set(String(req.query.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => w.length > 3));
+      sugerencias = ls.map((l) => ({ ...l.toJSON(), parecido: String(l.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => palN.has(w)).length }))
+        .filter((l) => l.codigo !== id).sort((a, b) => b.parecido - a.parecido).slice(0, 3);
+    }
+  }
+  res.json({ ok: true, data: { id, existe, sugerencias } });
+});
+
 // POST /api/cotizaciones/vista-previa?papel=carta|oficio  (mismo cuerpo que crear/guardar; no guarda nada)
 // Para ver cómo queda el PDF antes de finalizar la cotización.
 const vistaPrevia = handler(async (req, res) => {
@@ -667,7 +694,7 @@ const vistaPrevia = handler(async (req, res) => {
     const validez = Number(b.validez_dias) || Number(params.validez_cotizacion_dias) || 30;
     const empresa = validarEmpresa(b.empresa);
     return { numero: actual?.numero || "(vista previa)", empresa, ...cliente,
-      id_solicitud: String(b.id_solicitud || "").trim() || (codigo_cliente && codigo_cliente !== "P-001" ? codigo_cliente : null),
+      id_solicitud: String(b.id_solicitud || "").trim() || idDeCliente(codigo_cliente),
       lugar_entrega: String(b.lugar_entrega || "").trim() || null, plazo_entrega: String(b.plazo_entrega || "").trim() || params.plazo_entrega || null,
       nombre_cotizacion: sinIdEnNombre(b.nombre_cotizacion, b.id_solicitud) || null, fecha, fecha_validez: sumarDias(fecha, validez),
       items, ...calcularTotales(items), params };
@@ -678,7 +705,7 @@ const vistaPrevia = handler(async (req, res) => {
 });
 
 module.exports = {
-  vistaPrevia,
+  vistaPrevia, revisarId,
   getCostos, corregirCostos, costoLineaUnit, costoCotizacion,
   postularCotizacion,
   descargarPedidoProveedor, leerProveedor, aplicarProveedor,
