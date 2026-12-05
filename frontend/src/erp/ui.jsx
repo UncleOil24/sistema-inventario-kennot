@@ -820,7 +820,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
         <div className="field"><label htmlFor="gv-prov">Proveedor / dónde</label>
           <input id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" onChange={(e) => set({ proveedor: e.target.value })} /></div>
       </div>
-      {g.tipo_documento === "factura" && <EmpresaCompra valor={g.empresa || venta?.empresa || ""} detectada={inicial.empresa || null} ventaEmpresa={venta?.empresa || null} conDocumento={!!inicial.bandeja_id} onChange={(empresa) => set({ empresa })} />}
+      {g.tipo_documento === "factura" && <EmpresaCompra valor={g.empresa || venta?.empresa || ""} detectada={inicial.bandeja_id ? inicial.empresa || null : null} ventaEmpresa={venta?.empresa || null} conDocumento={!!inicial.bandeja_id} onChange={(empresa) => set({ empresa })} />}
     </Modal>
   );
 }
