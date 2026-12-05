@@ -837,7 +837,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
         <input id="gv-desc" value={g.descripcion} placeholder="Ej: bencina viaje a Curicó" onChange={(e) => set({ descripcion: e.target.value })} /></div>}
       <div className="fields-row">
         <div className="field campo-clave"><label htmlFor="gv-total">★ Total pagado (con IVA)</label>
-          <input id="gv-total" type="number" inputMode="numeric" value={g.total} disabled={!!inicial.gasto_id} onChange={(e) => set({ total: e.target.value })} />
+          <input id="gv-total" inputMode="numeric" placeholder="ej. 78.397" value={g.total ? Number(g.total).toLocaleString("es-CL") : ""} disabled={!!inicial.gasto_id} onChange={(e) => set({ total: e.target.value.replace(/\D/g, "") })} />
           {iva > 0 && <div className="mini">IVA {fmt(iva)} · neto {fmt(total - iva)}</div>}</div>
         <div className="field"><label htmlFor="gv-fecha">Fecha</label>
           <input id="gv-fecha" type="date" value={g.fecha} onChange={(e) => set({ fecha: e.target.value })} /></div>
@@ -858,8 +858,8 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
           {lineasV.map((l) => { const x = mat[l.k] || {}; const upd = (c) => setMat({ ...mat, [l.k]: { cantidad: String(l.cantidad), precio: "", ...x, ...c } });
             return <tr key={l.k}><td><input type="checkbox" aria-label={`Marcar ${l.nombre}`} checked={!!x.on} onChange={(e) => upd({ on: e.target.checked })} /></td>
               <td className="mini">{l.descripcion_cliente || l.nombre}<div style={{ color: "var(--text3)" }}>pide {l.cantidad} {l.unidad || ""}</div></td>
-              <td><input className="qty-input" style={{ width: 60 }} type="number" disabled={!x.on} value={x.cantidad ?? l.cantidad} onChange={(e) => upd({ cantidad: e.target.value })} /></td>
-              <td><input className="qty-input" style={{ width: 90 }} type="number" disabled={!x.on} value={x.precio ?? ""} onChange={(e) => upd({ precio: e.target.value })} /></td>
+              <td><input className="qty-input" style={{ width: 60 }} inputMode="decimal" disabled={!x.on} value={x.cantidad ?? l.cantidad} onChange={(e) => upd({ cantidad: e.target.value.replace(",", ".").replace(/[^\d.]/g, "") })} /></td>
+              <td><input className="qty-input" style={{ width: 90 }} inputMode="numeric" placeholder="ej. 2.000" disabled={!x.on} value={x.precio ? Number(x.precio).toLocaleString("es-CL") : ""} onChange={(e) => upd({ precio: e.target.value.replace(/\D/g, "") })} /></td>
               <td className="mini">{x.on ? fmt((Number(x.cantidad ?? l.cantidad) || 0) * (Number(x.precio) || 0)) : ""}</td></tr>; })}
         </tbody></table>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}><button className="btn btn-ghost btn-sm" disabled={!marcadas.length || !(netoDoc > 0)} onClick={repartir}>Repartir el total</button>
