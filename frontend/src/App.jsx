@@ -597,6 +597,7 @@ const styles = `
   .material-toggle { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--accent); border-radius: 6px; background: rgba(49,151,149,.06); cursor: pointer; }
   .material-lineas table { width: 100%; }
   .material-lineas td, .material-lineas th { padding: 4px 6px; }
+  .fila-destacada td { background: rgba(49,151,149,.18) !important; transition: background .4s; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }
