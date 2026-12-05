@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect } from "react";
-import { Totales, Estado, confirmar, modoPedido } from "./ui";
+import { Totales, Estado, confirmar, modoPedido, elegir } from "./ui";
 import ImportarLista from "./ImportarLista";
 import ControlPresupuesto from "./Presupuesto";
 import { conConfirmacion } from "./Recorrido";
-import { contenidoDe, fmt, useProductos, precioSegun, sinTildes, descargar, lineaDesdeProducto, haceMeses, idCot, nombreCot, authFetch, API_URL } from "./lib";
+import { api, contenidoDe, fmt, useProductos, precioSegun, sinTildes, descargar, lineaDesdeProducto, haceMeses, idCot, nombreCot, authFetch, API_URL } from "./lib";
 import VistaPrevia from "./VistaPrevia";
 
 // Identificador de la línea: su clave (el mismo producto puede ir en varias líneas, ej. tinetas de distintos colores);
@@ -71,7 +71,8 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
       const idAuto = !b.id_solicitud || b.id_solicitud === anterior?.codigo;
       return {
       ...b, cliente_id: id, tipo_precio: nuevoTipo,
-      id_solicitud: idAuto ? (c && c.codigo !== "P-001" ? c.codigo || "" : "") : b.id_solicitud,
+      // Nunca el ID de un proceso guardado como código del cliente (ej. "434-818-COT26"): sería de otra cotización
+      id_solicitud: idAuto ? (c && c.codigo !== "P-001" && !/^\d+-\d+-[A-Z0-9]+$/i.test(c.codigo || "") ? c.codigo || "" : "") : b.id_solicitud,
       items: b.items.map((i) => (i.auto ? { ...i, precio: nuevoTipo === "particular" ? i.particular : i.convenio } : i)),
       };
     });
@@ -213,11 +214,27 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
     // Una cotización ya enviada que se corrige sigue enviada al "Guardar"
     const estado = estadoPedido === "borrador" && borrador.estado === "cotizacion" ? "cotizacion" : estadoPedido;
     if (sinPrecio && estado === "cotizacion" && !(await confirmar(`${sinPrecio} línea(s) sin precio.`, { titulo: "Finalizar cotización", boton: "Finalizar igual" }))) return;
-    if (estado === "cotizacion" && !String(borrador.id_solicitud || "").trim() && !(await confirmar("La cotización va sin ID (del cliente o de la solicitud).", { titulo: "Finalizar cotización", boton: "Finalizar igual" }))) return;
+    // ¿El ID es un proceso de Merc. Público? Si no está (o va sin ID), se sugieren procesos del mismo organismo
+    let idElegido = null;
+    const idAhora = String(borrador.id_solicitud || "").trim();
+    if (estado === "cotizacion" && borrador.cliente_id && !esGeneral && (!idAhora || /^\d+-\d+-[A-Z0-9]+$/i.test(idAhora))) {
+      try {
+        const r = await api(`/cotizaciones/revisar-id?id=${encodeURIComponent(idAhora)}&cliente_id=${borrador.cliente_id}&nombre=${encodeURIComponent(borrador.nombre_cotizacion || "")}`);
+        if (!r.existe && r.sugerencias?.length) {
+          const fc = (f) => (f ? ` · cierra ${String(f).slice(0, 10).split("-").reverse().join("-")}` : "");
+          const v = await elegir(idAhora ? `El ID ${idAhora} no está en Merc. Público. ¿Es alguno de estos procesos del mismo organismo?` : "La cotización va sin ID. ¿Es alguno de estos procesos del mismo organismo?",
+            [...r.sugerencias.map((x) => ({ valor: x.codigo, texto: `Usar ${x.codigo} · ${String(x.nombre || "").slice(0, 70)}${fc(x.fecha_cierre)}` })), { valor: "__mantener", texto: idAhora ? `Dejar ${idAhora}` : "Seguir sin ID" }],
+            { titulo: "ID del proceso" });
+          if (!v) return;
+          if (v !== "__mantener") { idElegido = v; set({ id_solicitud: v }); }
+        }
+      } catch { /* sin revisión: sigue igual */ }
+    }
+    if (estado === "cotizacion" && !idElegido && !String(borrador.id_solicitud || "").trim() && !(await confirmar("La cotización va sin ID (del cliente o de la solicitud).", { titulo: "Finalizar cotización", boton: "Finalizar igual" }))) return;
     if (esGeneral && !String(borrador.cliente_nombre_doc || "").trim()) { notify("Cliente general: escribe el nombre que va en esta cotización", "danger"); return; }
     setGuardando(true);
     try {
-      const body = cuerpo(estado);
+      const body = { ...cuerpo(estado), ...(idElegido ? { id_solicitud: idElegido } : {}) };
       // Si la otra empresa ya cotizó este proceso, el servidor avisa (art. 60) y se pide confirmación
       const cot = borrador.id
         ? await conConfirmacion(`/cotizaciones/${borrador.id}`, body, "PUT")
