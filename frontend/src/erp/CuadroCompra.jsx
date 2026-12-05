@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, GastoVenta } from "./ui";
 import { AnularVenta, PasarInventario } from "./AnularVenta";
 import { HistorialVenta } from "./Recorrido";
-import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo, TIPOS_GASTO } from "./lib";
+import { api, fmt, descargar, imprimirHTML, escaparHTML as h, textoCompra, nombreArchivo, TIPOS_GASTO, nombreCorto } from "./lib";
 import FacturaCompra from "./FacturaCompra";
 import { conConfirmacion } from "./Recorrido";
 import { DetalleOrden } from "./Compras";
@@ -330,7 +330,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                         : l.estado === "parcial" ? `📦 Llegó una parte: faltan ${fmtCant(Math.max(0, (l.necesita || 0) - (l.recibido || 0)))}`
                         : l.estado === "por_comprar" ? (l.compras?.length ? "🛒 Por comprar (lo pedido no alcanza)" : "🛒 Por comprar · sin orden") : ""}</div>
                       {!soloVer && libresV[l.indice]?.length > 0 && (() => { const c = libresV[l.indice][0]; return <div className="mini sugerencia-libre">💡 {c.numero} {c.proveedor} trae {c.nombre} ({c.libre} libre{c.esta_venta ? "" : ` · sobrante de ${c.venta_numero}`})
-                        <div><button className="btn btn-ghost btn-xs" onClick={() => conectarLibre(l, c)}>Conectar</button>{libresV[l.indice].length > 1 && <button className="link mini" onClick={() => setLibreDe(l)}> ver {libresV[l.indice].length - 1} más</button>}</div></div>; })()}
+                        <div><button className="btn btn-ghost btn-xs" onClick={() => conectarLibre(l, c)}>Conectar</button></div></div>; })()}
                       {["pedido", "parcial"].includes(l.estado) && l.necesita > 0 && <div className="mini" style={{ whiteSpace: "nowrap" }}>llegó {fmtCant(l.recibido)} de {fmtCant(l.necesita)}</div>}
                       {l.sobra > 0 && <div className="mini" style={{ color: "var(--danger)", fontWeight: 600, whiteSpace: "nowrap" }} title="Llegó más de lo que pide la venta: puede ser la misma factura registrada dos veces. El gasto de más baja la utilidad.">⚠ llegaron {fmtCant(l.llego_total)} de {fmtCant(l.llego_total - l.sobra)}{esAdmin && !anulada && <div><button className="btn btn-ghost btn-xs" onClick={() => sobraABodega(l)}>📦 Pasar {fmtCant(l.sobra)} a bodega</button></div>}</div>}
                       {l.inventario && ["por_comprar", "parcial"].includes(l.estado) && !soloVer && <div className="mini sugerencia-libre">📦 Bodega: {l.inventario.stock} {l.unidad} a {fmt(l.inventario.costo_prom)} c/u
