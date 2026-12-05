@@ -110,6 +110,11 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
                       : <span className="mini" style={{ color: "var(--warn)" }} title="Edítala para agregar el ID del cliente o de la solicitud">sin ID</span>}
                     {c.creado_por && <span title="Quién la hizo">por {c.creado_por}</span>}
                     {c.postulada && <span className="estado estado-ok" title="Confirmado en Licitaciones">✓ Postulada en Mercado Público {c.postulada.codigo}{c.postulada.fecha ? ` el ${fecha(c.postulada.fecha)}` : ""}</span>}
+                    {c.postulada && <button className="link mini" title="Se marcó por error: deja el proceso sin postular (también en Merc. Público)" onClick={async () => {
+                      if (!(await confirmar(`¿Quitar la marca de postulada de ${c.postulada.codigo}? También se quita en Merc. Público.`, { titulo: "Quitar postulada", boton: "Quitar" }))) return;
+                      try { await api(`/mercado-publico/licitaciones/${encodeURIComponent(c.postulada.codigo)}/postular`, { method: "DELETE" }); notify(`${c.postulada.codigo} vuelve a pendiente`); cargar(); }
+                      catch (e) { notify(e.message, "danger"); }
+                    }}>↶ quitar</button>}
                     <Estado valor={c.empresa || "kenott"} />
                     <span>{c.cliente || "Sin cliente"}</span>
                     <span>{fecha(c.fecha || c.createdAt)}</span>
