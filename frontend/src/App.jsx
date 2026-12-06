@@ -75,7 +75,7 @@ const styles = `
   .btn-success { background: rgba(76,175,125,0.12); border: 1px solid rgba(76,175,125,0.3); color: var(--success); }
   .btn-success:hover:not(:disabled) { background: rgba(76,175,125,0.2); }
   .btn-sm { padding: 5px 10px; font-size: 10px; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 1.5rem; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
   .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
   .stat-label { font-family: var(--mono); font-size: 12px; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 6px; }
   .stat-value { font-family: var(--mono); font-size: 19px; font-weight: 600; color: var(--text); }

@@ -111,6 +111,8 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         {esAdmin && modo === "finanzas"
           ? <div className="stat-card"><div className="stat-label">Margen neto</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.subtotal) - Number(v.costo_total), 0))}</div></div>
           : <button type="button" className={`stat-card stat-clic ${filtro === "por_aceptar" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "por_aceptar" ? "todas" : "por_aceptar")}><div className="stat-label">Por aceptar</div><div className="stat-value">{cuenta("registrada")}</div></button>}
+        {modo === "finanzas" && <div className="stat-card"><div className="stat-label">Pagadas</div><div className="stat-value" style={{ color: "var(--success)", fontSize: 16 }}>{fmt(listActivas.reduce((s, v) => s + Number(v.monto_pagado || 0), 0))}</div>
+          <div className="mini">{listActivas.filter((v) => v.estado_pago === "pagada").length} venta(s) pagadas{listActivas.some((v) => v.estado_pago === "parcial") ? ` · ${listActivas.filter((v) => v.estado_pago === "parcial").length} con pago parcial` : ""}</div></div>}
         {modo === "finanzas"
           ? <div className="stat-card"><div className="stat-label">Por cobrar</div><div className="stat-value" style={{ color: porCobrar > 0 ? "var(--danger)" : "var(--success)", fontSize: 16 }}>{fmt(porCobrar)}</div></div>
           : <button type="button" className={`stat-card stat-clic ${filtro === "en_compra" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "en_compra" ? "todas" : "en_compra")}><div className="stat-label">En compra</div><div className="stat-value">{cuenta("aceptada")}</div></button>}
