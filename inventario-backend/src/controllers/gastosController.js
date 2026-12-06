@@ -40,6 +40,9 @@ const getGastos = handler(async (req, res) => {
     const fin = new Date(y, m, 0).getDate();
     where.fecha = { [Op.between]: [`${mes}-01`, `${mes}-${String(fin).padStart(2, "0")}`] };
   }
+  // Período libre (desde / hasta): semana, mes, año…
+  const iso = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x || "");
+  if (iso(req.query.desde) && iso(req.query.hasta)) where.fecha = { [Op.between]: [req.query.desde, req.query.hasta] };
   if (venta_id) where.venta_id = venta_id;
   if (tipo) where.tipo = tipo;
   const gastos = await Gasto.findAll({ where, order: [["fecha", "DESC"], ["id", "DESC"]] });
@@ -80,7 +83,8 @@ const eliminarGasto = handler(async (req, res) => {
 const resumen = handler(async (req, res) => {
   const mes = /^\d{4}-\d{2}$/.test(req.query.mes || "") ? req.query.mes : new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 7);
   const [y, m] = mes.split("-").map(Number);
-  const desde = `${mes}-01`, hasta = `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  let desde = `${mes}-01`, hasta = `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(req.query.desde || "") && /^\d{4}-\d{2}-\d{2}$/.test(req.query.hasta || "")) { desde = req.query.desde; hasta = req.query.hasta; }
   const emp = ["kenott", "tactics"].includes(req.query.empresa) ? { empresa: req.query.empresa } : {};
   const gastos = await Gasto.findAll({ where: { fecha: { [Op.between]: [desde, hasta] }, ...emp }, raw: true });
   const suma = (lista) => ({ n: lista.length, monto: Math.round(lista.reduce((a, g) => a + Number(g.monto), 0)), iva: Math.round(lista.reduce((a, g) => a + Number(g.iva || 0), 0)) });

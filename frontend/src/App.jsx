@@ -192,6 +192,9 @@ const styles = `
   .rep-iva { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text3); } .rep-iva b { color: var(--text); font-family: var(--mono); }
   .rep-ivabox { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: rgba(var(--accent-rgb), .05); font-size: 13.5px; }
   .rep-ivabox b { font-family: var(--mono); }
+  .gasto-grupo { padding: 10px 12px; margin-bottom: 10px; }
+  .gasto-grupo-cab { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 6px; }
+  .gastos-acciones { display: flex; flex-direction: row !important; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 380px; margin-left: auto; }
   .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
   .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
