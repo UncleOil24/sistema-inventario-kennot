@@ -407,7 +407,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         <div className="mini">★ = más barato. Las fechas son las del último precio de cada proveedor. Cambiar el proveedor cambia el costo y el margen de la venta.</div>
 
         {conectarGasto && <GastoVenta ventas={[ventaConItems]} notify={notify} onClose={() => setConectarGasto(null)} onListo={() => { setConectarGasto(null); cargar(); }}
-          inicial={{ gasto_id: conectarGasto.id, venta_id: venta.id, total: Number(conectarGasto.monto), iva: Number(conectarGasto.iva) || 0, descripcion: conectarGasto.descripcion,
+          inicial={{ gasto: conectarGasto, gasto_id: conectarGasto.id, venta_id: venta.id, total: Number(conectarGasto.monto), iva: Number(conectarGasto.iva) || 0, descripcion: conectarGasto.descripcion,
             tipo_documento: Number(conectarGasto.iva) > 0 ? "factura" : "boleta", documento: String(conectarGasto.comprobante || "").replace(/^(FACT|BOL)\.?\s*/i, ""),
             proveedor: String(conectarGasto.descripcion || "").split(" · ").slice(1).join(" ") || "", fecha: String(conectarGasto.fecha || "").slice(0, 10), empresa: conectarGasto.empresa || venta.empresa }} />}
         {nuevoGasto && <GastoVenta ventas={[ventaConItems]} notify={notify} onClose={() => setNuevoGasto(false)} onListo={() => { setNuevoGasto(false); cargar(); }} inicial={{ venta_id: venta.id, empresa: venta.empresa }} />}

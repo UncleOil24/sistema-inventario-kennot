@@ -847,7 +847,13 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
         {material && marcadas.length > 0 && !cuadra && <span className="mini" style={{ color: "var(--danger)" }}>Las líneas suman {fmt(netoMat)} neto y el documento {fmt(netoDoc)}</span>}
         <button className="btn btn-primary" disabled={!(total > 0) || guardando || (g.tipo_documento === "factura" && !g.empresa && !venta?.empresa) || (material && (!cuadra || !g.proveedor.trim()))} onClick={guardar}>{guardando ? "Guardando..." : material ? (inicial.gasto_id ? "Pasar a compra" : "Registrar compra") : "Registrar gasto"}</button></>}>
       {venta && lineasV.length > 0 && !inicial.gasto_id && <label className="material-toggle"><input type="checkbox" checked={material} onChange={(e) => setMaterial(e.target.checked)} /> <strong>Es material de esta venta</strong> <span className="mini">(productos que pidió el cliente: quedan comprados en el cuadro y su precio va al catálogo)</span></label>}
-      {inicial.gasto_id && <div className="aviso">El gasto «{inicial.descripcion}» ({fmt(total)}) pasa a ser una compra de {venta?.numero}: marca los productos que eran. El gasto desaparece; el monto y el IVA no se duplican.</div>}
+      {inicial.gasto_id && <div className="aviso">El gasto pasa a ser una compra de {venta?.numero}: marca los productos que eran. El gasto desaparece; el monto y el IVA no se duplican.
+        {(() => { const gx = inicial.gasto || {}; return <div className="origen-gasto">
+          <div><strong>De dónde viene este gasto:</strong> «{gx.descripcion || inicial.descripcion}»</div>
+          <div className="mini">{fmt(gx.monto ?? total)} con IVA{Number(gx.iva) > 0 ? ` (IVA ${fmt(gx.iva)} · neto ${fmt(Number(gx.monto) - Number(gx.iva))})` : " · sin IVA"}
+            {gx.fecha ? ` · ${String(gx.fecha).slice(0, 10).split("-").reverse().join("-")}` : ""}{gx.comprobante ? ` · ${gx.comprobante}` : ""}{gx.empresa ? ` · ${gx.empresa === "tactics" ? "Tactics" : "Kenott"}` : ""}{gx.origen ? ` · ${gx.origen}` : ""}{gx.creado_por ? ` · registró ${gx.creado_por}` : ""}</div>
+          <button className="link mini" onClick={() => import("./Visor").then((m) => m.verArchivo(`/ordenes-compra/gastos/${inicial.gasto_id}/documento`, gx.comprobante || "documento")).catch(() => notify("Este gasto no tiene documento adjunto", "danger"))}>📎 Ver documento del gasto</button>
+        </div>; })()}</div>}
       <div className="mini" style={{ marginBottom: 10 }}>Lo que no es material (bencina, flete, pago a pionetas, comisión, otro gasto): se suma a los gastos de la venta y su IVA (si es factura) al crédito de la empresa. Pagos sin boleta (pionetas, ayudantes): elige "Sin documento", no recuperan IVA.</div>
       <div className="fields-row">
         <div className="field"><label htmlFor="gv-tipo">Tipo de gasto</label>
