@@ -175,6 +175,7 @@ const styles = `
   .rp-tipo { display: inline-block; padding: 1px 6px; border-radius: 8px; font-weight: 600; background: rgba(var(--accent-rgb), .1); }
   .rp-tipo.alza { background: rgba(200,40,40,.1); color: var(--danger); } .rp-tipo.baja, .rp-tipo.precio_dudoso { background: rgba(232,163,61,.15); color: #8a5a00; }
   .rp-hist { margin: 4px 0 10px; }
+  .badge-factoring { display: inline-block; margin: 4px 0 0 6px; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; font-family: var(--mono); background: rgba(108, 60, 200, .1); color: #5b34b0; border: 1px solid rgba(108, 60, 200, .3); }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
   .tarea-acciones.suaves { opacity: .6; } .tarea-acciones.suaves:hover { opacity: 1; }
   .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }

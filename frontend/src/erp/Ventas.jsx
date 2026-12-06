@@ -161,7 +161,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                       <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div>
                       {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}</td>
                     <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
-                    <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <EstadoVenta v={v} />}</td>
+                    <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <EstadoVenta v={v} />}{modo === "finanzas" && v.factorizada && <span className="badge-factoring" title="Factura cedida a factoring">🏦 Factorizada · {v.factorizada}</span>}</td>
                     <td className="price-cell">{fmt(v.total)}</td>
                     {modo === "finanzas" && <td className="price-cell" style={{ color: saldo > 0.5 ? "var(--text)" : "var(--text3)" }}>{fmt(saldo)}</td>}
                     {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}</td>}

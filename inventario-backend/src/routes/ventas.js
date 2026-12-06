@@ -25,6 +25,7 @@ router.get("/:id/libres", c.libresVenta);
 router.post("/:id/sobra-a-bodega", soloAdmin, c.sobraABodega);
 router.post("/:id/conectar-libre", operativo, c.conectarLibre);
 router.post("/:id/cobros", soloAdmin, c.registrarCobro);
+router.post("/:id/factoring-pago", soloAdmin, c.factoringPago);
 router.get("/:id/finanzas", soloAdmin, c.fichaFinanzasVenta); // cobros: Finanzas
 // Qué comprar y a quién: lo gestiona Operativo
 router.get("/:id/cuadro-compra", operativo, c.getCuadroCompra);
