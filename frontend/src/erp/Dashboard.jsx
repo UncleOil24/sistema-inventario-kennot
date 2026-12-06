@@ -430,6 +430,7 @@ function Plegable({ clave, titulo, resumen, ir, vacio, children }) {
 
 // Números del período (mismo selector que los otros recuadros del Inicio; por defecto todo el año)
 function NumerosPeriodo({ notify, irA, catalogo }) {
+  const [revisarCat, setRevisarCat] = useState(false);
   const [periodo, setPeriodo] = useState(() => { try { return localStorage.getItem("numeros_periodo") || "anio"; } catch { return "anio"; } });
   const [d, setD] = useState(null);
   useEffect(() => {
@@ -444,13 +445,14 @@ function NumerosPeriodo({ notify, irA, catalogo }) {
       <div className="dash-titulo">Números · {t.toLowerCase()}</div>
       <span className="chips" style={{ margin: 0 }}>{PERIODOS_INICIO.map(([v, x]) => <button key={v} className={`chip ${periodo === v ? "activo" : ""}`} onClick={() => elegir(v)}>{x}</button>)}</span>
     </div>
+    {revisarCat && <RevisionPrecios notify={notify} inicial="aviso" catalogo={catalogo} onClose={() => setRevisarCat(false)} />}
     {!d ? <div className="mini"><span className="spinner"></span>Cargando…</div> : <div className="kpis">
       <Kpi label="Margen de las ventas" valor={fmt(d.margen.margen)} sub={`${String(d.margen.pct).replace(".", ",")}% sobre ${fmt(d.margen.ventas)} · ${d.margen.n} venta(s)`} />
       <Kpi label="Caja" valor={fmt(d.caja.neto)} sub={`cobros +${fmt(d.caja.cobros)} / pagos −${fmt(d.caja.pagos)}`} alerta={d.caja.neto < 0} />
       <Kpi label="📦 Inventario bodega" valor={fmt(d.bodega.monto)} onClick={() => irA("inventario")}
         sub={`${d.bodega.productos} producto(s) distintos · entró ${fmt(d.bodega.entro)} · salió ${fmt(d.bodega.salio)}${d.bodega.sobrantes ? ` · sobrantes ${fmt(d.bodega.sobrantes)}` : ""}${d.bodega.quietos ? ` · ⚠ ${d.bodega.quietos} sin movimiento +90 días (${fmt(d.bodega.monto_quieto)})` : ""}`} alerta={d.bodega.quietos > 0} />
       <Kpi label="Ventas sin órdenes" valor={d.sin_ordenes} sub={d.sin_ordenes ? "por comprar (Operativo)" : "✓ todas con su compra"} onClick={d.sin_ordenes ? () => irA("ventas") : undefined} />
-      <Kpi label="Catálogo" valor={catalogo.productos.toLocaleString("es-CL")} sub={`${catalogo.sin_precio} sin precio · ${catalogo.con_aviso} por revisar · ${catalogo.antiguos} precios de +${catalogo.meses_antiguo} meses`} onClick={() => irA("catalogo")} />
+      <Kpi label="Catálogo" valor={catalogo.productos.toLocaleString("es-CL")} sub={`${catalogo.sin_precio} sin precio · ${catalogo.con_aviso} por revisar · ${catalogo.antiguos} precios de +${catalogo.meses_antiguo} meses · toca para revisarlos`} onClick={() => setRevisarCat(true)} />
     </div>}
   </>;
 }

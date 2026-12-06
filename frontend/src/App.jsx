@@ -77,9 +77,10 @@ const styles = `
   .btn-sm { padding: 5px 10px; font-size: 10px; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 1.5rem; }
   .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
-  .stat-label { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 6px; }
-  .stat-value { font-family: var(--mono); font-size: 22px; font-weight: 600; color: var(--text); }
-  .stat-value.accent { color: var(--accent); font-size: 16px; }
+  .stat-label { font-family: var(--mono); font-size: 12px; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 6px; }
+  .stat-value { font-family: var(--mono); font-size: 19px; font-weight: 600; color: var(--text); }
+  .stat-value.accent { color: var(--accent); font-size: 17px; }
+  .stat-card .mini { font-size: 13px; line-height: 1.45; }
   .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
   .table { width: 100%; border-collapse: collapse; }
   .table th { background: var(--surface2); padding: 10px 14px; font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: 0.1em; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; cursor: pointer; }
@@ -97,8 +98,8 @@ const styles = `
   .presu-fila.presu-pasa { border-color: var(--danger); background: rgba(220,80,80,0.06); }
   .presu-cab { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
   .aging-barra { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--surface2); margin: 6px 0 10px; }
-  .aging-leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; margin-bottom: 8px; }
-  .aging-leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .aging-leyenda { display: flex; gap: 22px; flex-wrap: wrap; font-size: 15px; margin-bottom: 10px; } .aging-leyenda strong { font-size: 16px; } .aging-barra + .aging-leyenda ~ .mini { font-size: 13px; }
+  .aging-leyenda i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
   .tramo-critico { color: var(--danger); border-color: var(--danger); }
   .recorrido { display: flex; gap: 4px; margin: 10px 0 14px; flex-wrap: wrap; }
   .recorrido .paso { flex: 1; min-width: 110px; display: flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--text3); }

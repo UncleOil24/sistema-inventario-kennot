@@ -422,6 +422,7 @@ const alzaRevisada = handler(async (req, res) => {
   const p = await Producto.findByPk(req.params.id);
   if (!p) throw new ErrorNegocio("Producto no encontrado", 404);
   await registrar({ usuario: firma(req), tabla: "productos", registro_id: p.id, campo: "alza_revisada", despues: "revisada", motivo: String(req.body?.motivo || "Alza revisada").slice(0, 200) });
+  await p.update({ revisar: null });
   res.json({ ok: true, data: { id: p.id } });
 });
 
@@ -491,6 +492,8 @@ const revisarPrecios = handler(async (req, res) => {
   const usuario = firma(req);
   await sequelize.transaction(async (t) => {
     for (const id of ok) await registrar({ usuario, tabla: "productos", registro_id: id, campo: "alza_revisada", despues: "revisada", motivo: String(req.body?.nota || "Precio revisado").slice(0, 200) }, t);
+    // Revisado = también sale de "por revisar" del catálogo (mismo número en el Inicio y en el Catálogo)
+    if (ok.length) await Producto.update({ revisar: null }, { where: { id: ok }, transaction: t });
   });
   res.json({ ok: true, data: { revisados: ok.length, omitidos_pendientes: ids.length - ok.length } });
 });
