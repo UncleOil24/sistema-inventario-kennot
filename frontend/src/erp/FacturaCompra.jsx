@@ -449,15 +449,23 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
               <thead><tr><th></th><th>En la factura</th><th>Cant.</th><th>Neto unit.</th><th className="col-desc">Producto nuestro</th><th>Catálogo hoy</th>{res.orden && <th>vs compra</th>}</tr></thead>
               <tbody>
                 {lineas.map((l) => (
-                  <tr key={l.i} className={l.omitir ? "fila-anulada" : (l.alza && !(Number(l.factor) > 1)) || l.diferencia ? "fila-alerta" : ""}>
+                  <tr key={l.i} className={`${l.omitir ? "fila-anulada" : (l.alza && !(Number(l.factor) > 1)) || l.diferencia ? "fila-alerta" : ""} ${l.dividida_de != null || lineas.some((x) => x.dividida_de === l.i) ? "fila-dividida" : ""}`}>
                     <td><input type="checkbox" checked={!l.omitir} onChange={(e) => set(l.i, { omitir: !e.target.checked })} title="Incluir" /></td>
                     <td>{l.descripcion}
                       {l.omitir && <div className="aviso-fuera">Queda fuera: su monto y su IVA no se registran. <button className="link" onClick={() => set(l.i, { omitir: false, destino: { tipo: "gasto", gasto_tipo: "general", venta_id: ventaActual } })}>Es un gasto (recupera IVA)</button></div>}<div className="mini">{[l.codigo_proveedor, l.marca, l.unidad].filter(Boolean).join(" · ")}</div>
-                      {l.dividida_de != null && <div className="mini" style={{ color: "var(--accent)" }}>✂ parte de una línea dividida</div>}
+                      {(() => { // Línea dividida: cada parte lo dice claro, con cuánto lleva cada una
+                        const raiz = l.dividida_de ?? (lineas.some((x) => x.dividida_de === l.i) ? l.i : null);
+                        if (raiz == null) return null;
+                        const partes = lineas.filter((x) => x.i === raiz || x.dividida_de === raiz);
+                        const n = partes.findIndex((x) => x.i === l.i) + 1;
+                        const total = partes.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
+                        return <div className="chip-dividida">✂ Parte {n} de {partes.length} · esta: {l.cantidad} de {Math.round(total * 1000) / 1000}
+                          <div className="mini">{partes.map((x, k) => `${k + 1}ª: ${x.cantidad} → ${x.destino?.tipo === "inventario" ? "inventario" : x.destino?.tipo === "gasto" ? "gasto" : x.destino?.tipo === "venta" ? "otra venta" : "esta venta"}`).join(" · ")}</div></div>;
+                      })()}
                       {!l.omitir && Number(l.cantidad) > 1 && (dividiendo?.i === l.i
                         ? <div className="mini dividir-linea">Separar <input className="qty-input" style={{ width: 50 }} type="number" min="1" max={Number(l.cantidad) - 1} value={dividiendo.cant} onChange={(e) => setDividiendo({ i: l.i, cant: e.target.value })} /> de {l.cantidad}
                             <button className="link" onClick={() => { dividirLinea(l.i, dividiendo.cant); setDividiendo(null); }}>dividir</button> · <button className="link" onClick={() => setDividiendo(null)}>cancelar</button></div>
-                        : <button className="link mini" title="Para repartir esta línea entre esta venta y otra (cada parte con su destino)" onClick={() => setDividiendo({ i: l.i, cant: 1 })}>✂ dividir línea</button>)}</td>
+                        : <button className="btn btn-ghost btn-xs" style={{ marginTop: 4 }} title="Para repartir esta línea entre esta venta, otra venta o el inventario (cada parte con su destino)" onClick={() => setDividiendo({ i: l.i, cant: 1 })}>✂ Dividir línea</button>)}</td>
                     <td><input className="qty-input" style={{ width: 60 }} type="number" value={l.cantidad} onChange={(e) => set(l.i, { cantidad: e.target.value })} /></td>
                     <td><input className="qty-input" style={{ width: 90 }} type="number" value={l.precio_neto} onChange={(e) => set(l.i, { precio_neto: e.target.value })} />
                       {Number(l.factor) > 0 && Number(l.factor) !== 1 && l.producto && <div className="mini" style={{ color: "var(--primary)" }}>→ {fmt(Number(l.precio_neto) / Number(l.factor))} por {String(l.producto.unidad || "unidad").toLowerCase()}</div>}</td>

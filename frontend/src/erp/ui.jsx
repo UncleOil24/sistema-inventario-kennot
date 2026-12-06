@@ -560,7 +560,7 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         </div>
         <div style={{ marginTop: 3 }}>En los tres casos la compra queda para «{itPara.nombre}» de la venta.</div>
       </div>}
-      {(items.length > 0 || complementos.length > 0) && <div style={{ display: "flex", gap: 4, alignItems: "center" }}>Es para:
+      {(items.length > 0 || complementos.length > 0) && !["inventario", "gasto"].includes(l.destino?.tipo) && <div style={{ display: "flex", gap: 4, alignItems: "center" }}>Es para:
         <select className="select-linea" style={{ flex: 1, padding: "2px 4px" }} value={l.para || ""} onChange={(e) => {
           const v = e.target.value;
           // Complemento de una línea (ej. bisagras de la puerta): el producto queda como está y se agrega a la venta sin precio
