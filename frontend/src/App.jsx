@@ -601,6 +601,11 @@ const styles = `
   .chip-dividida { margin-top: 6px; padding: 6px 8px; border: 1px solid #8e6bbf; border-radius: 6px; background: rgba(142,107,191,.10); color: #6b4a99; font-weight: 600; font-size: 12px; }
   .chip-dividida .mini { font-weight: 400; color: inherit; margin-top: 2px; }
   tr.fila-dividida td:first-child { box-shadow: inset 4px 0 0 #8e6bbf; }
+  .como-viene { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: rgba(255,255,255,.35); }
+  .opcion-unidad { display: flex; gap: 6px; align-items: flex-start; padding: 4px 6px; margin-top: 4px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+  .opcion-unidad.elegida { background: rgba(49,151,149,.12); outline: 1px solid var(--accent); }
+  .opcion-unidad input[type=radio] { margin-top: 3px; }
+  .como-viene-total { margin-top: 6px; font-weight: 700; color: var(--accent); font-size: 13px; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }
