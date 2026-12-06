@@ -18,7 +18,6 @@ const textoTitulo = (t) => (typeof t === "string" ? t : Array.isArray(t) ? t.fil
 export function Modal({ titulo, onClose, children, footer, ancho = 480, minimizable }) {
   const [min, setMin] = useState(false);
   const id = useRef(Math.random());
-  const abajoFuera = useRef(false);
   // Las ventanas de trabajo (anchas) se pueden minimizar; los avisos chicos no
   const puedeMin = minimizable ?? (typeof ancho === "string" || Number(ancho) >= 600);
   const tit = textoTitulo(titulo);
@@ -29,9 +28,8 @@ export function Modal({ titulo, onClose, children, footer, ancho = 480, minimiza
     return () => { dock.items = dock.items.filter((x) => x.id !== id.current); avisarDock(); };
   }, [min]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    // Solo se cierra si el clic empezó Y terminó fuera del recuadro (al seleccionar texto y soltar afuera no se cierra)
-    <div className="modal-overlay" onMouseDown={(e) => { abajoFuera.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (e.target === e.currentTarget && abajoFuera.current) onClose?.(); abajoFuera.current = false; }} style={min ? { display: "none" } : undefined}>
+    // Un clic fuera del recuadro NO cierra la ventana (se perdía lo escrito): se cierra con × o con Cancelar/Cerrar
+    <div className="modal-overlay" style={min ? { display: "none" } : undefined}>
       <div className="modal" style={{ maxWidth: ancho }}>
         <div className="modal-header">
           <span className="modal-title">{titulo}</span>
