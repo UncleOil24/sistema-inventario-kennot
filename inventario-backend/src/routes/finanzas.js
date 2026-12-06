@@ -27,11 +27,11 @@ router.get("/iva", handler(async (req, res) => {
   res.json({ ok: true, data: await calcularIva({ empresa: emp(req.query.empresa), mes: req.query.mes }) });
 }));
 
-// POST /api/finanzas/iva/pago   { empresa, mes, fecha, monto, folio }  (monto null = deshacer)
+// POST /api/finanzas/iva/pago   { empresa, mes, fecha, monto, folio, remanente }  (monto null = deshacer)
 router.post("/iva/pago", handler(async (req, res) => {
-  const { empresa, mes, fecha, monto, folio } = req.body || {};
+  const { empresa, mes, fecha, monto, folio, remanente } = req.body || {};
   if (!emp(empresa) || !/^\d{4}-\d{2}$/.test(mes || "")) throw new ErrorNegocio("Empresa o mes inválido");
-  const data = await registrarPagoIva({ empresa, mes, fecha, monto: monto === null ? null : Number(monto) || 0, folio, por: firma(req) });
+  const data = await registrarPagoIva({ empresa, mes, fecha, monto: monto === null ? null : Number(monto) || 0, folio, remanente, por: firma(req) });
   res.json({ ok: true, data });
 }));
 
