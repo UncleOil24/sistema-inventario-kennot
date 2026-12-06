@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { api, fmt, fecha, TIPOS_GASTO, subirArchivo } from "./lib";
 import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado, pedirTexto } from "./ui";
 import { DetalleOrden } from "./Compras";
+import { AnularVenta } from "./AnularVenta";
 import { verArchivo } from "./Visor";
 import { SubirSII } from "./SII";
 
@@ -18,7 +19,8 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const [compra, setCompra] = useState(null);
   const [conAnuladas, setConAnuladas] = useState(false);
   const [factoring, setFactoring] = useState(null);
-  const [subir, setSubir] = useState(null); // documento a adjuntar (factura, guía, recepción): mismo flujo que Comercial/Operativo // { entidad, comision, monto, fecha } // compra abierta encima de la ficha: al cerrarla se vuelve aquí
+  const [subir, setSubir] = useState(null);
+  const [anular, setAnular] = useState(null); // venta completa para anularla (solo gerencia) // documento a adjuntar (factura, guía, recepción): mismo flujo que Comercial/Operativo // { entidad, comision, monto, fecha } // compra abierta encima de la ficha: al cerrarla se vuelve aquí
   const verCompra = async (id) => { try { setCompra(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
   const okRevisado = (a) => hecho(() => api(`/ventas/${ventaId}/avisos`, { method: "POST", body: { clave: a.clave, motivo: `OK revisado: ${a.texto}`.slice(0, 200) } }), "✓ Aviso revisado");
   const cargar = useCallback(async () => {
@@ -59,6 +61,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
           hecho(() => api(`/ventas/${v.id}/cierre-gerencia`, { method: "POST", body: { nota: n || "" } }), `✓ ${v.numero} cerrada por gerencia`);
         }}>✓ Aprobar y cerrar</button>}
         <span style={{ flex: 1 }} />
+        {v.estado !== "anulada" && <button className="btn btn-danger btn-sm" title="Solo gerencia: la venta sale de los montos; el catálogo, precios y proveedores no se tocan" onClick={async () => { try { setAnular(await api(`/ventas/${v.id}`)); } catch (e) { notify(e.message, "danger"); } }}>Anular venta</button>}
         <button className="btn btn-ghost" onClick={verCompleto} title="La ficha completa de la venta (productos, pasos y documentos de entrega)">Ver detalle completo</button>
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
@@ -158,6 +161,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
           <button className="btn btn-ghost btn-sm" disabled={enviando || !(Number(gasto.monto) > 0)} onClick={agregarGasto}>+ Agregar gasto</button>
         </div>
       </div>
+      {anular && <AnularVenta venta={anular} notify={notify} onClose={() => setAnular(null)} onHecho={() => { setAnular(null); cargar(); onCambio?.(); }} />}
       {subir && <SubirSII venta={{ id: v.id, numero: v.numero, empresa: v.empresa }} notify={notify} inicial={subir} onClose={() => setSubir(null)} onHecho={() => { setSubir(null); cargar(); onCambio?.(); }} />}
       {factoring && <Modal titulo={`// Factoring · ${v.numero}`} onClose={() => setFactoring(null)} ancho={560}
         footer={<><button className="btn btn-ghost" onClick={() => setFactoring(null)}>Cancelar</button>
