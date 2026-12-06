@@ -121,7 +121,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         {modo === "finanzas" && esAdmin && (() => {
           const iva = listActivas.reduce((s, v) => s + Number(v.total || 0) - Number(v.subtotal || 0), 0);
           return <div className="stat-card"><div className="stat-label">IVA de estas ventas (débito)</div><div className="stat-value" style={{ fontSize: 17 }}>{fmt(iva)}</div>
-            <div className="mini">no es ganancia: se paga al SII el mes de cada factura, menos el IVA de las compras (ver pestaña IVA)</div></div>; })()}
+            <div className="mini">no es ganancia: va al SII (menos el IVA de las compras)</div></div>; })()}
         {esAdmin && modo === "finanzas"
           ? (() => { // Misma cuenta que el Inicio y la ficha: venta neta − compra real (o estimada) − gastos
             const u = listActivas.reduce((s, v) => s + (v.valores?.utilidad || 0), 0); const vn = listActivas.reduce((s, v) => s + (v.valores?.vendido || 0), 0);
@@ -170,7 +170,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Venta y cliente</th><th>OC / ID</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th title="Lo cobrado y lo que falta cobrar">Cobrado / falta</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
+          <thead><tr><th>Venta y cliente</th><th>{modo === "finanzas" ? "Orden de compra · ID" : "OC / ID"}</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th title="Neto, sin IVA: venta − costo (materiales + gastos) = utilidad">Resultado (neto)</th>}{modo === "finanzas" && <th title="Lo cobrado y lo que falta cobrar">Cobrado / falta</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={10}><span className="spinner"></span>Cargando...</td></tr>
               : listadas.length === 0 ? <tr className="empty-row"><td colSpan={10}>// sin ventas en este filtro</td></tr>
@@ -182,12 +182,19 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                     <td className="td-titulo"><div className="venta-titulo" style={{ fontSize: 14 }}><span className={v.estado === "anulada" ? "tachado" : ""}>{v.numero} · {v.cliente_nombre || "Sin cliente"}</span></div>
                       <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div>
                       {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}
-                      {modo === "finanzas" && v.valores && <div className={`vcu ${v.valores.estimado ? "estimado" : ""}`} title={v.valores.estimado ? "Estimado: la compra aún no termina" : "Real"}>
-                        <span>venta <b>{fmt(v.valores.vendido)}</b></span><span>costo <b>{fmt(v.valores.costo + v.valores.gastos)}</b></span>
-                        <span>utilidad <b style={{ color: v.valores.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(v.valores.utilidad)} ({String(v.valores.pct).replace(".", ",")}%)</b>{v.valores.estimado ? " est." : ""}</span></div>}</td>
-                    <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{modo === "finanzas" && <div className="fecha-bajo">venta {fecha(v.fecha)}</div>}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
+</td>
+                    <td className="mini">{modo === "finanzas" ? <div className="oc-col">
+                      <div><span>Orden de compra</span><b>{v.orden_compra_cliente || (v.oc_pendiente ? "pendiente" : "—")}</b></div>
+                      <div><span>Fecha venta</span><b>{fecha(v.fecha)}</b></div>
+                      {v.id_solicitud && <div><span>ID cliente</span><b className="id-solicitud">{v.id_solicitud}</b></div>}
+                    </div> : <>{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</>}</td>
                     <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : modo === "finanzas" ? <EstadoConFechas v={v} /> : <EstadoVenta v={v} />}{modo === "finanzas" && v.factorizada && <span className="badge-factoring" title="Factura cedida a factoring">🏦 Factorizada · {v.factorizada}</span>}</td>
                     <td className="price-cell">{fmt(v.total)}</td>
+                    {modo === "finanzas" && <td>{v.valores ? <div className={`vcu ${v.valores.estimado ? "estimado" : ""}`} title={v.valores.estimado ? "Estimado: la compra aún no termina" : "Real"}>
+                      <div><span>Venta</span><b>{fmt(v.valores.vendido)}</b></div>
+                      <div><span>Costo</span><b>{fmt(v.valores.costo + v.valores.gastos)}</b></div>
+                      <div className="vcu-u"><span>Utilidad{v.valores.estimado ? " est." : ""}</span><b style={{ color: v.valores.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(v.valores.utilidad)} · {String(v.valores.pct).replace(".", ",")}%</b></div>
+                    </div> : "—"}</td>}
                     {modo === "finanzas" && <td className="price-cell">{saldo <= 0.5 ? <span style={{ color: "var(--success)" }}>✓ cobrado</span>
                       : Number(v.monto_pagado) > 0 ? <><span style={{ color: "var(--success)" }}>{fmt(v.monto_pagado)}</span><div className="mini">falta {fmt(saldo)}</div></>
                       : <><span style={{ color: "var(--text3)" }}>$0</span><div className="mini">falta todo</div></>}</td>}
@@ -566,7 +573,7 @@ function TiemposVenta({ v }) {
 // Finanzas: cada estado con su fecha debajo (entrega, factura, pago)
 function EstadoConFechas({ v }) {
   const r = v.respaldo || {};
-  const celda = (chip, f, k) => <div key={k} className="chip-fecha">{chip}{f ? <div className="fecha-bajo">{fecha(f)}</div> : <div className="fecha-bajo">&nbsp;</div>}</div>;
+  const celda = (chip, f, k) => <div key={k} className="chip-fecha">{chip}<div className="fecha-bajo">{f ? fecha(f) : "\u00a0"}</div></div>;
   return <div className="etapa-chips con-fechas">
     {celda(<Etapa valor={v.etapa} />, v.etapa === "entregada" ? v.entrega_fecha : v.etapa === "despachada" ? v.despacho_fecha : null, "e")}
     {v.etapa !== "registrada" && celda(<EstadoFactura valor={v.estado_factura} />, v.fecha_factura, "f")}

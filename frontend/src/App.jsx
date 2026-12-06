@@ -183,7 +183,10 @@ const styles = `
   .ff-accion { font-size: 14px !important; padding: 12px 20px !important; border-radius: 8px; letter-spacing: .04em; }
   .btn-factoring { background: rgba(108, 60, 200, .12); color: #4b2a9a; border: 1px solid rgba(108, 60, 200, .45); }
   .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
-  .vcu { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
+  .oc-col { display: grid; gap: 3px; } .oc-col > div { display: flex; flex-direction: column; } .oc-col span { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); } .oc-col b { font-size: 12.5px; font-weight: 500; font-family: var(--mono); }
+  .vcu { display: grid; gap: 2px; min-width: 190px; font-size: 12.5px; }
+  .vcu > div { display: flex; justify-content: space-between; gap: 10px; } .vcu span { color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
+  .vcu .vcu-u { border-top: 1px solid var(--border); padding-top: 2px; margin-top: 1px; }
   .vcu.estimado { font-style: italic; }
   .rep-periodo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
   .rep-fechas { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text3); }
@@ -196,7 +199,7 @@ const styles = `
   .gasto-grupo-cab { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 6px; }
   .gastos-acciones { display: flex; flex-direction: row !important; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 380px; margin-left: auto; }
   .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
-  .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
+  .etapa-chips.con-fechas { align-items: flex-start; gap: 8px; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
   .tarea-acciones.suaves { opacity: .6; } .tarea-acciones.suaves:hover { opacity: 1; }
   .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }
