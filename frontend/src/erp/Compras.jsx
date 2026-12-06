@@ -240,10 +240,10 @@ function periodos(ordenes, modo, conAnuladas = false, ventasSinOrden = []) {
     }
   }
   const lista = [...mapa.values()].sort((a, b) => (a.clave < b.clave ? 1 : -1));
-  // Orden fijo por N° de venta (la más antigua arriba); compras sin venta al final; órdenes por N° de compra
+  // Orden por N° de venta (la más nueva arriba); compras sin venta al final; órdenes por N° de compra
   const nro = (g) => Number(String(g.venta?.numero || "").replace(/\D/g, "")) || 0;
   for (const p of lista) {
-    p.grupos.sort((a, b) => (!a.venta) - (!b.venta) || nro(a) - nro(b));
+    p.grupos.sort((a, b) => (!a.venta) - (!b.venta) || nro(b) - nro(a));
     for (const g of p.grupos) g.ordenes.sort((a, b) => String(a.numero || "").localeCompare(String(b.numero || ""), "es", { numeric: true }));
   }
   return lista;
