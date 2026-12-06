@@ -15,7 +15,8 @@ const listar = handler(async (req, res) => {
   const where = {};
   if (fuente === "compra_agil" || fuente === "licitacion") where.fuente = fuente;
   if (vista === "abiertas" || vista === "nuevas") {
-    where.estado_interno = vista === "nuevas" ? "nueva" : { [Op.notIn]: ["descartada", "postulada"] };
+    // Abiertas: todo lo que aún se puede postular, también lo ya cotizado o postulado (con su marca); no lo descartado
+    where.estado_interno = vista === "nuevas" ? "nueva" : { [Op.ne]: "descartada" };
     where[Op.or] = [{ fecha_cierre: null }, { fecha_cierre: { [Op.gte]: new Date() } }];
   }
   if (vista === "descartadas") where.estado_interno = "descartada";
@@ -33,12 +34,20 @@ const listar = handler(async (req, res) => {
     const q = `%${busqueda}%`;
     where[Op.and] = [{ [Op.or]: [{ nombre: { [Op.iLike]: q } }, { organismo: { [Op.iLike]: q } }, { codigo: { [Op.iLike]: q } }, { comuna: { [Op.iLike]: q } }] }];
   }
-  const orden = vista === "postuladas" ? [["postulada_en", "DESC"], ["codigo", "ASC"]] : vista === "cotizadas" ? [["fecha_cierre", "DESC"]] : [["prioridad", "DESC"], ["fecha_cierre", "ASC"], ["codigo", "ASC"]];
+  const orden = vista === "postuladas" ? [["postulada_en", "DESC"], ["codigo", "ASC"]] : ["cotizadas", "todas", "descartadas"].includes(vista) ? [["fecha_cierre", "DESC NULLS FIRST"]] : [["prioridad", "DESC"], ["fecha_cierre", "ASC"], ["codigo", "ASC"]];
   const filas = await Licitacion.findAll({ where, order: orden, limit: 500 });
   // Región, monto mínimo y organismos excluidos de Config. (en "Descartadas" y "Todas" se ve todo)
   const filtrar = vista === "postuladas" ? () => true : vista === "descartadas" || vista === "todas" ? (l) => req.query.todas_regiones === "1" || mp.enRegiones(l.region, params)
     : req.query.todas_regiones === "1" ? (l) => mp.visible({ ...l.get(), region: null }, params) : (l) => mp.visible(l, params);
+  // Orden: primero las abiertas (la que cierra antes, arriba), después las cerradas (la más reciente, arriba)
+  const ahora = Date.now();
+  const tCierre = (l) => (l.fecha_cierre ? new Date(l.fecha_cierre).getTime() : Infinity);
   const visibles = filas.filter(filtrar);
+  if (vista !== "postuladas") visibles.sort((a, b) => {
+    const ab = tCierre(a) >= ahora, bb = tCierre(b) >= ahora;
+    if (ab !== bb) return ab ? -1 : 1;
+    return ab ? tCierre(a) - tCierre(b) : tCierre(b) - tCierre(a);
+  });
   // Cotizaciones hechas para cada proceso (por su ID de solicitud): qué empresa postuló
   const codigos = visibles.map((l) => l.codigo.toUpperCase());
   const [cots] = codigos.length ? await sequelize.query(`SELECT id, numero, empresa, estado, total, creado_por, "createdAt" AS fecha, UPPER(id_solicitud) AS sol FROM cotizaciones
