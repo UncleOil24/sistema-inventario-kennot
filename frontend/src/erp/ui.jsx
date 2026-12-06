@@ -552,6 +552,12 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
   const cant = Number(l.cantidad) || 0;
   const itPara = items.find((x) => x.clave === l.para);
   const pPara = itPara && (productos.find((x) => x.id === itPara.producto_id) || { id: itPara.producto_id, nombre: itPara.nombre });
+  // Otras filas de esta factura que van a la misma línea de la venta: las de más arriba se cuentan primero
+  const otrasF = (l.para && usados[l.para]) || [];
+  const antesF = otrasF.filter((z) => z.antes); const despuesF = otrasF.filter((z) => !z.antes);
+  const yaAntes = Math.round(antesF.reduce((a, z) => a + z.cant, 0) * 1000) / 1000;
+  const vienenDespues = Math.round(despuesF.reduce((a, z) => a + z.cant, 0) * 1000) / 1000;
+  const filas = (zs) => zs.map((z) => z.fila).join(", ");
   return (
     <div className="mini" style={{ marginTop: 4 }}>
       {l.decidir && pPara && <div className="aviso" style={{ margin: "4px 0", padding: "6px 8px" }}>
@@ -606,9 +612,7 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
             ? <div className="aviso-fuera" style={{ color: "var(--success)" }}>✓ Ya llegaron {it.recibido} de {it.cantidad} en {rec.map((c) => c.numero).join(", ")}: esta factura suma al resto</div>
             : <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Ya se compró en {rec.map((c) => `${c.numero} (${c.proveedor || "—"})`).join(", ")}: revisa que no se esté comprando dos veces.</div>)}
         </>; })()}
-      {l.para && (usados[l.para] || []).length > 0 && (() => { const it = items.find((x) => x.clave === l.para); const u = usados[l.para];
-        const cub = u.reduce((s2, z) => s2 + z.cant, 0) + (Number(it?.recibido) || 0) + cant * f;
-        return it && cub > Number(it.cantidad) + 0.001 ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ Esta línea ya está en la fila {u.map((z) => z.fila).join(", ")}: revisa que no se compre dos veces</div> : null; })()}
+      {yaAntes > 0 && <div className="aviso-fuera" style={{ color: "var(--accent)" }}>ℹ La fila {filas(antesF)} ya pone {String(yaAntes).replace(".", ",")} para esta misma línea: aquí se cuenta solo lo que falta después de eso</div>}
       {(() => { const it = items.find((x) => x.clave === l.para); if (!it || !l.descripcion) return null; const pa = parecidoA(l.descripcion, it.nombre);
         return pa.comunes <= 1 && !pa.sustantivo ? <div className="aviso-fuera" style={{ color: "var(--warn)" }}>⚠ «{it.nombre}» no se parece a esta línea de la factura: revisa «Es para»</div> : null; })()}
       {String(l.para || "").startsWith("c") && <div className="complemento-elegido">★ COMPLEMENTO de «{complementos.find((x) => `c${x.k}` === l.para)?.nombre}»: se agrega a la venta sin precio para el cliente; su costo es de la venta.</div>}
@@ -624,14 +628,14 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         const modo = f === 1 && l.factor_modo !== "inv" && !(Number(l.factor) > 1) ? "uno" : inv ? "inv" : "dir";
         const nVal = modo === "inv" ? Number(nInv) || 2 : modo === "dir" ? Number(l.factor) || 2 : Number(l.factor_n) || 2;
         const itP = items.find((x) => x.clave === l.para) || items.find((x) => x.producto_id === l.producto.id);
-        const pide = itP ? Math.round((Number(itP.cantidad) - (Number(itP.recibido) || 0)) * 1000) / 1000 : null;
+        const pide = itP ? Math.max(0, Math.round((Number(itP.cantidad) - (Number(itP.recibido) || 0) - (itP.clave === l.para ? yaAntes : 0)) * 1000) / 1000) : null;
         const nf = (x) => String(Math.round(x * 1000) / 1000).replace(".", ",");
         const pu = (u || "unidad").toLowerCase();
         const opcion = (m, texto, cantR, precioR) => {
           const calza = pide != null && Math.abs(cantR - pide) < 0.001;
           return <label key={m} className={`opcion-unidad ${modo === m ? "elegida" : ""}`}>
             <input type="radio" name={`unid-${l.i}`} checked={modo === m} onChange={() => onChange(m === "uno" ? { factor_modo: "dir", factor: 1, factor_n: undefined } : m === "dir" ? { factor_modo: "dir", factor: nVal, factor_n: undefined } : { factor_modo: "inv", factor_n: nVal, factor: 1 / nVal })} />
-            <span>{texto}<div className="mini">→ entran <strong>{nf(cantR)} {pu}</strong> a <strong>{fmt(precioR)}</strong> c/u{pide != null && (calza ? <span style={{ color: "var(--success)" }}> · ✓ completa lo pedido ({nf(pide)})</span> : <span style={{ color: "var(--warn)" }}> · pediste {nf(pide)}</span>)}</div></span>
+            <span>{texto}<div className="mini">→ entran <strong>{nf(cantR)} {pu}</strong> a <strong>{fmt(precioR)}</strong> c/u{pide != null && (calza ? <span style={{ color: "var(--success)" }}> · ✓ completa lo pedido ({nf(pide)})</span> : <span style={{ color: "var(--warn)" }}> · {yaAntes > 0 ? `faltan ${nf(pide)} (después de la fila ${filas(antesF)})` : `pediste ${nf(pide)}`}</span>)}</div></span>
           </label>;
         };
         const inputN = (m) => <input className="qty-input" style={{ width: 50 }} type="number" min="1" step="any" value={modo === m ? (m === "inv" ? nInv : l.factor) : nVal}
@@ -649,10 +653,13 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         </div>; })()}
       {(() => { const it0 = items.find((x) => x.clave === l.para) || (l.producto && items.find((x) => x.producto_id === l.producto.id)); if (!it0) return null; const c = Math.round(cant * f * 1000) / 1000;
         // Lo que ya llegó en otra compra se descuenta: se compara con lo que falta
-        const it = it0.recibido > 0 && it0.recibido < it0.cantidad ? { ...it0, cantidad: Math.round((it0.cantidad - it0.recibido) * 1000) / 1000 } : it0;
+        const otras = it0.clave === l.para ? yaAntes : 0;
+        const it = (it0.recibido > 0 && it0.recibido < it0.cantidad) || otras > 0 ? { ...it0, cantidad: Math.max(0, Math.round((it0.cantidad - (it0.recibido < it0.cantidad ? Number(it0.recibido) || 0 : 0) - otras) * 1000) / 1000) } : it0;
+        const cubreDespues = it0.clave === l.para && c < it.cantidad && vienenDespues >= it.cantidad - c - 0.001;
         if (c < it.cantidad && !Number.isInteger(c) && c >= it.cantidad * 0.97) return <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({String(c).replace(".", ",")} de {it.cantidad}, por la presentación)</div>;
-        return c > it.cantidad ? <div style={{ color: "var(--warn)" }}>⚠ se compraron {c} {u.toLowerCase()}, se pidieron {it.cantidad}: lo que sobra es compra extra{onSobraInventario && <> <button className="btn btn-ghost btn-xs" title="Divide la línea: lo pedido queda en la venta y lo que sobra entra a 📦 Inventario con su costo" onClick={() => onSobraInventario(Math.round((c - it.cantidad) * 1000) / 1000, f)}>📦 Pasar {String(Math.round((c - it.cantidad) * 1000) / 1000).replace(".", ",")} a inventario</button></>}</div>
-          : c < it.cantidad ? <div style={{ color: "var(--warn)" }}>faltan {it.cantidad - c}: siguen "por comprar"</div> : <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({it.cantidad})</div>; })()}
+        return c > it.cantidad ? <div style={{ color: "var(--warn)" }}>⚠ se compraron {c} {u.toLowerCase()}, {otras > 0 ? `faltaban ${it.cantidad} (la fila ${filas(antesF)} ya puso ${String(otras).replace(".", ",")})` : `se pidieron ${it.cantidad}`}: sobran {Math.round((c - it.cantidad) * 1000) / 1000}, es compra extra{onSobraInventario && <> <button className="btn btn-ghost btn-xs" title="Divide la línea: lo pedido queda en la venta y lo que sobra entra a 📦 Inventario con su costo" onClick={() => onSobraInventario(Math.round((c - it.cantidad) * 1000) / 1000, f)}>📦 Pasar {String(Math.round((c - it.cantidad) * 1000) / 1000).replace(".", ",")} a inventario</button></>}</div>
+          : c < it.cantidad ? (cubreDespues ? <div style={{ color: "var(--success)" }}>✓ faltan {Math.round((it.cantidad - c) * 1000) / 1000}: los pone la fila {filas(despuesF)}</div>
+            : <div style={{ color: "var(--warn)" }}>faltan {Math.round((it.cantidad - c) * 1000) / 1000}: siguen "por comprar"</div>) : <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({it.cantidad})</div>; })()}
     </div>
   );
 }
