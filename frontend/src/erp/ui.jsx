@@ -859,7 +859,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
         tipo_documento: g.tipo_documento === "boleta" ? "boleta" : "factura", fecha: g.fecha, empresa: g.empresa || venta?.empresa || "", total,
         lineas: marcadas.map(([k, x]) => ({ indice: Number(k), cantidad: Number(x.cantidad), precio: Number(x.precio) })),
       } });
-      notify(`✓ ${r.numero}: ${marcadas.length} producto(s) de ${venta?.numero} quedan comprados${inicial.gasto_id ? " (el gasto pasó a compra)" : ""}`);
+      notify(`✓ ${r.numero}: ${marcadas.length} producto(s) de ${venta?.numero} quedan comprados${inicial.gasto_id ? " (el gasto pasó a compra)" : ""}${r.ordenes?.length ? ` · salen de ${r.ordenes.join(", ")}` : ""}`);
       onListo?.();
     } catch (e) { notify(e.message, "danger"); } finally { setGuardando(false); }
   };

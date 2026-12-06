@@ -754,10 +754,32 @@ const compraManual = handler(async (req, res) => {
       await registrar({ usuario, tabla: "gastos", registro_id: gasto.id, campo: "pasado_a_compra", antes: `${gasto.descripcion || ""} ${pesos(gasto.monto)}`, despues: o.numero, motivo: String(b.motivo || "Era material de la venta").slice(0, 300) }, t);
       await gasto.destroy({ transaction: t });
     }
-    await require("../models/HistorialVenta").anotar(venta, "paso", `${o.numero} ${ficha.nombre}: ${items.map((x) => `${x.it.cantidad} ${x.it.nombre}`).join(", ")}${gasto ? " (era un gasto)" : " (registro manual)"}`, req, t, b.motivo || null);
+    // Lo comprado sale de las órdenes pedidas (borrador) de esta venta, para que no quede pedido dos veces;
+    // una orden que queda vacía se descarta
+    const tocadas = [];
+    const { calcularTotales } = require("../services/erp");
+    const borrs = await OrdenCompra.findAll({ where: { venta_id: venta.id, estado: "borrador" }, transaction: t, lock: t.LOCK.UPDATE });
+    for (const { it } of items) {
+      let quitar = Number(it.cantidad);
+      for (const ob of borrs) {
+        if (quitar <= 0) break;
+        let cambio = false;
+        const its = (ob.items || []).map((x) => {
+          if (quitar <= 0 || Number(x.producto_id) !== Number(it.producto_id)) return x;
+          const usa = Math.min(quitar, Number(x.cantidad)); quitar -= usa; cambio = true;
+          return { ...x, cantidad: Math.round((Number(x.cantidad) - usa) * 1000) / 1000 };
+        }).filter((x) => Number(x.cantidad) > 0);
+        if (!cambio) continue;
+        await ob.update(its.length ? { items: its, ...calcularTotales(its) } : { items: its, ...calcularTotales(its), estado: "anulada", notas: `${ob.notas ? ob.notas + " · " : ""}Sin productos: se compró en ${o.numero}` }, { transaction: t });
+        ob.items = its; if (!its.length) ob.estado = "anulada";
+        if (!tocadas.includes(ob.numero)) tocadas.push(`${ob.numero}${its.length ? "" : " (descartada, quedó vacía)"}`);
+      }
+    }
+    await require("../models/HistorialVenta").anotar(venta, "paso", `${o.numero} ${ficha.nombre}: ${items.map((x) => `${x.it.cantidad} ${x.it.nombre}`).join(", ")}${gasto ? " (era un gasto)" : " (registro manual)"}${tocadas.length ? ` · sale de ${tocadas.join(", ")}` : ""}`, req, t, b.motivo || null);
+    o.tocadas = tocadas;
     return o;
   });
-  res.status(201).json({ ok: true, data: { numero: out.numero, id: out.id } });
+  res.status(201).json({ ok: true, data: { numero: out.numero, id: out.id, ordenes: out.tocadas || [] } });
 });
 
 module.exports = { compraManual, verRegistro, deshacerRegistro, leer, archivoPendiente, registrarFactura, registrarGasto, descargar, descargarGasto, precioDesdeFactura };
