@@ -92,6 +92,12 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
       els.forEach((el) => { el.classList.add("fila-destacada"); setTimeout(() => el.classList.remove("fila-destacada"), 3000); });
     }, 150);
   };
+  // Ir a una orden borrador en el paso ②, ya elegida (para subir factura, modificar, descartar o "ya se compró")
+  const resolverOrden = (o) => {
+    const ks = lineas.filter((l) => (l.compras || []).some((c) => c.id === o.id && c.estado === "borrador")).map((l) => l.indice);
+    setVerGrupoRaw("pedido"); setSel(new Set(ks));
+    irA(ks.map((k) => `linea-${k}`));
+  };
   const porRevisar = [...revision.values()].filter((a) => a.some((x) => x.tipo === "repetida" || x.tipo === "misma_factura" || x.tipo === "mismo_monto")).length;
 
   const ejecutar = async (fn, ok) => {
@@ -255,10 +261,14 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
             ["pedido", "② Órdenes creadas", n.pedido, "Órdenes enviadas esperando la factura: súbela cuando llegue el material."],
             ["comprado", "③ Comprado", n.comprado, "Material recibido o de bodega: revisa y corrige si algo no calza."]];
           const actual = paso;
+          // % de avance: lo que pide la venta (según costo) que ya llegó o sale de bodega
+          const av = (() => { let tot = 0, ok = 0; for (const l of lineas) { const c = Number(l.cantidad) || 0; if (!(c > 0)) continue; const w = Math.max(1, Number(l.compra_unit) || 0) * c;
+            const cub = ["comprado", "stock"].includes(l.estado) ? c : Math.min(c, (Number(l.recibido) || 0) + (Number(l.stock) || 0)); tot += w; ok += w * (cub / c); } return tot ? Math.floor((ok / tot) * 100) : 0; })();
           return <div className="pasos-cuadro">
             <div className="pasos-barra">
               {pasos.map(([v, t, c], k) => <button key={v} className={`paso ${actual === v ? "activo" : ""} ${c === 0 ? "vacio" : ""}`} onClick={() => setVerGrupo(v)}>{t} <span className="paso-n">{c}</span>{k < 2 && <span className="paso-flecha">→</span>}</button>)}
               {totales.todo_comprado && <span className="paso fin">✓ Material listo</span>}
+              <span className="avance-compras" title="Avance de compras: lo que pide la venta (según su costo) que ya llegó o sale de bodega">Compras {av}%<span className="avance-barra"><i style={{ width: `${av}%` }} /></span></span>
               <button className={`paso todo ${actual === "" ? "activo" : ""}`} onClick={() => setVerGrupo("")}>Todo {lineas.length}</button>
               {n.sobra > 0 && <button className="paso alerta" onClick={() => setVerGrupo("comprado")}>⚠ Sobra {n.sobra}</button>}
             </div>
@@ -267,7 +277,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
         })()}
         {porRevisar > 0 && <div className="aviso" style={{ margin: "6px 0", color: "var(--danger)" }}>⚠ {porRevisar} compra(s) para revisar: factura repetida, mismos productos o mismo monto en dos compras. <button className="btn btn-ghost btn-xs" style={{ marginLeft: 6 }} onClick={() => irA([...revision.entries()].filter(([, a]) => a.some((x) => ["repetida", "misma_factura", "mismo_monto"].includes(x.tipo))).map(([id]) => `compra-${id}`))}>👁 Ver y resolver</button></div>}
         {(() => { const viejos = ordenes.filter((o) => o.estado === "borrador" && diasDesde(o.fecha || o.createdAt) >= 3);
-          return !soloVer && viejos.length > 0 && <div className="aviso" style={{ margin: "6px 0" }}>⏳ {viejos.length === 1 ? "Compra en borrador" : `${viejos.length} compras en borrador`} hace días: {viejos.map((o) => <button key={o.id} className="link" onClick={() => verCompra(o.id)}>{o.numero} {o.proveedor_nombre} ({diasDesde(o.fecha || o.createdAt)} días)</button>).reduce((a, b) => [a, ", ", b])}. ¿Se pidió, se compró en otro lado o se descarta?</div>; })()}
+          return !soloVer && viejos.length > 0 && <div className="aviso" style={{ margin: "6px 0" }}>⏳ {viejos.length === 1 ? "Compra en borrador" : `${viejos.length} compras en borrador`} hace días: {viejos.map((o) => <span key={o.id} style={{ whiteSpace: "nowrap" }}><button className="link" title="Ver la compra" onClick={() => verCompra(o.id)}>{o.numero} {o.proveedor_nombre} ({diasDesde(o.fecha || o.createdAt)} días)</button>
+            {" "}<button className="btn btn-ghost btn-xs" title="Va al paso ② con esta orden elegida: Subir factura, Modificar, Descartar o Ya se compró en otra factura" onClick={() => resolverOrden(o)}>👁 Resolver</button></span>).reduce((a, b) => [a, " · ", b])}. ¿Se pidió, se compró en otro lado o se descarta?</div>; })()}
         {venta.orden_compra_cliente && <div className="mini">OC del cliente: <strong>{venta.orden_compra_cliente}</strong></div>}
 
         {!soloVer && totales.todo_comprado && ["registrada", "aceptada"].includes(venta.etapa) && (

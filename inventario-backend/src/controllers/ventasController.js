@@ -160,7 +160,7 @@ const getVentas = handler(async (req, res) => {
   const data = await Venta.findAll({ where, order: [["id", "DESC"]] });
   // Órdenes de compra de cada venta: cuántas hay y cuántas llegaron (para saber qué falta comprar o recibir)
   const ocs = data.length ? await OrdenCompra.findAll({
-    where: { estado: { [Op.ne]: "anulada" }, venta_id: data.map((v) => v.id) }, attributes: ["venta_id", "estado"], raw: true,
+    where: { estado: { [Op.ne]: "anulada" }, venta_id: data.map((v) => v.id) }, attributes: ["venta_id", "estado", "items"], raw: true,
   }) : [];
   const compras = new Map();
   for (const o of ocs) {
@@ -172,7 +172,9 @@ const getVentas = handler(async (req, res) => {
   const completas = new Set((await require("../services/cuadroCompra").materialCompleto(data.filter((v) => ["registrada", "aceptada"].includes(v.etapa) && compras.has(v.id)).map((v) => v.id)).catch(() => [])).map((x) => x.id));
   const faltanL = new Map((await require("../services/cuadroCompra").listasConFaltantes(data.filter((v) => v.etapa === "lista").map((v) => v.id)).catch(() => [])).map((x) => [x.id, x.faltan]));
   res.json({ ok: true, data: data.map((v) => {
-    const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id), ...(faltanL.has(v.id) ? { faltan_compras: faltanL.get(v.id) } : {}) };
+    const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id), ...(faltanL.has(v.id) ? { faltan_compras: faltanL.get(v.id) } : {}),
+      // % de avance de compras (solo mientras se compra)
+      ...(["registrada", "aceptada", "lista"].includes(v.etapa) ? { avance: require("../services/cuadroCompra").avanceCompras(v.items, ocs.filter((o) => o.venta_id === v.id)) } : {}) };
     return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null };
   }) });
 });
@@ -222,14 +224,15 @@ const getVenta = handler(async (req, res) => {
   // Márgenes y utilidad son de Finanzas (gerencia)
   if (extra.resumen && !esAdmin(req)) extra = { ...extra, resumen: undefined, gastos: [] };
   const facturas = await Factura.findAll({ where: { venta_id: venta.id }, order: [["fecha", "ASC"], ["id", "ASC"]] });
-  const ocs = await OrdenCompra.findAll({ where: { venta_id: venta.id, estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "proveedor_nombre", "estado"], raw: true });
+  const ocsItems = await OrdenCompra.findAll({ where: { venta_id: venta.id, estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "proveedor_nombre", "estado", "items"], raw: true });
+  const ocs = ocsItems.map(({ items, ...o }) => o); // eslint-disable-line no-unused-vars
   const historial = await HistorialVenta.findAll({ where: { venta_id: venta.id }, order: [["createdAt", "ASC"], ["id", "ASC"]], attributes: ["id", "tipo", "texto", "motivo", "por", "createdAt"], raw: true });
   const respaldo = (await require("../services/respaldoVenta").respaldos([venta])).get(venta.id);
   const DocumentoVenta = require("../models/DocumentoVenta");
   const documentos = await DocumentoVenta.findAll({ where: { venta_id: venta.id }, attributes: ["id", "tipo", "folio", "fecha", "monto", "nombre_archivo", "createdAt", "creado_por", "recepcionada", "recibido_por", "recepcion_fecha", "recepcion_lugar"], order: [["id", "ASC"]] });
   // Ficha de cierre: se guarda una vez, cuando la venta queda completada (entregada, facturada y pagada)
   if (respaldo?.completada && !venta.cierre) await venta.update({ cierre: await fichaCierre(venta, pagos) }).catch(() => {});
-  res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs, material_completo: ["registrada", "aceptada"].includes(venta.etapa) ? (await require("../services/cuadroCompra").materialCompleto([venta.id]).catch(() => [])).length > 0 : undefined,
+  res.json({ ok: true, data: { ...verVenta(req, venta), pagos, facturas, historial, respaldo, documentos, compras: { ordenes: ocs.length, recibidas: ocs.filter((o) => o.estado === "recibida").length, detalle: ocs, avance: require("../services/cuadroCompra").avanceCompras(venta.items, ocsItems), material_completo: ["registrada", "aceptada"].includes(venta.etapa) ? (await require("../services/cuadroCompra").materialCompleto([venta.id]).catch(() => [])).length > 0 : undefined,
     faltan_compras: venta.etapa === "lista" ? (await require("../services/cuadroCompra").listasConFaltantes([venta.id]).catch(() => []))[0]?.faltan : undefined }, ...extra } });
 });
 

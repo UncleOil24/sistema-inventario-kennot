@@ -77,10 +77,11 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
       {abrirCuadro && <button className="btn btn-ghost" onClick={abrirCuadro}>Cuadro de compra</button>}</div>;
   } else if (venta.etapa === "aceptada") {
     texto = !c.ordenes ? "Falta generar las órdenes de compra." : c.recibidas >= c.ordenes && !c.material_completo
-      ? `Compras recibidas: ${c.recibidas} de ${c.ordenes}, pero faltan productos por comprar (sin orden o que no vinieron). Revísalos en el cuadro de compra.`
-      : `Compras recibidas: ${c.recibidas} de ${c.ordenes}. Cuando llegue todo se confirma desde el cuadro de compra.`;
+      ? `Compras al ${c.avance?.pct ?? 0}% · órdenes recibidas: ${c.recibidas} de ${c.ordenes}, pero faltan productos por comprar (sin orden o que no vinieron). Revísalos en el cuadro de compra.`
+      : `Compras al ${c.avance?.pct ?? 0}% · órdenes recibidas: ${c.recibidas} de ${c.ordenes}. Cuando llegue todo se confirma desde el cuadro de compra.`;
     cuerpo = <>
-      {c.ordenes > 0 && <div className="accion-barra"><span style={{ width: `${Math.round((c.recibidas / c.ordenes) * 100)}%` }} /></div>}
+      {c.ordenes > 0 && <div className="accion-barra" title="Avance de compras: lo que ya llegó o sale de bodega, según el costo de cada producto"><span style={{ width: `${c.avance ? c.avance.pct : Math.round((c.recibidas / c.ordenes) * 100)}%` }} /></div>}
+      {c.avance && <div className="mini">{c.avance.compradas} de {c.avance.lineas} productos completos</div>}
       {abrirCuadro && <div className="accion-botones"><button className="btn btn-primary" onClick={abrirCuadro}>Abrir cuadro de compra</button></div>}
     </>;
   } else if (venta.etapa === "lista") {

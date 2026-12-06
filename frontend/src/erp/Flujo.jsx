@@ -105,7 +105,7 @@ export function Facturacion({ notify, esAdmin, verVenta, abrirId, onAbierta }) {
       {vista === "compra" && <>
         <div className="mini" style={{ marginBottom: 10 }}>Ventas que Operativo todavía está comprando. Pasan a "Por facturar" cuando confirme que llegaron los productos.</div>
         <TablaVentas ventas={enCompra} onAbrir={setAbierta} boton="Ver" vacio="// ninguna en compra"
-          columnas={[["Compras", (v) => <span className="mini">{!v.compras?.ordenes ? "sin órdenes aún" : `${v.compras.recibidas}/${v.compras.ordenes} recibidas`}</span>], ["Total", (v) => <span className="price-cell">{fmt(v.total)}</span>]]} />
+          columnas={[["Compras", (v) => <span className="mini">{!v.compras?.ordenes ? "sin órdenes aún" : `${v.compras.avance ? `${v.compras.avance.pct}% comprado · ` : ""}${v.compras.recibidas}/${v.compras.ordenes} recibidas`}</span>], ["Total", (v) => <span className="price-cell">{fmt(v.total)}</span>]]} />
       </>}
       {vista === "emitidas" && (
         <div className="table-wrap">
