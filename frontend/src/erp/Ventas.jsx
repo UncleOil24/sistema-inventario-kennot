@@ -161,7 +161,10 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                   <tr key={v.id} className={v.estado === "anulada" ? "fila-anulada" : ""}>
                     <td className="td-titulo"><div className="venta-titulo" style={{ fontSize: 14 }}><span className={v.estado === "anulada" ? "tachado" : ""}>{v.numero} · {v.cliente_nombre || "Sin cliente"}</span></div>
                       <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div>
-                      {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}</td>
+                      {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}
+                      {modo === "finanzas" && v.valores && <div className={`vcu ${v.valores.estimado ? "estimado" : ""}`} title={v.valores.estimado ? "Estimado: la compra aún no termina" : "Real"}>
+                        <span>venta <b>{fmt(v.valores.vendido)}</b></span><span>costo <b>{fmt(v.valores.costo + v.valores.gastos)}</b></span>
+                        <span>utilidad <b style={{ color: v.valores.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(v.valores.utilidad)} ({String(v.valores.pct).replace(".", ",")}%)</b>{v.valores.estimado ? " est." : ""}</span></div>}</td>
                     <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{modo === "finanzas" && <div className="fecha-bajo">venta {fecha(v.fecha)}</div>}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
                     <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : modo === "finanzas" ? <EstadoConFechas v={v} /> : <EstadoVenta v={v} />}{modo === "finanzas" && v.factorizada && <span className="badge-factoring" title="Factura cedida a factoring">🏦 Factorizada · {v.factorizada}</span>}</td>
                     <td className="price-cell">{fmt(v.total)}</td>

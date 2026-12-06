@@ -165,9 +165,12 @@ const styles = `
   .ff-valores.estimado > div { border-style: dashed; } .ff-valores .ff-utilidad { border-width: 2px; }
   .ff-nota-est { margin: 0 0 8px; color: #8a5a00; }
   .ff-fechas { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin: 8px 0 12px; }
-  .ff-fechas > div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); opacity: .6; }
+  .ff-fechas > div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .ff-fechas > div:not(.ok):not(.ff-dias) > b { color: var(--text3); }
   .ff-fechas > div.ok, .ff-fechas .ff-dias { opacity: 1; } .ff-fechas span { font-size: 10.5px; text-transform: uppercase; color: var(--text3); font-family: var(--mono); }
   .ff-fechas b { font-size: 13px; } .ff-fechas em { font-style: normal; font-size: 10.5px; color: var(--text3); }
+  .ff-docs { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; }
+  .ff-doc { text-align: left; } .ff-add { color: var(--accent); opacity: .8; } .ff-fechas > div:not(.ok) .ff-docs { opacity: 1; }
   .ff-dias { background: rgba(var(--accent-rgb), .08); }
   .ff-cobro { border: 2px solid rgba(var(--accent-rgb), .35); }
   .ff-solicitud { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
@@ -180,6 +183,8 @@ const styles = `
   .ff-accion { font-size: 14px !important; padding: 12px 20px !important; border-radius: 8px; letter-spacing: .04em; }
   .btn-factoring { background: rgba(108, 60, 200, .12); color: #4b2a9a; border: 1px solid rgba(108, 60, 200, .45); }
   .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
+  .vcu { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
+  .vcu.estimado { font-style: italic; }
   .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
   .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }

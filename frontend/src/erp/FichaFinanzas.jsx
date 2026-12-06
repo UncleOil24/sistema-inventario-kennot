@@ -2,9 +2,11 @@
 // los números (vendido, comprado, gastos, utilidad real o estimada), el cobro (factoring incluido), las compras
 // con sus avisos, las solicitudes de las otras áreas y los documentos pendientes. Sin productos ni pasos de entrega.
 import { useState, useEffect, useCallback } from "react";
-import { api, fmt, fecha, TIPOS_GASTO } from "./lib";
+import { api, fmt, fecha, TIPOS_GASTO, subirArchivo } from "./lib";
 import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado, pedirTexto } from "./ui";
 import { DetalleOrden } from "./Compras";
+import { verArchivo } from "./Visor";
+import { SubirSII } from "./SII";
 
 const ETAPA = { registrada: "Nueva", aceptada: "En compra", lista: "Material listo", despachada: "Despachada", entregada: "Entregada" };
 
@@ -15,7 +17,8 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const [enviando, setEnviando] = useState(false);
   const [compra, setCompra] = useState(null);
   const [conAnuladas, setConAnuladas] = useState(false);
-  const [factoring, setFactoring] = useState(null); // { entidad, comision, monto, fecha } // compra abierta encima de la ficha: al cerrarla se vuelve aquí
+  const [factoring, setFactoring] = useState(null);
+  const [subir, setSubir] = useState(null); // documento a adjuntar (factura, guía, recepción): mismo flujo que Comercial/Operativo // { entidad, comision, monto, fecha } // compra abierta encima de la ficha: al cerrarla se vuelve aquí
   const verCompra = async (id) => { try { setCompra(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
   const okRevisado = (a) => hecho(() => api(`/ventas/${ventaId}/avisos`, { method: "POST", body: { clave: a.clave, motivo: `OK revisado: ${a.texto}`.slice(0, 200) } }), "✓ Aviso revisado");
   const cargar = useCallback(async () => {
@@ -43,7 +46,6 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const avisos = [...d.avisos, ...d.avisos_compras.map((a) => ({ ...a, nivel: "warn" })), ...d.avisos_gastos.map((a) => ({ ...a, nivel: "warn" }))];
   const est = x.estimado;
   const factorizada = d.cobros.find((p) => p.medio === "factoring");
-  const pasos = [["Venta", f.venta], ["Factura", f.factura], ["Salida", f.salida], ["Entrega", f.entrega], ["Pago", f.pago]];
 
   return (
     <Modal titulo={`// ${v.numero} · ${v.cliente || "Sin cliente"}`} onClose={onClose} ancho={1000}
@@ -82,11 +84,26 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       </div>
       {est && <div className="mini ff-nota-est">⏳ En ejecución: el costo y la utilidad son <b>estimados</b> (lo comprado + lo pedido + lo que falta comprar según lo cotizado). Se vuelven reales cuando llega todo.</div>}
 
-      {/* Tiempos */}
-      <div className="ff-fechas">
-        {pasos.map(([t, fe]) => <div key={t} className={fe ? "ok" : ""}><span>{t}</span><b>{fe ? fecha(fe) : "—"}</b></div>)}
-        <div className="ff-dias"><span>{d.dias.terminada ? "Ejecución" : "Lleva"}</span><b>{d.dias.ejecucion ?? 0} día(s)</b><em>{d.dias.terminada ? "de la venta al pago" : "desde la venta"}</em></div>
-      </div>
+      {/* Tiempos y documentos: cada paso con su fecha, sus documentos (ver) y adjuntar; lo mismo que ven Comercial y Operativo */}
+      {(() => {
+        const docs = d.documentos || [];
+        const NOM = { oc: "OC cliente", factura: "Factura", cedible: "Cedible", guia: "Guía", guia_recepcion: "Guía recepcionada", recepcion: "Acta recepción", nota_credito: "NC", otro: "Otro", otro_respaldo: "Respaldo" };
+        const ver = (lista, k) => verArchivo(lista.map((x) => ({ path: `/ventas/${v.id}/documentos/${x.id}`, nombre: x.nombre_archivo, titulo: `${NOM[x.tipo] || x.tipo}${x.folio ? ` N° ${x.folio}` : ""} · ${v.numero}` })), k);
+        const linksDe = (tipos) => { const xs = docs.filter((x) => tipos.includes(x.tipo)); return xs.map((x, k) => <button key={x.id} className="link mini ff-doc" onClick={() => ver(xs, k)}>📄 {NOM[x.tipo] || x.tipo}{x.folio ? ` ${x.folio}` : ""}</button>); };
+        const adjuntarOC = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "application/pdf,image/*"; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await subirArchivo(`/ventas/${v.id}/oc`, f); notify("✓ OC del cliente adjuntada"); cargar(); onCambio?.(); } catch (e) { notify(e.message, "danger"); } }; i.click(); };
+        const cajas = [
+          ["Venta", f.venta, <>{v.cotizacion_id && <button className="link mini ff-doc" onClick={() => verArchivo(`/cotizaciones/${v.cotizacion_id}/pdf?ver=1`, `Cotización ${v.numero}.pdf`)}>📄 Cotización</button>}{linksDe(["oc"])}
+            {!docs.some((x) => x.tipo === "oc") && <button className="link mini ff-add" onClick={adjuntarOC}>＋ adjuntar OC</button>}</>],
+          ["Factura", f.factura, <>{linksDe(["factura", "cedible", "nota_credito"])}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "factura" })}>＋ adjuntar</button></>],
+          ["Salida", f.salida, <>{linksDe(["guia"])}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia" })}>＋ guía</button></>],
+          ["Entrega", f.entrega, <>{linksDe(["guia_recepcion", "recepcion"])}{docs.filter((x) => x.tipo === "cedible" && x.recepcionada).length ? <span className="mini" style={{ color: "var(--success)" }}>✓ cedible firmada</span> : null}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia", recepcionada: true })}>＋ recepción</button></>],
+          ["Pago", f.pago, <>{linksDe(["otro_respaldo", "otro"])}</>],
+        ];
+        return <div className="ff-fechas">
+          {cajas.map(([t, fe, extra]) => <div key={t} className={fe ? "ok" : ""}><span>{t}</span><b>{fe ? fecha(fe) : "—"}</b><div className="ff-docs">{extra}</div></div>)}
+          <div className="ff-dias"><span>{d.dias.terminada ? "Ejecución" : "Lleva"}</span><b>{d.dias.ejecucion ?? 0} día(s)</b><em>{d.dias.terminada ? "de la venta al pago" : "desde la venta"}</em></div>
+        </div>;
+      })()}
 
       {/* Cobro */}
       <div className="panel ff-cobro">
@@ -141,6 +158,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
           <button className="btn btn-ghost btn-sm" disabled={enviando || !(Number(gasto.monto) > 0)} onClick={agregarGasto}>+ Agregar gasto</button>
         </div>
       </div>
+      {subir && <SubirSII venta={{ id: v.id, numero: v.numero, empresa: v.empresa }} notify={notify} inicial={subir} onClose={() => setSubir(null)} onHecho={() => { setSubir(null); cargar(); onCambio?.(); }} />}
       {factoring && <Modal titulo={`// Factoring · ${v.numero}`} onClose={() => setFactoring(null)} ancho={560}
         footer={<><button className="btn btn-ghost" onClick={() => setFactoring(null)}>Cancelar</button>
           <button className="btn btn-primary" disabled={enviando || !factoring.entidad.trim() || !(Number(factoring.comision) > 0)} onClick={() => {

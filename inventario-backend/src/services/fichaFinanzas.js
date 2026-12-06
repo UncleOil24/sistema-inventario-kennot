@@ -76,6 +76,8 @@ async function fichaFinanzas(ventaId) {
     require("./respaldoVenta").respaldos([v]),
   ]);
   const respaldo = respaldoMap.get(v.id) || {};
+  // Documentos de la venta (OC del cliente, facturas, guías, recepciones…): se ven y se adjuntan desde la ficha
+  const documentos = await require("../models/DocumentoVenta").findAll({ where: { venta_id: v.id }, attributes: ["id", "tipo", "folio", "fecha", "nombre_archivo", "recepcionada", "recepcion_fecha"], order: [["id", "ASC"]], raw: true });
   const valores = (await valoresVentas([v]))[v.id];
   const activas = ordenes.filter((o) => o.estado !== "anulada");
   const cc = require("./cuadroCompra");
@@ -152,7 +154,8 @@ async function fichaFinanzas(ventaId) {
   return {
     venta: { id: v.id, numero: v.numero, cliente: v.cliente_nombre, empresa: v.empresa, fecha: v.fecha, etapa: v.etapa, estado: v.estado, estado_pago: v.estado_pago,
       estado_factura: v.estado_factura, total: Math.round(Number(v.total)), nc_total: Math.round(Number(v.nc_total || 0)), monto_pagado: Math.round(Number(v.monto_pagado || 0)), saldo: Math.round(saldo),
-      orden_compra_cliente: v.orden_compra_cliente, id_solicitud: v.id_solicitud, nombre: v.nombre_cotizacion || v.descripcion || null },
+      orden_compra_cliente: v.orden_compra_cliente, id_solicitud: v.id_solicitud, cotizacion_id: v.cotizacion_id || null, items: (v.items || []).length },
+    documentos,
     en_que_esta: enQueEsta(v, valores, avance, saldo, hoy), avance, valores, fechas,
     dias: { ejecucion: diasEntre(v.fecha, fin), terminada: !!fechas.pago, vence_en: saldo > 0.5 ? d : null },
     cobros: pagosJ, facturas: facturas.map((f) => ({ numero: f.numero, fecha: f.fecha, monto: Math.round(Number(f.monto)), tipo: f.tipo })),

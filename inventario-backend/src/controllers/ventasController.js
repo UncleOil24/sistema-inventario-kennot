@@ -174,6 +174,8 @@ const getVentas = handler(async (req, res) => {
   const fechaPago = new Map(ultPagos.map((x) => [x.venta_id, x.fecha]));
   const [primFact] = data.length ? await sequelize.query("SELECT venta_id, MIN(fecha) AS fecha FROM facturas WHERE tipo <> 'nota_credito' AND venta_id IN (:ids) GROUP BY venta_id", { replacements: { ids: data.map((v) => v.id) } }) : [[]];
   const fechaFact = new Map(primFact.map((x) => [x.venta_id, x.fecha]));
+  // Gerencia: venta, costo (real o estimado), gastos y utilidad de cada venta, para comparar desde la lista
+  const valores = esAdmin(req) ? await require("../services/fichaFinanzas").valoresVentas(data.filter((v) => v.estado !== "anulada")).catch(() => ({})) : {};
   const [fact] = data.length ? await sequelize.query("SELECT DISTINCT venta_id, factoring_entidad FROM pagos WHERE medio = 'factoring' AND venta_id IN (:ids)", { replacements: { ids: data.map((v) => v.id) } }) : [[]];
   const factorizada = new Map(fact.map((x) => [x.venta_id, x.factoring_entidad || "factoring"]));
   const completas = new Set((await require("../services/cuadroCompra").materialCompleto(data.filter((v) => ["registrada", "aceptada"].includes(v.etapa) && compras.has(v.id)).map((v) => v.id)).catch(() => [])).map((x) => x.id));
@@ -182,7 +184,7 @@ const getVentas = handler(async (req, res) => {
     const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id), ...(faltanL.has(v.id) ? { faltan_compras: faltanL.get(v.id) } : {}),
       // % de avance de compras (solo mientras se compra)
       ...(["registrada", "aceptada", "lista"].includes(v.etapa) ? { avance: require("../services/cuadroCompra").avanceCompras(v.items, ocs.filter((o) => o.venta_id === v.id)) } : {}) };
-    return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null, fecha_pago: fechaPago.get(v.id) || null, fecha_factura: fechaFact.get(v.id) || null, factorizada: esAdmin(req) ? factorizada.get(v.id) || null : undefined };
+    return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null, fecha_pago: fechaPago.get(v.id) || null, fecha_factura: fechaFact.get(v.id) || null, valores: valores[v.id] || undefined, factorizada: esAdmin(req) ? factorizada.get(v.id) || null : undefined };
   }) });
 });
 
