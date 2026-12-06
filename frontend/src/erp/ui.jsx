@@ -616,16 +616,32 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         const sm = l.envase_auto || l.envase_ok ? null : sugerenciaMedida(l, productos.find((x) => x.id === l.producto.id) || l.producto);
         const usarMedida = () => onChange({ factor_modo: "inv", factor_n: sm.n, factor: 1 / sm.n });
         const precioU = Math.round((Number(l.precio_neto) || 0) / f);
-        return <div style={{ marginTop: 3 }}>
-          <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-            {inv
-              ? <><input className="qty-input" style={{ width: 60 }} type="number" min="1" step="any" value={nInv} onChange={(e) => { const n = Number(e.target.value); onChange({ factor_modo: "inv", factor_n: e.target.value, factor: n > 0 ? 1 / n : 1 }); }} /> de la factura = 1 {u || "un"}</>
-              : <>1 de la factura = <input className="qty-input" style={{ width: 60 }} type="number" min="0.01" step="any" value={l.factor ?? 1} onChange={(e) => onChange({ factor_modo: "dir", factor: e.target.value })} /> {u || "un"}</>}
-            <button className="link mini" title="Cambiar el sentido de la equivalencia" onClick={() => onChange(inv ? { factor_modo: "dir", factor: 1, factor_n: undefined } : { factor_modo: "inv", factor_n: "", factor: 1 })}>⇄ {inv ? "1 de la factura = varios" : "varios de la factura = 1"}</button>
-          </div>
+        // "¿Cómo viene en la factura?": tres opciones en palabras, cada una con su resultado (cantidad, precio por unidad
+        // del catálogo y si completa lo pedido), para no confundir "1 de la factura = 2" con "2 de la factura = 1".
+        const modo = f === 1 && l.factor_modo !== "inv" && !(Number(l.factor) > 1) ? "uno" : inv ? "inv" : "dir";
+        const nVal = modo === "inv" ? Number(nInv) || 2 : modo === "dir" ? Number(l.factor) || 2 : Number(l.factor_n) || 2;
+        const itP = items.find((x) => x.clave === l.para) || items.find((x) => x.producto_id === l.producto.id);
+        const pide = itP ? Math.round((Number(itP.cantidad) - (Number(itP.recibido) || 0)) * 1000) / 1000 : null;
+        const nf = (x) => String(Math.round(x * 1000) / 1000).replace(".", ",");
+        const pu = (u || "unidad").toLowerCase();
+        const opcion = (m, texto, cantR, precioR) => {
+          const calza = pide != null && Math.abs(cantR - pide) < 0.001;
+          return <label key={m} className={`opcion-unidad ${modo === m ? "elegida" : ""}`}>
+            <input type="radio" name={`unid-${l.i}`} checked={modo === m} onChange={() => onChange(m === "uno" ? { factor_modo: "dir", factor: 1, factor_n: undefined } : m === "dir" ? { factor_modo: "dir", factor: nVal, factor_n: undefined } : { factor_modo: "inv", factor_n: nVal, factor: 1 / nVal })} />
+            <span>{texto}<div className="mini">→ entran <strong>{nf(cantR)} {pu}</strong> a <strong>{fmt(precioR)}</strong> c/u{pide != null && (calza ? <span style={{ color: "var(--success)" }}> · ✓ completa lo pedido ({nf(pide)})</span> : <span style={{ color: "var(--warn)" }}> · pediste {nf(pide)}</span>)}</div></span>
+          </label>;
+        };
+        const inputN = (m) => <input className="qty-input" style={{ width: 50 }} type="number" min="1" step="any" value={modo === m ? (m === "inv" ? nInv : l.factor) : nVal}
+          onClick={(e) => e.stopPropagation()} onChange={(e) => { const n = Number(e.target.value); onChange(m === "inv" ? { factor_modo: "inv", factor_n: e.target.value, factor: n > 0 ? 1 / n : 1 } : { factor_modo: "dir", factor: e.target.value }); }} />;
+        const pn = Number(l.precio_neto) || 0;
+        return <div className="como-viene">
+          <div className="mini"><strong>¿Cómo viene en la factura?</strong> ({nf(cant)} a {fmt(pn)} c/u · el catálogo lo cuenta en {pu})</div>
+          {opcion("uno", <>Igual que el catálogo: 1 de la factura = 1 {pu}</>, cant, pn)}
+          {opcion("dir", <>Cada una de la factura trae {inputN("dir")} {pu} <span className="mini">(ej. 1 pack = 12 cintas)</span></>, cant * nVal, Math.round(pn / nVal))}
+          {opcion("inv", <>Se necesitan {inputN("inv")} de la factura para 1 {pu} <span className="mini">(ej. 2 pomeles = 1 par)</span></>, cant / nVal, Math.round(pn * nVal))}
+          {modo !== "uno" && <div className="como-viene-total">Entran: {nf(cant * f)} {pu} · {fmt(precioU)} c/u · {fmt(Math.round(cant * pn))}</div>}
           {f === 1 && sm && <button className="btn btn-sm btn-gestionar" style={{ marginTop: 4, whiteSpace: "normal", textAlign: "left", maxWidth: "100%" }} onClick={usarMedida}>usar: {sm.n} {sm.u === "M" ? "metros" : sm.u === "KG" ? "kilos" : sm.u === "L" ? "litros" : "unidades"} de la factura = 1 «{l.producto.nombre.slice(0, 40)}»</button>}
           {f === 1 && s && !sm && !l.envase_auto && !l.envase_ok && <button className="link" onClick={() => onChange({ factor_modo: "dir", factor: s.factor })}>usar × {String(s.factor).replace(".", ",")} ({String(s.factor).replace(".", ",")} {s.unidad} según la descripción)</button>}
-          {f !== 1 && <div><strong style={{ color: "var(--accent)" }}>{String(cant).replace(".", ",")} de la factura = {String(Math.round(cant * f * 1000) / 1000).replace(".", ",")} {u} · {fmt(Number(l.precio_neto) || 0)} c/u → <span style={{ fontSize: "1.1em" }}>{fmt(precioU)} por {u.toLowerCase() || "unidad"}</span></strong></div>}
           {l.aprendido && <span title="Lo recordó de una factura anterior de este proveedor">· aprendido</span>}
         </div>; })()}
       {(() => { const it0 = items.find((x) => x.clave === l.para) || (l.producto && items.find((x) => x.producto_id === l.producto.id)); if (!it0) return null; const c = Math.round(cant * f * 1000) / 1000;
