@@ -599,6 +599,7 @@ const registrarFactura = handler(async (req, res) => {
       const g = await Gasto.findByPk(b.gasto_id, { transaction: t });
       if (g) {
         await registrar({ usuario, tabla: "gastos", registro_id: g.id, campo: "pasado_a_compra", antes: `${g.descripcion || ""} ${pesos(g.monto)}`, despues: orden.numero, motivo: "Era compra de materiales" }, t);
+        await require("../models/DocumentoBandeja").update({ gasto_id: null, orden_id: orden.id }, { where: { gasto_id: g.id }, transaction: t });
         await g.destroy({ transaction: t });
       }
     }
@@ -608,6 +609,12 @@ const registrarFactura = handler(async (req, res) => {
     if (archivo) {
       for (const o of [orden, ...otras]) await DocumentoCompra.create({ orden_id: o.id, folio, fecha, monto: total, nombre_archivo: archivo.nombre, mime: archivo.mime, datos: archivo.buf, creado_por: usuario }, { transaction: t });
       pendientes.delete(b.archivo_token);
+    }
+    // Lo que ya llegó sale de las órdenes pedidas (borrador) de cada venta tocada: nada queda pedido dos veces
+    const { reconciliarPedidos } = require("../services/reconciliar");
+    for (const vid of new Set([orden, ...otras].map((o) => o?.venta_id).filter(Boolean))) {
+      const tc = await reconciliarPedidos(vid, t, `se compró en ${orden.numero} (${doc})`);
+      for (const n of tc) (resumen.compras_ajustadas = resumen.compras_ajustadas || []).push({ numero: n.split(" ")[0], anulada: /descartada/.test(n) });
     }
     await fotoRegistro();
     return { orden, resumen };
@@ -751,30 +758,13 @@ const compraManual = handler(async (req, res) => {
     }
     if (gasto) {
       await DocumentoCompra.update({ gasto_id: null, orden_id: o.id }, { where: { gasto_id: gasto.id }, transaction: t });
+      // El documento de 📥 Documentos que había quedado como ese gasto ahora apunta a la compra
+      await require("../models/DocumentoBandeja").update({ gasto_id: null, orden_id: o.id }, { where: { gasto_id: gasto.id }, transaction: t });
       await registrar({ usuario, tabla: "gastos", registro_id: gasto.id, campo: "pasado_a_compra", antes: `${gasto.descripcion || ""} ${pesos(gasto.monto)}`, despues: o.numero, motivo: String(b.motivo || "Era material de la venta").slice(0, 300) }, t);
       await gasto.destroy({ transaction: t });
     }
-    // Lo comprado sale de las órdenes pedidas (borrador) de esta venta, para que no quede pedido dos veces;
-    // una orden que queda vacía se descarta
-    const tocadas = [];
-    const { calcularTotales } = require("../services/erp");
-    const borrs = await OrdenCompra.findAll({ where: { venta_id: venta.id, estado: "borrador" }, transaction: t, lock: t.LOCK.UPDATE });
-    for (const { it } of items) {
-      let quitar = Number(it.cantidad);
-      for (const ob of borrs) {
-        if (quitar <= 0) break;
-        let cambio = false;
-        const its = (ob.items || []).map((x) => {
-          if (quitar <= 0 || Number(x.producto_id) !== Number(it.producto_id)) return x;
-          const usa = Math.min(quitar, Number(x.cantidad)); quitar -= usa; cambio = true;
-          return { ...x, cantidad: Math.round((Number(x.cantidad) - usa) * 1000) / 1000 };
-        }).filter((x) => Number(x.cantidad) > 0);
-        if (!cambio) continue;
-        await ob.update(its.length ? { items: its, ...calcularTotales(its) } : { items: its, ...calcularTotales(its), estado: "anulada", notas: `${ob.notas ? ob.notas + " · " : ""}Sin productos: se compró en ${o.numero}` }, { transaction: t });
-        ob.items = its; if (!its.length) ob.estado = "anulada";
-        if (!tocadas.includes(ob.numero)) tocadas.push(`${ob.numero}${its.length ? "" : " (descartada, quedó vacía)"}`);
-      }
-    }
+    // Lo comprado sale de las órdenes pedidas (borrador) de esta venta, para que no quede pedido dos veces
+    const tocadas = await require("../services/reconciliar").reconciliarPedidos(venta.id, t, `se compró en ${o.numero}`);
     await require("../models/HistorialVenta").anotar(venta, "paso", `${o.numero} ${ficha.nombre}: ${items.map((x) => `${x.it.cantidad} ${x.it.nombre}`).join(", ")}${gasto ? " (era un gasto)" : " (registro manual)"}${tocadas.length ? ` · sale de ${tocadas.join(", ")}` : ""}`, req, t, b.motivo || null);
     o.tocadas = tocadas;
     return o;

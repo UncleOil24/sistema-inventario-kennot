@@ -100,6 +100,8 @@ const getDashboard = handler(async (req, res) => {
         + COALESCE((SELECT SUM(g.monto - COALESCE(g.iva, 0)) FROM gastos g WHERE g.venta_id = v.id), 0)::float AS costo
       FROM ventas v WHERE v.id IN (:ids)`, { replacements: { ids: conMaterial } });
     for (const f of filas) real.set(f.id, Number(f.costo));
+    // Lo que salió de la bodega (inventario) también es costo de la venta, igual que en el cuadro de compra
+    for (const v of ventasPeriodo) if (real.has(v.id)) real.set(v.id, real.get(v.id) + (v.items || []).reduce((s, x) => s + (x.stock?.inventario ? Number(x.stock.cantidad) * (Number(x.stock.costo_unit) || 0) : 0), 0));
   }
   const desvios = [];
   for (const v of ventasPeriodo) {

@@ -183,11 +183,14 @@ const resumenVenta = async (venta) => {
     Gasto.findAll({ where: { venta_id: venta.id }, order: [["fecha", "ASC"], ["id", "ASC"]] }),
     OrdenCompra.findAll({ where: { venta_id: venta.id, estado: { [Op.ne]: "anulada" } }, order: [["id", "ASC"]] }),
   ]);
-  const total_gastos = gastos.reduce((s, g) => s + Number(g.monto), 0);
+  // Neto: el IVA de los gastos con factura es crédito de la empresa (no es costo de la venta)
+  const total_gastos = gastos.reduce((s, g) => s + Number(g.monto) - Number(g.iva || 0), 0);
   const margen = Number(venta.subtotal) - Number(venta.costo_total);
   // Lo realmente comprado: compras recibidas (con su factura o boleta); las pedidas aún pueden cambiar
   const recibidas = ordenes.filter((o) => o.estado === "recibida");
-  const compras_real = recibidas.reduce((s, o) => s + Number(o.subtotal), 0);
+  // Menos las notas de crédito de los proveedores (devoluciones o descuentos): igual que en Finanzas
+  const ncCompras = recibidas.length ? Number(await require("../models/NotaCreditoCompra").sum("neto", { where: { orden_id: recibidas.map((o) => o.id) } })) || 0 : 0;
+  const compras_real = recibidas.reduce((s, o) => s + Number(o.subtotal), 0) - ncCompras;
   // Lo que salió del inventario (bodega de materiales) también es costo de la venta
   const inventario = (venta.items || []).reduce((s, x) => s + (x.stock?.inventario ? Number(x.stock.cantidad) * (Number(x.stock.costo_unit) || 0) : 0), 0);
   return {
@@ -205,6 +208,7 @@ const resumenVenta = async (venta) => {
       inventario: redondear(inventario),
       // Utilidad con lo que realmente se compró (si ya hay órdenes de compra) y lo que salió del inventario
       utilidad_real: recibidas.length || inventario ? redondear(Number(venta.subtotal) - compras_real - inventario - total_gastos) : null,
+      inventario: redondear(inventario),
     },
   };
 };
@@ -434,21 +438,7 @@ const conectarLibre = handler(async (req, res) => {
       await venta.update({ items, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
     }
     // Sale de la orden borrador donde estaba pedida (si queda vacía, se descarta)
-    let quitar = cant; const tocadas = [];
-    const borrs = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: "borrador" }, transaction: t, lock: t.LOCK.UPDATE });
-    const { calcularTotales } = require("../services/erp");
-    for (const ob of borrs) {
-      if (quitar <= 0) break;
-      let cambio = false;
-      const its = (ob.items || []).map((x) => {
-        if (quitar <= 0 || ![viejo, Number(it.producto_id)].includes(Number(x.producto_id))) return x;
-        const usa = Math.min(quitar, Number(x.cantidad)); quitar -= usa; cambio = true;
-        return { ...x, cantidad: Math.round((Number(x.cantidad) - usa) * 1000) / 1000 };
-      }).filter((x) => Number(x.cantidad) > 0);
-      if (!cambio) continue;
-      await ob.update(its.length ? { items: its, ...calcularTotales(its) } : { items: its, ...calcularTotales(its), estado: "anulada", notas: `${ob.notas ? ob.notas + " · " : ""}Sin productos: ya se compró en ${o.numero}` }, { transaction: t });
-      tocadas.push(`${ob.numero}${its.length ? "" : " (descartada, quedó vacía)"}`);
-    }
+    const tocadas = await require("../services/reconciliar").reconciliarPedidos(venta.id, t, `ya se compró en ${o.numero}`, { pids: [viejo] });
     await HistorialVenta.anotar(venta, "paso", `${i.descripcion_cliente || i.nombre}: ya se compró en ${o.numero} (${cant})${tocadas.length ? ` · sale de ${tocadas.join(", ")}` : ""}`, req, t, motivo);
     return { compra: o.numero, cantidad: cant, ordenes: tocadas };
   });
@@ -709,14 +699,16 @@ async function datosCuadro(venta) {
       lineas, sugerencias, resumen_proveedores,
       totales: (() => {
         // Utilidad con lo ya comprado (facturas y boletas) + lo planificado de lo que falta comprar
-        const falta = lineas.filter((l) => !["comprado", "stock"].includes(l.estado)).reduce((s2, l) => s2 + l.total_compra, 0);
+        // Lo que falta: solo la parte que aún no llega (en una línea parcial, lo ya recibido está en compras_real)
+        const falta = lineas.filter((l) => !["comprado", "stock"].includes(l.estado))
+          .reduce((s2, l) => s2 + Math.max(0, Number(l.cantidad) - (Number(l.stock) || 0) - (Number(l.recibido) || 0)) * (Number(l.compra_unit) || 0), 0);
         const todoComprado = lineas.every((l) => ["comprado", "stock"].includes(l.estado));
-        const actual = Number(venta.subtotal) - Number(extra.resumen.compras_real || 0) - falta - Number(extra.resumen.gastos || 0);
+        const actual = Number(venta.subtotal) - Number(extra.resumen.compras_real || 0) - Number(extra.resumen.inventario || 0) - falta - Number(extra.resumen.gastos || 0);
         return { compra: redondear(Number(venta.costo_total)), venta: redondear(Number(venta.subtotal)), ...extra.resumen,
           falta_comprar: redondear(falta), utilidad_actual: redondear(actual), todo_comprado: todoComprado };
       })(),
       gastos: extra.gastos,
-      ordenes: ordenesFull.map((o) => ({ id: o.id, numero: o.numero, fecha: o.fecha || o.createdAt, proveedor_nombre: o.proveedor_nombre, estado: o.estado, subtotal: Number(o.subtotal), total: Number(o.total), documento: o.documento, lineas: (o.items || []).length,
+      ordenes: ordenesFull.map((o) => ({ id: o.id, numero: o.numero, fecha: o.fecha || o.createdAt, proveedor_nombre: o.proveedor_nombre, estado: o.estado, subtotal: Number(o.subtotal), total: Number(o.total), documento: o.documento, lineas: (o.items || []).length, manual: /Registrada a mano|conectado a productos/.test(o.notas || ""),
         items: (o.items || []).map((it) => ({ producto_id: it.producto_id, nombre: it.nombre, cantidad: Number(it.cantidad), unidad: it.unidad || null, precio: Number(it.precio) || 0 })), no_vinieron: o.no_vinieron || [] })),
       proveedores: proveedores.map((p) => p.nombre).filter((n) => !esGenerico(n)).sort(),
   };
@@ -1204,6 +1196,7 @@ const marcarStock = handler(async (req, res) => {
     if (cantidad > 0) items[k] = { ...i, stock: { cantidad, fecha: new Date().toISOString(), por: firma(req), ...(inv || {}) } };
     else { const { stock, ...resto } = i; items[k] = resto; } // eslint-disable-line no-unused-vars
     await v.update({ items, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
+    if (cantidad > 0) await require("../services/reconciliar").reconciliarPedidos(v.id, t, "sale de bodega (OK stock)");
     await HistorialVenta.anotar(v, "paso", `${i.nombre}: ${cantidad ? (inv ? `${cantidad} de ${i.cantidad} desde el inventario (costo $${inv.costo_unit} c/u)` : `${cantidad} de ${i.cantidad} desde stock antiguo (costo $0, va en gastos generales)`) : `ya no sale de stock (eran ${antes})`}`, req, t);
   });
   res.json({ ok: true });
@@ -1515,8 +1508,13 @@ const cambiarProducto = handler(async (req, res) => {
     if (!i) throw new ErrorNegocio("Línea no encontrada");
     const ordenes = await OrdenCompra.findAll({ where: { venta_id: v.id, estado: { [Op.ne]: "anulada" } }, transaction: t });
     const est = require("../services/cuadroCompra").estadoLineas(items, ordenes)[k];
+    // Si solo estaba pedido en órdenes borrador (aún no enviadas ni recibidas), sale de ahí solo; si ya se compró o se
+    // envió al proveedor, primero hay que corregir esa compra
+    let quitadas = [];
     if (est && ["pedido", "parcial", "comprado"].includes(est.estado)) {
-      throw new ErrorNegocio(`${i.nombre} ya está en ${est.compras.map((c) => c.numero).join(", ")}: anula o descarta esa orden antes de cambiar el producto`);
+      const soloBorrador = (est.compras || []).length > 0 && est.compras.every((c) => c.estado === "borrador");
+      if (!soloBorrador) throw new ErrorNegocio(`${i.nombre} ya está en ${est.compras.map((c) => c.numero).join(", ")}: anula o descarta esa orden antes de cambiar el producto`);
+      quitadas = await require("../services/reconciliar").quitarDeBorradores(v.id, Number(i.producto_id), Math.max(0, Number(i.cantidad) - (require("../services/cuadroCompra").stockDe(i) || 0)), t, `el cliente cambió ${i.nombre}`);
     }
     const p = await Producto.findByPk(b.producto_id, { transaction: t });
     if (!p) throw new ErrorNegocio("Elige el producto nuevo");
@@ -1532,7 +1530,7 @@ const cambiarProducto = handler(async (req, res) => {
     await v.update({ items, ...totales, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
     if (totales.subtotal !== subtotalAntes) await recalcularFacturas(v, t);
     const extra = [precio !== Number(i.precio) ? `precio ${Math.round(i.precio)} → ${precio}` : "", cantidad !== Number(i.cantidad) ? `cantidad ${i.cantidad} → ${cantidad}` : ""].filter(Boolean).join(", ");
-    await HistorialVenta.anotar(v, "paso", `Cambió producto: ${i.nombre} → ${p.nombre}${extra ? ` (${extra})` : ""}`, req, t, motivo);
+    await HistorialVenta.anotar(v, "paso", `Cambió producto: ${i.nombre} → ${p.nombre}${extra ? ` (${extra})` : ""}${quitadas.length ? ` · sale de ${quitadas.join(", ")}` : ""}`, req, t, motivo);
     return { linea: items[k], total_cambio: Math.round(totales.subtotal - subtotalAntes) };
   });
   res.json({ ok: true, data: r });
@@ -1560,8 +1558,11 @@ const lineaComprada = handler(async (req, res) => {
       costo: Math.round(Number(it.precio) || 0), proveedor: o.proveedor_nombre || i.proveedor,
       cambio: { antes: i.nombre, fecha: new Date().toISOString().slice(0, 10), motivo: `Comprado en ${o.numero}` } };
     await v.update({ items, costo_total: require("../services/cuadroCompra").costoItems(items) }, { transaction: t });
-    await HistorialVenta.anotar(v, "paso", `Línea conectada con lo comprado: ${i.descripcion_cliente || i.nombre} → ${it.nombre} (${o.numero})`, req, t, String(b.motivo || "").trim() || "Corrección: ya se compró");
-    return { linea: items[k] };
+    // El pedido del producto anterior (si estaba en una orden borrador) ya no hace falta
+    const R = require("../services/reconciliar");
+    const tocadas = await R.reconciliarPedidos(v.id, t, `ya se compró en ${o.numero}`, { pids: [Number(i.producto_id)] });
+    await HistorialVenta.anotar(v, "paso", `Línea conectada con lo comprado: ${i.descripcion_cliente || i.nombre} → ${it.nombre} (${o.numero})${tocadas.length ? ` · sale de ${tocadas.join(", ")}` : ""}`, req, t, String(b.motivo || "").trim() || "Corrección: ya se compró");
+    return { linea: items[k], ordenes: tocadas };
   });
   res.json({ ok: true, data: r });
 });

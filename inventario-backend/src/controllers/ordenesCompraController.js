@@ -477,6 +477,8 @@ async function moverOCambiar(req, b, k, motivo, firma_) {
     }
     await require("../services/precios").registrar({ usuario: firma_, tabla: "ordenes_compra", registro_id: o.id, campo: "items", antes: null, despues: null, motivo: `${o.numero}: ${texto}${motivo ? ` · ${motivo}` : ""}`.slice(0, 480) }, t);
     for (const vid of tocadas) { const v = await Venta.findByPk(vid, { transaction: t }); if (v) await require("../models/HistorialVenta").anotar(v, "paso", `Corrigió ${o.numero}: ${texto}`, req, t, motivo || null); }
+    // La venta que recibe lo movido: lo que ya tenía pedido en una orden borrador sale de ahí (no queda dos veces)
+    for (const vid of tocadas) if (Number(vid) !== Number(o.venta_id) || o.estado === "recibida") await require("../services/reconciliar").reconciliarPedidos(vid, t, `llegó en ${o.numero}`);
     await o.reload({ transaction: t });
     return { texto, antes: { total: 0 }, despues: { total: Math.round(Number(o.total)) } };
   });
