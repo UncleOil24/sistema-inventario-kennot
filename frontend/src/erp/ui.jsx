@@ -806,14 +806,20 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
     && (!qMat || `${l.descripcion_cliente || ""} ${l.nombre || ""}`.toUpperCase().includes(qMat))));
   const netoMat = marcadas.reduce((a, [, x]) => a + (Number(x.cantidad) || 0) * (Number(x.precio) || 0), 0);
   const netoDoc = g.tipo_documento === "boleta" ? total : total - iva;
-  const repartir = () => {
-    // El neto del documento se reparte según el costo de cada línea (o por cantidad si no tiene costo)
+  // El neto del documento se reparte solo entre las líneas marcadas cuyo precio no se escribió a mano (según su costo,
+  // o por cantidad si no tiene): al marcar o cambiar una cantidad el precio se recalcula al tiro.
+  const repartirEn = (m, todas = false) => {
+    if (!(netoDoc > 0)) return m;
+    const marc = Object.entries(m).filter(([, x]) => x.on);
+    const auto = marc.filter(([, x]) => todas || !x.manual);
+    const fijo = marc.filter(([, x]) => !todas && x.manual).reduce((a, [, x]) => a + (Number(x.cantidad) || 0) * (Number(x.precio) || 0), 0);
     const pesoDe = (k, x) => (Number(x.cantidad) || 0) * (Number(lineasV.find((l) => l.k === Number(k))?.costo) || 1);
-    const base = marcadas.reduce((a, [k, x]) => a + pesoDe(k, x), 0) || 1;
-    const nuevo = { ...mat };
-    marcadas.forEach(([k, x]) => { const c = Number(x.cantidad) || 1; nuevo[k] = { ...x, precio: String(Math.round((netoDoc * pesoDe(k, x) / base) / c)) }; });
-    setMat(nuevo);
+    const base = auto.reduce((a, [k, x]) => a + pesoDe(k, x), 0) || 1;
+    const nuevo = { ...m };
+    auto.forEach(([k, x]) => { const c = Number(x.cantidad) || 1; nuevo[k] = { ...x, manual: todas ? false : x.manual, precio: String(Math.max(0, Math.round(((netoDoc - fijo) * pesoDe(k, x) / base) / c))) }; });
+    return nuevo;
   };
+  const repartir = () => setMat(repartirEn(mat, true));
   const cuadra = marcadas.length > 0 && Math.abs(netoMat - netoDoc) <= Math.max(10, marcadas.length * 2);
   const guardarMaterial = async () => {
     setGuardando(true);
@@ -852,7 +858,9 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
           <div><strong>De dónde viene este gasto:</strong> «{gx.descripcion || inicial.descripcion}»</div>
           <div className="mini">{fmt(gx.monto ?? total)} con IVA{Number(gx.iva) > 0 ? ` (IVA ${fmt(gx.iva)} · neto ${fmt(Number(gx.monto) - Number(gx.iva))})` : " · sin IVA"}
             {gx.fecha ? ` · ${String(gx.fecha).slice(0, 10).split("-").reverse().join("-")}` : ""}{gx.comprobante ? ` · ${gx.comprobante}` : ""}{gx.empresa ? ` · ${gx.empresa === "tactics" ? "Tactics" : "Kenott"}` : ""}{gx.origen ? ` · ${gx.origen}` : ""}{gx.creado_por ? ` · registró ${gx.creado_por}` : ""}</div>
-          <button className="link mini" onClick={() => import("./Visor").then((m) => m.verArchivo(`/ordenes-compra/gastos/${inicial.gasto_id}/documento`, gx.comprobante || "documento")).catch(() => notify("Este gasto no tiene documento adjunto", "danger"))}>📎 Ver documento del gasto</button>
+          {gx.con_documento === false
+            ? <div className="mini" style={{ color: "var(--warn)" }}>✎ Registrado a mano, sin documento adjunto{gx.comprobante ? ` (anotado: ${gx.comprobante})` : ""}</div>
+            : <button className="link mini" onClick={() => import("./Visor").then((m) => m.verArchivo(`/ordenes-compra/gastos/${inicial.gasto_id}/documento`, gx.comprobante || "documento")).catch(() => notify("Este gasto no tiene documento adjunto", "danger"))}>📎 Ver documento del gasto</button>}
         </div>; })()}</div>}
       <div className="mini" style={{ marginBottom: 10 }}>Lo que no es material (bencina, flete, pago a pionetas, comisión, otro gasto): se suma a los gastos de la venta y su IVA (si es factura) al crédito de la empresa. Pagos sin boleta (pionetas, ayudantes): elige "Sin documento", no recuperan IVA.</div>
       <div className="fields-row">
@@ -884,7 +892,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
           <input id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" onChange={(e) => set({ proveedor: e.target.value })} /></div>
       </div>
       {material && <div className="material-lineas">
-        <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. "Repartir el total" reparte el neto del documento ({fmt(netoDoc)}).{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
+        <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. El neto del documento ({fmt(netoDoc)}) se reparte solo entre lo marcado; si escribes un precio a mano, el resto se reparte entre las demás. "Repartir el total" vuelve a repartir todo.{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
           <input className="input" style={{ maxWidth: 220 }} placeholder="Buscar producto…" value={buscaMat} onChange={(e) => setBuscaMat(e.target.value)} />
           <button className={`btn btn-sm ${filtroMat === "pendientes" ? "btn-primary" : "btn-ghost"}`} onClick={() => setFiltroMat("pendientes")}>Por comprar y pedidas</button>
@@ -893,11 +901,11 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
           <span className="mini">{lineasVis.length} de {lineasV.length}</span>
         </div>
         <table className="table-mini"><thead><tr><th></th><th>Producto de {venta?.numero}</th><th>Cant.</th><th>Neto unit.</th><th>Neto</th></tr></thead><tbody>
-          {lineasVis.map((l) => { const x = mat[l.k] || {}; const upd = (c) => setMat({ ...mat, [l.k]: { cantidad: String(l.cantidad), precio: "", ...x, ...c } });
+          {lineasVis.map((l) => { const x = mat[l.k] || {}; const upd = (c) => { const m = { ...mat, [l.k]: { cantidad: String(l.cantidad), precio: "", ...x, ...c } }; setMat("precio" in c ? m : repartirEn(m)); };
             return <tr key={l.k}><td><input type="checkbox" aria-label={`Marcar ${l.nombre}`} checked={!!x.on} onChange={(e) => upd({ on: e.target.checked })} /></td>
               <td className="mini">{l.descripcion_cliente || l.nombre}<div style={{ color: "var(--text3)" }}>pide {l.cantidad} {l.unidad || ""}{ordenesDe(l).length ? ` · pedida en ${ordenesDe(l).map((c) => `${c.numero} ${c.proveedor || ""}`).join(", ")}` : l.estado === "comprado" ? " · ya comprada" : l.estado === "por_comprar" ? " · sin orden" : ""}</div></td>
               <td><input className="qty-input" style={{ width: 60 }} inputMode="decimal" disabled={!x.on} value={x.cantidad ?? l.cantidad} onChange={(e) => upd({ cantidad: e.target.value.replace(",", ".").replace(/[^\d.]/g, "") })} /></td>
-              <td><input className="qty-input" style={{ width: 90 }} inputMode="numeric" placeholder="ej. 2.000" disabled={!x.on} value={x.precio ? Number(x.precio).toLocaleString("es-CL") : ""} onChange={(e) => upd({ precio: e.target.value.replace(/\D/g, "") })} /></td>
+              <td><input className="qty-input" style={{ width: 90 }} inputMode="numeric" placeholder="ej. 2.000" disabled={!x.on} value={x.precio ? Number(x.precio).toLocaleString("es-CL") : ""} onChange={(e) => upd({ precio: e.target.value.replace(/\D/g, ""), manual: true })} /></td>
               <td className="mini">{x.on ? fmt((Number(x.cantidad ?? l.cantidad) || 0) * (Number(x.precio) || 0)) : ""}</td></tr>; })}
         </tbody></table>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}><button className="btn btn-ghost btn-sm" disabled={!marcadas.length || !(netoDoc > 0)} onClick={repartir}>Repartir el total</button>

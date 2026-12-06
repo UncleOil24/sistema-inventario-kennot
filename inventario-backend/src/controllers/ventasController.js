@@ -191,7 +191,11 @@ const resumenVenta = async (venta) => {
   // Lo que salió del inventario (bodega de materiales) también es costo de la venta
   const inventario = (venta.items || []).reduce((s, x) => s + (x.stock?.inventario ? Number(x.stock.cantidad) * (Number(x.stock.costo_unit) || 0) : 0), 0);
   return {
-    gastos, ordenes: ordenes.map((o) => ({ id: o.id, numero: o.numero, proveedor_nombre: o.proveedor_nombre, estado: o.estado, subtotal: o.subtotal, estado_pago: o.estado_pago })),
+    gastos: await (async () => { // con_documento: si se subió archivo (o se registró a mano, sin documento)
+      const ids = gastos.map((g) => g.id);
+      const con = ids.length ? new Set((await require("../models/DocumentoCompra").findAll({ where: { gasto_id: ids }, attributes: ["gasto_id"], raw: true })).map((d) => d.gasto_id)) : new Set();
+      return gastos.map((g) => ({ ...g.toJSON(), con_documento: con.has(g.id) }));
+    })(), ordenes: ordenes.map((o) => ({ id: o.id, numero: o.numero, proveedor_nombre: o.proveedor_nombre, estado: o.estado, subtotal: o.subtotal, estado_pago: o.estado_pago })),
     resumen: {
       margen: redondear(margen),
       margen_pct: Number(venta.subtotal) ? Math.round((margen / Number(venta.subtotal)) * 100) : 0,
