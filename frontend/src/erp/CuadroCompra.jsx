@@ -433,6 +433,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                   {abierta && <tr className="fila-productos"><td></td><td colSpan={4}>
                     {(o.items || []).map((it, k) => <div key={k} className="mini">• {it.nombre} · {Math.round(Number(it.cantidad) * 1000) / 1000} {String(it.unidad || "").toLowerCase()} × {fmt(it.precio)} = {fmt(Math.round(Number(it.cantidad) * Number(it.precio)))}</div>)}
                     {!(o.items || []).length && <div className="mini">Sin productos</div>}
+                    {(() => { const suma = Math.round((o.items || []).reduce((a, it) => a + Number(it.cantidad) * Number(it.precio || 0), 0));
+                      return Math.abs(suma - Number(o.subtotal)) > 10 && <div className="mini" style={{ color: "var(--danger)" }}>⚠ Los productos suman {fmt(suma)} y la compra {fmt(o.subtotal)} neto: falta el precio de algún producto. Corrígelo en <button className="link mini" onClick={() => verCompra(o.id)}>{o.numero}</button> → ✎ Modificar.</div>; })()}
                   </td></tr>}
                   </Fragment>); })}
                 {gastos.map((g) => (
