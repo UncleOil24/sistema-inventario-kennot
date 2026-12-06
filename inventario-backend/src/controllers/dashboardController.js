@@ -264,10 +264,14 @@ const getDashboard = handler(async (req, res) => {
         tareas.push({ tipo: "pagar", urgencia: 1, texto: `Vence el pago a ${d.proveedor}${d.factura ? ` (factura ${d.factura})` : ""}`, detalle: `${pesosTxt(d.saldo)} · vence ${cuando(-d.dias_vencida)}${d.pronto_pago ? ` · pagando antes del ${new Date(`${d.pronto_pago.hasta}T12:00:00`).toLocaleDateString("es-CL")} ahorras ${pesosTxt(d.pronto_pago.ahorro)}` : ""}`, vista: "por-pagar", boton: "Ver" });
       }
       // Alzas de precio (> 10%) en facturas de compra de los últimos 7 días: volver a cotizar o cambiar de proveedor
-      const [alzas] = await sequelize.query(`SELECT r.registro_id, r.antes, r.despues, r.motivo, r."createdAt", p.codigo, p.nombre FROM registro_cambios r
-        JOIN productos p ON p.id = r.registro_id WHERE r.tabla = 'productos' AND r.campo = 'alza' AND r."createdAt" >= NOW() - INTERVAL '7 days' ORDER BY r."createdAt" DESC LIMIT 10`);
+      // Se quitan las ya revisadas (gerencia marcó "revisado" o confirmó el precio después del alza)
+      const [alzas] = await sequelize.query(`SELECT r.id, r.registro_id, r.antes, r.despues, r.motivo, r."createdAt", p.codigo, p.nombre FROM registro_cambios r
+        JOIN productos p ON p.id = r.registro_id WHERE r.tabla = 'productos' AND r.campo = 'alza' AND r."createdAt" >= NOW() - INTERVAL '7 days'
+        AND NOT EXISTS (SELECT 1 FROM registro_cambios x WHERE x.tabla = 'productos' AND x.registro_id = r.registro_id AND x.campo IN ('alza_revisada', 'confirmado') AND x."createdAt" > r."createdAt")
+        ORDER BY r."createdAt" DESC LIMIT 30`);
       for (const a of alzas) {
-        tareas.push({ tipo: "alza", urgencia: 2, texto: `Alza de precio: ${a.nombre}`, detalle: `${a.motivo} · antes $${Math.round(a.antes).toLocaleString("es-CL")}, ahora $${Math.round(a.despues).toLocaleString("es-CL")}`, vista: "catalogo", boton: "Ver catálogo" });
+        tareas.push({ tipo: "alza", urgencia: 2, texto: `Alza de precio: ${a.nombre}`, detalle: `${a.motivo} · antes $${Math.round(a.antes).toLocaleString("es-CL")}, ahora $${Math.round(a.despues).toLocaleString("es-CL")}`,
+          vista: "catalogo", producto_id: a.registro_id, codigo: a.codigo, boton: "Revisar precio" });
       }
       // Control: pasos deshechos y facturas quitadas en los últimos 7 días
       const [correcciones] = await sequelize.query(`SELECT h.venta_id, h.tipo, h.texto, h.motivo, h.por, h."createdAt", v.numero FROM historial_venta h

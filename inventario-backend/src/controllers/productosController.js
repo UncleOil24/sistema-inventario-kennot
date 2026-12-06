@@ -417,6 +417,14 @@ const confirmarPrecio = handler(async (req, res) => {
 });
 
 // POST /api/productos/:id/desconfirmar
+// POST /api/productos/:id/alza-revisada — gerencia revisó el alza de precio (sale de "Pendientes de hoy")
+const alzaRevisada = handler(async (req, res) => {
+  const p = await Producto.findByPk(req.params.id);
+  if (!p) throw new ErrorNegocio("Producto no encontrado", 404);
+  await registrar({ usuario: firma(req), tabla: "productos", registro_id: p.id, campo: "alza_revisada", despues: "revisada", motivo: String(req.body?.motivo || "Alza revisada").slice(0, 200) });
+  res.json({ ok: true, data: { id: p.id } });
+});
+
 const desconfirmarPrecio = handler(async (req, res) => {
   const producto = await sequelize.transaction(async (t) => {
     const p = await Producto.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
@@ -466,7 +474,7 @@ const corregirUnidades = handler(async (req, res) => {
   res.json({ ok: true, data: { cambiados: n } });
 });
 
-module.exports = {
+module.exports = { alzaRevisada,
   getLlenados,
   getSimilares, fusionar, getUnidades, getRepetidos, getRevisarUnidades, corregirUnidades,
   limiteAntiguo,
