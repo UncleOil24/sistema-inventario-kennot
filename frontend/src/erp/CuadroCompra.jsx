@@ -328,7 +328,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                 const bloqueada = soloVer || l.estado === "comprado" || l.estado === "stock" || conOrden;
                 const recibidas = (l.compras || []).filter((c) => c.estado === "recibida");
                 // Precio real: promedio de lo recibido (puede venir en varias compras); lo que falta, al precio cotizado
-                const recs = ["comprado", "parcial"].includes(l.estado) ? (l.compras || []).filter((c) => c.estado === "recibida" && Number(c.cantidad) > 0) : [];
+                const recs = l.estado !== "stock" ? (l.compras || []).filter((c) => c.estado === "recibida" && Number(c.cantidad) > 0) : [];
                 const recQ = recs.reduce((a, c) => a + Number(c.cantidad), 0);
                 const necQ = Math.max(0, l.cantidad - (l.stock || 0));
                 const cr = recQ > 0 ? { ...recs[0], precio: Math.round(recs.reduce((a, c) => a + Number(c.precio) * Number(c.cantidad), 0) / recQ),
@@ -416,7 +416,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       const m = cr ? Math.round(tv - tc) : l.margen; const mp = cr ? (tv ? Math.round((m / tv) * 100) : 0) : l.margen_pct;
                       return <td className="mini" style={{ color: m < 0 ? "var(--danger)" : undefined }} title={cr ? "Margen con el precio real de la compra" : "Margen con el precio cotizado"}>{fmt(m)} · {mp}%
                       {l.compra_unit > 0 && l.compra_unit > l.venta_unit && <div><span className="estado estado-danger" title="El precio de compra es mayor que el de venta">⚠ pérdida</span><div style={{ color: "var(--danger)" }}>revisar unidad / presentación del costo</div></div>}
-                      {l.compra_unit > 0 && l.venta_unit > 0 && l.margen_pct >= 75 && <div style={{ color: "var(--warn)" }}>⚠ margen muy alto: revisar unidad / presentación</div>}
+                      {l.estado !== "stock" && l.compra_unit > 0 && l.venta_unit > 0 && l.margen_pct >= 75 && <div style={{ color: "var(--warn)" }}>⚠ margen muy alto: revisar unidad / presentación</div>}
                       {Number(l.total_compra) > Number(totales.venta) && Number(totales.venta) > 0 && <div style={{ color: "var(--danger)", fontWeight: 700 }}>⚠ este producto cuesta más que toda la venta: revisar precio / presentación (¿tambor, saco, caja?)</div>}</td>; })()}
                   </tr>
                 );
@@ -933,7 +933,9 @@ export function revisarCompras(ordenes) {
   const act = (ordenes || []).filter((o) => o.estado !== "anulada");
   const av = new Map(act.map((o) => [o.id, []]));
   const firma = (o) => new Map((o.items || []).map((it) => [Number(it.producto_id), Number(it.cantidad) || 0]));
-  for (const o of act) if (o.estado === "recibida" && !o.documento) av.get(o.id).push({ tipo: "sin_factura", texto: "⚠ Recibida sin factura (precios del catálogo, no de la factura)" });
+  for (const o of act) if (o.estado === "recibida" && !o.documento) av.get(o.id).push(o.manual
+    ? { tipo: "manual", texto: "✎ Registrada a mano, sin N° de documento" }
+    : { tipo: "sin_factura", texto: "⚠ Recibida sin factura (precios del catálogo, no de la factura)" });
   for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
     const a = act[i], b = act[j];
     const fa = folioNorm(a.documento), fb = folioNorm(b.documento);

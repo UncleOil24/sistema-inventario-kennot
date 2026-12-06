@@ -614,7 +614,7 @@ const registrarFactura = handler(async (req, res) => {
     const { reconciliarPedidos } = require("../services/reconciliar");
     for (const vid of new Set([orden, ...otras].map((o) => o?.venta_id).filter(Boolean))) {
       const tc = await reconciliarPedidos(vid, t, `se compró en ${orden.numero} (${doc})`);
-      for (const n of tc) (resumen.compras_ajustadas = resumen.compras_ajustadas || []).push({ numero: n.split(" ")[0], anulada: / descartada/.test(n) });
+      for (const n of tc) (resumen.compras_ajustadas = resumen.compras_ajustadas || []).push({ numero: n.split(" ")[0], anulada: /descartada/.test(n) });
     }
     await fotoRegistro();
     return { orden, resumen };
