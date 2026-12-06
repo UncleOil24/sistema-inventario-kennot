@@ -29,7 +29,50 @@ function Historial({ item, notify, onUsado }) {
   </table>;
 }
 
-export default function RevisionPrecios({ notify, onClose }) {
+// Catálogo: productos con aviso (por revisar), sin precio o con precio de más de 6 meses, para ir trabajándolos con tiempo
+const CATALOGO = { aviso: ["Catálogo: con aviso", "Productos marcados «por revisar» en el catálogo (precio más caro o más barato, dudoso, pendiente…). Al marcarlos revisados se quita el aviso."],
+  sin_precio: ["Sin precio", "Productos del catálogo sin precio de compra: con ▸ Historial eliges un precio si ya hay alguno cargado; si no, se cotizan."],
+  antiguo: ["Precio de +6 meses", "Productos con precio de compra antiguo: conviene volver a cotizarlos."] };
+function ListaCatalogo({ tipo, notify, onCambio }) {
+  const [lista, setLista] = useState(null);
+  const [busca, setBusca] = useState("");
+  const [sel, setSel] = useState(new Set());
+  const [abierto, setAbierto] = useState(null);
+  const cargar = useCallback(() => { setLista(null); api(`/productos?revision=${tipo}&sort=nombre&limite=2000`).then(setLista).catch((e) => notify(e.message, "danger")); }, [tipo, notify]);
+  useEffect(() => { cargar(); setSel(new Set()); }, [cargar]);
+  if (!lista) return <Cargando />;
+  const q = busca.trim().toUpperCase();
+  const vis = (q ? lista.filter((p) => `${p.nombre} ${p.codigo} ${p.proveedor || ""}`.toUpperCase().includes(q)) : lista).slice(0, 300);
+  const marcar = async () => {
+    try { const r = await api("/productos/revisar-precios", { method: "POST", body: { ids: [...sel], nota: "Aviso del catálogo revisado" } }); notify(`✓ ${r.revisados} producto(s) revisado(s)`); setSel(new Set()); cargar(); onCambio(); }
+    catch (e) { notify(e.message, "danger"); }
+  };
+  return <>
+    <div className="mini" style={{ marginBottom: 6 }}>{CATALOGO[tipo][1]}</div>
+    <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+      <input className="search-input" style={{ maxWidth: 320 }} placeholder="🔍 Buscar producto, N° o proveedor" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      <span className="mini">{lista.length} producto(s){vis.length < (q ? lista.filter((p) => `${p.nombre} ${p.codigo}`.toUpperCase().includes(q)).length : lista.length) ? ` · se muestran ${vis.length}` : ""}</span>
+      {tipo === "aviso" && <button className="btn btn-primary btn-sm" style={{ marginLeft: "auto" }} disabled={!sel.size} onClick={marcar}>✓ Marcar revisados ({sel.size})</button>}
+    </div>
+    {vis.length === 0 ? <div className="tarea-vacia">✓ Nada aquí.</div> : <div className="table-wrap"><table className="table table-compacta">
+      <thead><tr>{tipo === "aviso" && <th style={{ width: 28 }}><input type="checkbox" checked={vis.length > 0 && vis.every((p) => sel.has(p.id))} onChange={() => setSel(vis.every((p) => sel.has(p.id)) ? new Set() : new Set(vis.map((p) => p.id)))} /></th>}
+        <th>Producto</th><th style={{ textAlign: "right" }}>Precio compra</th><th>Proveedor · fecha</th>{tipo === "aviso" && <th>Aviso</th>}<th></th></tr></thead>
+      <tbody>{vis.map((p) => <Fragment key={p.id}>
+        <tr>{tipo === "aviso" && <td><input type="checkbox" checked={sel.has(p.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} /></td>}
+          <td><b>{p.nombre}</b><div className="mini">N° {p.codigo ?? "—"} · {p.unidad || ""} · {p.categoria || ""}</div></td>
+          <td className="price-cell">{Number(p.precio_compra) > 0 ? fmt(p.precio_compra) : "—"}</td>
+          <td className="mini">{p.proveedor || "—"}{p.fecha_precio ? ` · ${fecha(p.fecha_precio)}` : ""}</td>
+          {tipo === "aviso" && <td className="mini" style={{ maxWidth: 320 }}>{String(p.revisar || "").split(" | ")[0]}</td>}
+          <td><button className="btn btn-ghost btn-sm" onClick={() => setAbierto(abierto === p.id ? null : p.id)}>{abierto === p.id ? "▾ Historial" : "▸ Historial"}</button></td>
+        </tr>
+        {abierto === p.id && <tr><td></td><td colSpan={5}><Historial item={{ producto_id: p.id, nombre: p.nombre, vigente: p.precio_compra }} notify={notify} onUsado={() => { setAbierto(null); cargar(); onCambio(); }} /></td></tr>}
+      </Fragment>)}</tbody>
+    </table></div>}
+  </>;
+}
+
+export default function RevisionPrecios({ notify, onClose, inicial = "cola", catalogo }) {
+  const [vista, setVista] = useState(inicial);
   const [d, setD] = useState(null);
   const [sel, setSel] = useState(new Set());
   const [abierto, setAbierto] = useState(null);
@@ -63,12 +106,17 @@ export default function RevisionPrecios({ notify, onClose }) {
   const cuenta = (t) => (t === "Todos" ? d.items.length : t === "Pendientes" ? d.pendientes : d.items.filter((x) => x.tipo === t && !x.pendiente).length);
 
   return (
-    <Modal titulo={`// Precios por revisar · ${d.total}`} onClose={() => { if (cambios) window.dispatchEvent(new Event("inicio-recargar")); onClose(); }} ancho={1100}
+    <Modal titulo="// Precios por revisar" onClose={() => { if (cambios) window.dispatchEvent(new Event("inicio-recargar")); onClose(); }} ancho={1100}
       footer={<>
-        <span className="mini" style={{ marginRight: "auto" }}>{sel.size} marcado(s)</span>
-        <button className="btn btn-primary" disabled={!sel.size} onClick={revisar}>✓ Marcar revisados ({sel.size})</button>
+        {vista === "cola" && <><span className="mini" style={{ marginRight: "auto" }}>{sel.size} marcado(s)</span>
+        <button className="btn btn-primary" disabled={!sel.size} onClick={revisar}>✓ Marcar revisados ({sel.size})</button></>}
         <button className="btn btn-ghost" onClick={() => { if (cambios) window.dispatchEvent(new Event("inicio-recargar")); onClose(); }}>Cerrar</button>
       </>}>
+      <div className="chips rp-vistas" style={{ marginBottom: 10 }}>
+        <button className={`chip ${vista === "cola" ? "activo" : ""}`} onClick={() => setVista("cola")}>📥 Precios cargados<span className="filtro-n">{d.total}</span></button>
+        {Object.entries(CATALOGO).map(([k, [t]]) => <button key={k} className={`chip ${vista === k ? "activo" : ""}`} onClick={() => setVista(k)}>{t}{catalogo && <span className="filtro-n">{k === "aviso" ? catalogo.con_aviso : k === "sin_precio" ? catalogo.sin_precio : catalogo.antiguos}</span>}</button>)}
+      </div>
+      {vista !== "cola" ? <ListaCatalogo tipo={vista} notify={notify} onCambio={() => { setCambios((n) => n + 1); cargar(); }} /> : <>
       <div className="mini" style={{ marginBottom: 6 }}>Cada precio que entra por factura queda aquí hasta que lo revises. Marca los que están bien y apreta «Marcar revisados»; con <b>▸ Historial</b> eliges el precio que sirve (<b>Usar</b>); los complejos déjalos en <b>⏸ Pendiente</b> con una nota.</div>
       <div className="chips" style={{ marginBottom: 8 }}>{TIPOS.filter((t) => cuenta(t) > 0 || t === "Todos").map((t) => <button key={t} className={`chip ${tipo === t ? "activo" : ""}`} onClick={() => { setTipo(t); setSel(new Set()); }}>{t}<span className="filtro-n">{cuenta(t)}</span></button>)}</div>
       {lista.length === 0 ? <div className="tarea-vacia">✓ Nada por revisar aquí.</div> : <div className="table-wrap"><table className="table table-compacta">
@@ -92,6 +140,7 @@ export default function RevisionPrecios({ notify, onClose }) {
           {abierto === x.producto_id && <tr><td></td><td colSpan={7}><Historial item={x} notify={notify} onUsado={() => { setAbierto(null); listo(); }} /></td></tr>}
         </Fragment>)}</tbody>
       </table></div>}
+      </>}
     </Modal>
   );
 }

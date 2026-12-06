@@ -2,9 +2,11 @@
 // los números (vendido, comprado, gastos, utilidad real o estimada), el cobro (factoring incluido), las compras
 // con sus avisos, las solicitudes de las otras áreas y los documentos pendientes. Sin productos ni pasos de entrega.
 import { useState, useEffect, useCallback } from "react";
-import { api, fmt, fecha, TIPOS_GASTO } from "./lib";
-import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado } from "./ui";
+import { api, fmt, fecha, TIPOS_GASTO, subirArchivo } from "./lib";
+import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado, pedirTexto } from "./ui";
 import { DetalleOrden } from "./Compras";
+import { verArchivo } from "./Visor";
+import { SubirSII } from "./SII";
 
 const ETAPA = { registrada: "Nueva", aceptada: "En compra", lista: "Material listo", despachada: "Despachada", entregada: "Entregada" };
 
@@ -13,9 +15,10 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const [cobrar, setCobrar] = useState(null); // null | "transferencia" | "factoring"
   const [gasto, setGasto] = useState({ tipo: "flete", monto: "", descripcion: "" });
   const [enviando, setEnviando] = useState(false);
-  const [nota, setNota] = useState("");
   const [compra, setCompra] = useState(null);
-  const [conAnuladas, setConAnuladas] = useState(false); // compra abierta encima de la ficha: al cerrarla se vuelve aquí
+  const [conAnuladas, setConAnuladas] = useState(false);
+  const [factoring, setFactoring] = useState(null);
+  const [subir, setSubir] = useState(null); // documento a adjuntar (factura, guía, recepción): mismo flujo que Comercial/Operativo // { entidad, comision, monto, fecha } // compra abierta encima de la ficha: al cerrarla se vuelve aquí
   const verCompra = async (id) => { try { setCompra(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
   const okRevisado = (a) => hecho(() => api(`/ventas/${ventaId}/avisos`, { method: "POST", body: { clave: a.clave, motivo: `OK revisado: ${a.texto}`.slice(0, 200) } }), "✓ Aviso revisado");
   const cargar = useCallback(async () => {
@@ -42,17 +45,27 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const resueltas = d.solicitudes.filter((s) => s.estado !== "pendiente").slice(0, 5);
   const avisos = [...d.avisos, ...d.avisos_compras.map((a) => ({ ...a, nivel: "warn" })), ...d.avisos_gastos.map((a) => ({ ...a, nivel: "warn" }))];
   const est = x.estimado;
-  const pasos = [["Venta", f.venta], ["Factura", f.factura], ["Salida", f.salida], ["Entrega", f.entrega], ["Pago", f.pago]];
+  const factorizada = d.cobros.find((p) => p.medio === "factoring");
 
   return (
     <Modal titulo={`// ${v.numero} · ${v.cliente || "Sin cliente"}`} onClose={onClose} ancho={1000}
-      footer={<>
+      footer={d && <>
+        {v.estado !== "anulada" && v.saldo > 0.5 && <button className="btn btn-primary ff-accion" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>}
+        {v.estado !== "anulada" && !factorizada && d.cobros.length + (v.saldo > 0.5 ? 1 : 0) > 0 && <button className="btn btn-factoring ff-accion" title="Ceder la factura: la comisión queda como gasto financiero y baja la utilidad"
+          onClick={() => setFactoring({ entidad: "", comision: "", monto: String(v.saldo > 0.5 ? v.saldo : ""), fecha: new Date().toLocaleDateString("sv-SE") })}>🏦 Ceder a factoring</button>}
+        {d.gerencia && !d.gerencia.cerrada && <button className="btn btn-success ff-accion" disabled={enviando} onClick={async () => {
+          const n = await pedirTexto(`Aprobar y cerrar ${v.numero}. Nota u observación (opcional; queda en la venta):`, { titulo: "Revisión de gerencia", valor: "Confirmada", sugerencias: ["Confirmada", "Confirmada: margen bajo por flete", "Confirmada: gastos revisados", "Confirmada: factoring registrado"], placeholder: "Confirmada", boton: "✓ Aprobar y cerrar" });
+          if (n === null || n === undefined || n === false) return;
+          hecho(() => api(`/ventas/${v.id}/cierre-gerencia`, { method: "POST", body: { nota: n || "" } }), `✓ ${v.numero} cerrada por gerencia`);
+        }}>✓ Aprobar y cerrar</button>}
+        <span style={{ flex: 1 }} />
         <button className="btn btn-ghost" onClick={verCompleto} title="La ficha completa de la venta (productos, pasos y documentos de entrega)">Ver detalle completo</button>
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
       <div className="ff-cabecera">
         <span className="mini">{v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.orden_compra_cliente ? ` · OC ${v.orden_compra_cliente}` : ""}{v.id_solicitud ? ` · ID ${v.id_solicitud}` : ""}</span>
-        <div className={`ff-estado ${v.estado === "anulada" ? "anulada" : ""}`}>📍 {d.en_que_esta}</div>
+        <div className={`ff-estado ${v.estado === "anulada" ? "anulada" : ""}`}>📍 {d.en_que_esta}
+          {factorizada && <span className="badge-factoring">🏦 Factorizada · {factorizada.factoring_entidad || "factoring"}{Number(factorizada.factoring_comision) > 0 ? ` · comisión ${fmt(factorizada.factoring_comision)}` : ""}</span>}</div>
       </div>
 
       {avisos.length > 0 && <div className="ff-avisos">{avisos.map((a, k) => (
@@ -71,11 +84,26 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       </div>
       {est && <div className="mini ff-nota-est">⏳ En ejecución: el costo y la utilidad son <b>estimados</b> (lo comprado + lo pedido + lo que falta comprar según lo cotizado). Se vuelven reales cuando llega todo.</div>}
 
-      {/* Tiempos */}
-      <div className="ff-fechas">
-        {pasos.map(([t, fe]) => <div key={t} className={fe ? "ok" : ""}><span>{t}</span><b>{fe ? fecha(fe) : "—"}</b></div>)}
-        <div className="ff-dias"><span>{d.dias.terminada ? "Ejecución" : "Lleva"}</span><b>{d.dias.ejecucion ?? 0} día(s)</b><em>{d.dias.terminada ? "de la venta al pago" : "desde la venta"}</em></div>
-      </div>
+      {/* Tiempos y documentos: cada paso con su fecha, sus documentos (ver) y adjuntar; lo mismo que ven Comercial y Operativo */}
+      {(() => {
+        const docs = d.documentos || [];
+        const NOM = { oc: "OC cliente", factura: "Factura", cedible: "Cedible", guia: "Guía", guia_recepcion: "Guía recepcionada", recepcion: "Acta recepción", nota_credito: "NC", otro: "Otro", otro_respaldo: "Respaldo" };
+        const ver = (lista, k) => verArchivo(lista.map((x) => ({ path: `/ventas/${v.id}/documentos/${x.id}`, nombre: x.nombre_archivo, titulo: `${NOM[x.tipo] || x.tipo}${x.folio ? ` N° ${x.folio}` : ""} · ${v.numero}` })), k);
+        const linksDe = (tipos) => { const xs = docs.filter((x) => tipos.includes(x.tipo)); return xs.map((x, k) => <button key={x.id} className="link mini ff-doc" onClick={() => ver(xs, k)}>📄 {NOM[x.tipo] || x.tipo}{x.folio ? ` ${x.folio}` : ""}</button>); };
+        const adjuntarOC = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "application/pdf,image/*"; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await subirArchivo(`/ventas/${v.id}/oc`, f); notify("✓ OC del cliente adjuntada"); cargar(); onCambio?.(); } catch (e) { notify(e.message, "danger"); } }; i.click(); };
+        const cajas = [
+          ["Venta", f.venta, <>{v.cotizacion_id && <button className="link mini ff-doc" onClick={() => verArchivo(`/cotizaciones/${v.cotizacion_id}/pdf?ver=1`, `Cotización ${v.numero}.pdf`)}>📄 Cotización</button>}{linksDe(["oc"])}
+            {!docs.some((x) => x.tipo === "oc") && <button className="link mini ff-add" onClick={adjuntarOC}>＋ adjuntar OC</button>}</>],
+          ["Factura", f.factura, <>{linksDe(["factura", "cedible", "nota_credito"])}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "factura" })}>＋ adjuntar</button></>],
+          ["Salida", f.salida, <>{linksDe(["guia"])}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia" })}>＋ guía</button></>],
+          ["Entrega", f.entrega, <>{linksDe(["guia_recepcion", "recepcion"])}{docs.filter((x) => x.tipo === "cedible" && x.recepcionada).length ? <span className="mini" style={{ color: "var(--success)" }}>✓ cedible firmada</span> : null}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia", recepcionada: true })}>＋ recepción</button></>],
+          ["Pago", f.pago, <>{linksDe(["otro_respaldo", "otro"])}</>],
+        ];
+        return <div className="ff-fechas">
+          {cajas.map(([t, fe, extra]) => <div key={t} className={fe ? "ok" : ""}><span>{t}</span><b>{fe ? fecha(fe) : "—"}</b><div className="ff-docs">{extra}</div></div>)}
+          <div className="ff-dias"><span>{d.dias.terminada ? "Ejecución" : "Lleva"}</span><b>{d.dias.ejecucion ?? 0} día(s)</b><em>{d.dias.terminada ? "de la venta al pago" : "desde la venta"}</em></div>
+        </div>;
+      })()}
 
       {/* Cobro */}
       <div className="panel ff-cobro">
@@ -83,12 +111,9 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
           <span>💰 Estado de pago: {v.saldo <= 0.5 ? <b style={{ color: "var(--success)" }}>✓ Pagado</b>
             : <b style={{ color: "var(--danger)" }}>{v.monto_pagado > 0 ? `Pago parcial · faltan ${fmt(v.saldo)}` : `Pendiente · ${fmt(v.saldo)}`}</b>}
             <span className="mini"> · total {fmt(v.total - v.nc_total)}{f.vence && v.saldo > 0 ? ` · vence ${fecha(f.vence)}${d.dias.vence_en != null ? (d.dias.vence_en < 0 ? ` (vencido hace ${-d.dias.vence_en} días)` : ` (en ${d.dias.vence_en} días)`) : ""}` : ""}</span></span>
-          {v.saldo > 0.5 && v.estado !== "anulada" && <span style={{ display: "flex", gap: 6 }}>
-            <button className="btn btn-primary btn-sm" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setCobrar(cobrar === "factoring" ? null : "factoring")} title="Ceder la factura: la comisión queda como gasto financiero de la venta">🏦 Ceder a factoring</button>
-          </span>}
+
         </div>
-        {cobrar === "factoring" && <div className="mini" style={{ marginBottom: 6 }}>{d.apta_factoring.length ? `✓ Factura ${d.apta_factoring.join(", ")} apta (cedible firmada).` : "⚠ Aún no hay cedible firmada: revisa que el factoring la acepte."} La comisión se registra como gasto financiero y baja la utilidad real.</div>}
+
         {cobrar ? <PagosPanel key={cobrar + v.monto_pagado} doc={{ total: v.total - v.nc_total, monto_pagado: v.monto_pagado, pagos: d.cobros }} tipo="cobro" medioInicial={cobrar}
           onRegistrar={(body) => hecho(() => api(`/ventas/${v.id}/cobros`, { method: "POST", body }), body.medio === "factoring" ? "✓ Factoring registrado (comisión como gasto)" : "✓ Cobro registrado").then(() => setCobrar(null))}
           onEliminar={async (p) => (await confirmar("¿Eliminar este cobro?", { titulo: "Eliminar cobro", boton: "Eliminar", peligro: true })) && hecho(() => api(`/pagos/${p.id}`, { method: "DELETE" }), "Cobro eliminado")} />
@@ -105,14 +130,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       </div>}
 
       {/* Revisión final de gerencia */}
-      {d.gerencia && <div className={`gerencia-cierre ${d.gerencia.cerrada ? "hecha" : ""}`}>
-        {d.gerencia.cerrada ? <><b>✓ Revisada y cerrada por gerencia</b> · {d.gerencia.por} · {fecha(d.gerencia.fecha)}{d.gerencia.nota ? ` · ${d.gerencia.nota}` : ""}</>
-          : <><b>Revisión de gerencia:</b> <span className="mini">la venta está completada. Revisa los números y ciérrala.</span>
-            <span style={{ display: "inline-flex", gap: 6, marginLeft: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <input className="input-sm" placeholder="Nota u observación (queda en la venta)" value={nota} onChange={(e) => setNota(e.target.value)} style={{ minWidth: 240 }} />
-              <button className="btn btn-success btn-sm" disabled={enviando} onClick={() => hecho(() => api(`/ventas/${v.id}/cierre-gerencia`, { method: "POST", body: { nota } }), `✓ ${v.numero} cerrada por gerencia`)}>✓ Aprobar y cerrar</button>
-            </span></>}
-      </div>}
+      {d.gerencia?.cerrada && <div className="gerencia-cierre hecha"><b>✓ Revisada y cerrada por gerencia</b> · {d.gerencia.por} · {fecha(d.gerencia.fecha)}{d.gerencia.nota ? ` · ${d.gerencia.nota}` : ""}</div>}
 
       {/* Compras: resumen por orden */}
       <div className="panel">
@@ -140,6 +158,27 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
           <button className="btn btn-ghost btn-sm" disabled={enviando || !(Number(gasto.monto) > 0)} onClick={agregarGasto}>+ Agregar gasto</button>
         </div>
       </div>
+      {subir && <SubirSII venta={{ id: v.id, numero: v.numero, empresa: v.empresa }} notify={notify} inicial={subir} onClose={() => setSubir(null)} onHecho={() => { setSubir(null); cargar(); onCambio?.(); }} />}
+      {factoring && <Modal titulo={`// Factoring · ${v.numero}`} onClose={() => setFactoring(null)} ancho={560}
+        footer={<><button className="btn btn-ghost" onClick={() => setFactoring(null)}>Cancelar</button>
+          <button className="btn btn-primary" disabled={enviando || !factoring.entidad.trim() || !(Number(factoring.comision) > 0)} onClick={() => {
+            const body = v.saldo > 0.5
+              ? api(`/ventas/${v.id}/cobros`, { method: "POST", body: { medio: "factoring", monto: v.saldo, fecha: factoring.fecha, factoring_entidad: factoring.entidad, factoring_comision: Number(factoring.comision) } })
+              : api(`/ventas/${v.id}/factoring-pago`, { method: "POST", body: { entidad: factoring.entidad, comision: Number(factoring.comision), fecha: factoring.fecha } });
+            hecho(() => body, "✓ Factoring registrado: la comisión quedó como gasto financiero").then(() => setFactoring(null));
+          }}>Registrar factoring</button></>}>
+        <div className="mini" style={{ marginBottom: 8 }}>{d.apta_factoring.length ? `✓ Factura ${d.apta_factoring.join(", ")} apta (cedible firmada).` : "⚠ Aún no hay cedible firmada: revisa que el factoring la acepte."}
+          {v.saldo > 0.5 ? " Se cede todo lo que falta cobrar: la venta queda PAGADA (y si ya está entregada y facturada, terminada)." : " La venta ya está cobrada: el último cobro queda como factoring."} La <b>comisión</b> se guarda como gasto financiero de la venta y baja la utilidad real.</div>
+        <div className="fields-row">
+          <div className="field"><label>★ Entidad de factoring</label><input value={factoring.entidad} placeholder="Ej.: Tanner, Security" onChange={(e) => setFactoring({ ...factoring, entidad: e.target.value })} /></div>
+          <div className="field"><label>Fecha</label><input type="date" value={factoring.fecha} onChange={(e) => setFactoring({ ...factoring, fecha: e.target.value })} /></div>
+        </div>
+        <div className="fields-row">
+          {v.saldo > 0.5 && <div className="field"><label>Monto cedido (lo que falta cobrar)</label><input value={fmt(v.saldo)} disabled /></div>}
+          <div className="field"><label>★ Comisión cobrada (gasto)</label><input inputMode="numeric" value={factoring.comision ? Number(factoring.comision).toLocaleString("es-CL") : ""} placeholder="Ej.: 25.000" onChange={(e) => setFactoring({ ...factoring, comision: e.target.value.replace(/\D/g, "") })} /></div>
+        </div>
+        {Number(factoring.comision) > 0 && <div className="mini">Utilidad real queda en {fmt(x.utilidad - Number(factoring.comision))} (antes {fmt(x.utilidad)}).</div>}
+      </Modal>}
       {compra && <DetalleOrden orden={compra} esAdmin puedeOperar notify={notify} onClose={() => { setCompra(null); cargar(); }}
         onCambio={() => { verCompra(compra.id); cargar(); }} onEliminada={() => { setCompra(null); cargar(); }} />}
     </Modal>

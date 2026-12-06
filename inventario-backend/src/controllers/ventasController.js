@@ -172,13 +172,19 @@ const getVentas = handler(async (req, res) => {
   // Fecha del último cobro (para ver cuánto tomó cada venta, de la venta al pago)
   const [ultPagos] = data.length ? await sequelize.query("SELECT venta_id, MAX(fecha) AS fecha FROM pagos WHERE venta_id IN (:ids) GROUP BY venta_id", { replacements: { ids: data.map((v) => v.id) } }) : [[]];
   const fechaPago = new Map(ultPagos.map((x) => [x.venta_id, x.fecha]));
+  const [primFact] = data.length ? await sequelize.query("SELECT venta_id, MIN(fecha) AS fecha FROM facturas WHERE tipo <> 'nota_credito' AND venta_id IN (:ids) GROUP BY venta_id", { replacements: { ids: data.map((v) => v.id) } }) : [[]];
+  const fechaFact = new Map(primFact.map((x) => [x.venta_id, x.fecha]));
+  // Gerencia: venta, costo (real o estimado), gastos y utilidad de cada venta, para comparar desde la lista
+  const valores = esAdmin(req) ? await require("../services/fichaFinanzas").valoresVentas(data.filter((v) => v.estado !== "anulada")).catch(() => ({})) : {};
+  const [fact] = data.length ? await sequelize.query("SELECT DISTINCT venta_id, factoring_entidad FROM pagos WHERE medio = 'factoring' AND venta_id IN (:ids)", { replacements: { ids: data.map((v) => v.id) } }) : [[]];
+  const factorizada = new Map(fact.map((x) => [x.venta_id, x.factoring_entidad || "factoring"]));
   const completas = new Set((await require("../services/cuadroCompra").materialCompleto(data.filter((v) => ["registrada", "aceptada"].includes(v.etapa) && compras.has(v.id)).map((v) => v.id)).catch(() => [])).map((x) => x.id));
   const faltanL = new Map((await require("../services/cuadroCompra").listasConFaltantes(data.filter((v) => v.etapa === "lista").map((v) => v.id)).catch(() => [])).map((x) => [x.id, x.faltan]));
   res.json({ ok: true, data: data.map((v) => {
     const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id), ...(faltanL.has(v.id) ? { faltan_compras: faltanL.get(v.id) } : {}),
       // % de avance de compras (solo mientras se compra)
       ...(["registrada", "aceptada", "lista"].includes(v.etapa) ? { avance: require("../services/cuadroCompra").avanceCompras(v.items, ocs.filter((o) => o.venta_id === v.id)) } : {}) };
-    return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null, fecha_pago: fechaPago.get(v.id) || null };
+    return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null, fecha_pago: fechaPago.get(v.id) || null, fecha_factura: fechaFact.get(v.id) || null, valores: valores[v.id] || undefined, factorizada: esAdmin(req) ? factorizada.get(v.id) || null : undefined };
   }) });
 });
 
@@ -526,6 +532,12 @@ const registrarCobro = handler(async (req, res) => {
     if (monto > saldo + 0.5) throw new ErrorNegocio(`El monto supera el saldo pendiente (${Math.round(saldo)})`);
     const medio = req.body.medio || "transferencia";
     const comision = medio === "factoring" ? Math.round(Number(req.body.factoring_comision) || 0) : 0;
+    // Factoring: se cede la factura completa (la venta queda pagada) y la comisión es obligatoria (gasto de la venta)
+    if (medio === "factoring") {
+      if (!String(req.body.factoring_entidad || "").trim()) throw new ErrorNegocio("Indica la entidad de factoring");
+      if (!(comision > 0)) throw new ErrorNegocio("Indica la comisión del factoring: queda como gasto de la venta");
+      if (Math.abs(monto - saldo) > 1) throw new ErrorNegocio(`Con factoring se cede todo lo que falta cobrar (${Math.round(saldo).toLocaleString("es-CL")}): la venta queda pagada`);
+    }
     // Factoring: la factura queda saldada por el monto cedido; la comisión es un gasto financiero de la venta
     const gasto = comision > 0 ? await Gasto.create({
       fecha: req.body.fecha || new Date(), tipo: "financiero", monto: comision, venta_id: v.id, empresa: v.empresa,
@@ -1824,7 +1836,30 @@ const resumenPeriodo = handler(async (req, res) => {
   res.json({ ok: true, data: { desde, hasta, resumen, items } });
 });
 
-module.exports = { fichaFinanzasVenta, resumenPeriodo,
+// POST /api/ventas/:id/factoring-pago { pago_id?, entidad, comision, fecha }
+// Venta ya cobrada que en realidad se cedió a factoring: el cobro queda como factoring y la comisión como gasto financiero
+const factoringPago = handler(async (req, res) => {
+  const entidad = String(req.body?.entidad || "").trim();
+  const comision = Math.round(Number(req.body?.comision) || 0);
+  if (!entidad) throw new ErrorNegocio("Indica la entidad de factoring");
+  if (!(comision > 0)) throw new ErrorNegocio("Indica la comisión que cobró el factoring (queda como gasto de la venta)");
+  const out = await sequelize.transaction(async (t) => {
+    const v = await Venta.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+    const pagos = await Pago.findAll({ where: { venta_id: v.id, tipo: "cobro" }, order: [["fecha", "DESC"], ["id", "DESC"]], transaction: t });
+    const p = req.body?.pago_id ? pagos.find((x) => x.id === Number(req.body.pago_id)) : pagos.find((x) => x.medio !== "factoring") || pagos[0];
+    if (!p) throw new ErrorNegocio("La venta no tiene cobros registrados");
+    if (p.gasto_id) throw new ErrorNegocio("Ese cobro ya tiene su comisión de factoring registrada");
+    const gasto = await Gasto.create({ fecha: req.body?.fecha || p.fecha, tipo: "financiero", monto: comision, venta_id: v.id, empresa: v.empresa,
+      descripcion: `Comisión factoring ${entidad} · ${v.numero}`, creado_por: firma(req) }, { transaction: t });
+    await p.update({ medio: "factoring", factoring_entidad: entidad, factoring_comision: comision, gasto_id: gasto.id }, { transaction: t });
+    await HistorialVenta.create({ venta_id: v.id, tipo: "factoring", texto: `Factoring con ${entidad}: comisión ${comision.toLocaleString("es-CL")} como gasto financiero`, por: firma(req) }, { transaction: t }).catch(() => {});
+    return { pago: p, gasto };
+  });
+  res.json({ ok: true, data: out });
+});
+
+module.exports = { factoringPago, fichaFinanzasVenta, resumenPeriodo,
   sobraABodega, libresVenta, conectarLibre, aInventario,
   cambiarFecha,
   internaSimple, buscarPrecio, precioLinea, cambiarProducto,

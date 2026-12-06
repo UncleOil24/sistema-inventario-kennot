@@ -75,11 +75,12 @@ const styles = `
   .btn-success { background: rgba(76,175,125,0.12); border: 1px solid rgba(76,175,125,0.3); color: var(--success); }
   .btn-success:hover:not(:disabled) { background: rgba(76,175,125,0.2); }
   .btn-sm { padding: 5px 10px; font-size: 10px; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 1.5rem; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
   .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
-  .stat-label { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 6px; }
-  .stat-value { font-family: var(--mono); font-size: 22px; font-weight: 600; color: var(--text); }
-  .stat-value.accent { color: var(--accent); font-size: 16px; }
+  .stat-label { font-family: var(--mono); font-size: 12px; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 6px; }
+  .stat-value { font-family: var(--mono); font-size: 19px; font-weight: 600; color: var(--text); }
+  .stat-value.accent { color: var(--accent); font-size: 17px; }
+  .stat-card .mini { font-size: 13px; line-height: 1.45; }
   .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
   .table { width: 100%; border-collapse: collapse; }
   .table th { background: var(--surface2); padding: 10px 14px; font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: 0.1em; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; cursor: pointer; }
@@ -97,8 +98,8 @@ const styles = `
   .presu-fila.presu-pasa { border-color: var(--danger); background: rgba(220,80,80,0.06); }
   .presu-cab { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
   .aging-barra { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--surface2); margin: 6px 0 10px; }
-  .aging-leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; margin-bottom: 8px; }
-  .aging-leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .aging-leyenda { display: flex; gap: 22px; flex-wrap: wrap; font-size: 15px; margin-bottom: 10px; } .aging-leyenda strong { font-size: 16px; } .aging-barra + .aging-leyenda ~ .mini { font-size: 13px; }
+  .aging-leyenda i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
   .tramo-critico { color: var(--danger); border-color: var(--danger); }
   .recorrido { display: flex; gap: 4px; margin: 10px 0 14px; flex-wrap: wrap; }
   .recorrido .paso { flex: 1; min-width: 110px; display: flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--text3); }
@@ -164,9 +165,12 @@ const styles = `
   .ff-valores.estimado > div { border-style: dashed; } .ff-valores .ff-utilidad { border-width: 2px; }
   .ff-nota-est { margin: 0 0 8px; color: #8a5a00; }
   .ff-fechas { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin: 8px 0 12px; }
-  .ff-fechas > div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); opacity: .6; }
+  .ff-fechas > div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .ff-fechas > div:not(.ok):not(.ff-dias) > b { color: var(--text3); }
   .ff-fechas > div.ok, .ff-fechas .ff-dias { opacity: 1; } .ff-fechas span { font-size: 10.5px; text-transform: uppercase; color: var(--text3); font-family: var(--mono); }
   .ff-fechas b { font-size: 13px; } .ff-fechas em { font-style: normal; font-size: 10.5px; color: var(--text3); }
+  .ff-docs { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; }
+  .ff-doc { text-align: left; } .ff-add { color: var(--accent); opacity: .8; } .ff-fechas > div:not(.ok) .ff-docs { opacity: 1; }
   .ff-dias { background: rgba(var(--accent-rgb), .08); }
   .ff-cobro { border: 2px solid rgba(var(--accent-rgb), .35); }
   .ff-solicitud { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
@@ -175,6 +179,14 @@ const styles = `
   .rp-tipo { display: inline-block; padding: 1px 6px; border-radius: 8px; font-weight: 600; background: rgba(var(--accent-rgb), .1); }
   .rp-tipo.alza { background: rgba(200,40,40,.1); color: var(--danger); } .rp-tipo.baja, .rp-tipo.precio_dudoso { background: rgba(232,163,61,.15); color: #8a5a00; }
   .rp-hist { margin: 4px 0 10px; }
+  .badge-factoring { display: inline-block; margin: 4px 0 0 6px; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; font-family: var(--mono); background: rgba(108, 60, 200, .1); color: #5b34b0; border: 1px solid rgba(108, 60, 200, .3); }
+  .ff-accion { font-size: 14px !important; padding: 12px 20px !important; border-radius: 8px; letter-spacing: .04em; }
+  .btn-factoring { background: rgba(108, 60, 200, .12); color: #4b2a9a; border: 1px solid rgba(108, 60, 200, .45); }
+  .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
+  .vcu { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
+  .vcu.estimado { font-style: italic; }
+  .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
+  .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
   .tarea-acciones.suaves { opacity: .6; } .tarea-acciones.suaves:hover { opacity: 1; }
   .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }
@@ -999,8 +1011,8 @@ function App({ usuario: usuarioInicial, onLogout }) {
           )}
           {d.id === "finanzas" && esGerencia && (v === "cobranza" || v === "ventas") && (
             <div className="chips subpestanas">
-              <button className={`chip ${v === "cobranza" ? "activo" : ""}`} onClick={() => setView("cobranza")}>Cobranza (por cobrar)</button>
               <button className={`chip ${v === "ventas" ? "activo" : ""}`} onClick={() => setView("ventas")}>Todas las ventas y cobros</button>
+              <button className={`chip ${v === "cobranza" ? "activo" : ""}`} onClick={() => setView("cobranza")}>Cobranza (por cobrar)</button>
             </div>
           )}
           {v === "ventas" && (
@@ -1066,7 +1078,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
         </header>
         <nav className="secciones-nav">
           {dep.secciones.filter(([, , oculta]) => !oculta).map(([sid, texto]) => (
-            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("enviadas"); setView("cotizaciones"); return; } setView(sid); }}>
+            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("enviadas"); setView("cotizaciones"); return; } if (sid === "cobranza" && dep.id === "finanzas") { setFiltroVentas("todas"); setView("ventas"); return; } setView(sid); }}>
               {texto}{sid === "cotizaciones" && borrador.items.length > 0 && <span className="badge" title="Productos en la cotización que estás armando">{borrador.items.length}</span>}
               {sid === "bandeja" && porProcesar > 0 && <span className="badge" title="Documentos por procesar">{porProcesar}</span>}
             </button>

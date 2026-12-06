@@ -111,6 +111,8 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         {esAdmin && modo === "finanzas"
           ? <div className="stat-card"><div className="stat-label">Margen neto</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.subtotal) - Number(v.costo_total), 0))}</div></div>
           : <button type="button" className={`stat-card stat-clic ${filtro === "por_aceptar" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "por_aceptar" ? "todas" : "por_aceptar")}><div className="stat-label">Por aceptar</div><div className="stat-value">{cuenta("registrada")}</div></button>}
+        {modo === "finanzas" && <div className="stat-card"><div className="stat-label">Pagadas</div><div className="stat-value" style={{ color: "var(--success)", fontSize: 16 }}>{fmt(listActivas.reduce((s, v) => s + Number(v.monto_pagado || 0), 0))}</div>
+          <div className="mini">{listActivas.filter((v) => v.estado_pago === "pagada").length} venta(s) pagadas{listActivas.some((v) => v.estado_pago === "parcial") ? ` · ${listActivas.filter((v) => v.estado_pago === "parcial").length} con pago parcial` : ""}</div></div>}
         {modo === "finanzas"
           ? <div className="stat-card"><div className="stat-label">Por cobrar</div><div className="stat-value" style={{ color: porCobrar > 0 ? "var(--danger)" : "var(--success)", fontSize: 16 }}>{fmt(porCobrar)}</div></div>
           : <button type="button" className={`stat-card stat-clic ${filtro === "en_compra" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "en_compra" ? "todas" : "en_compra")}><div className="stat-label">En compra</div><div className="stat-value">{cuenta("aceptada")}</div></button>}
@@ -148,7 +150,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Venta y cliente</th><th>OC / ID</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th>Saldo</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
+          <thead><tr><th>Venta y cliente</th><th>OC / ID</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th title="Lo cobrado y lo que falta cobrar">Cobrado / falta</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={10}><span className="spinner"></span>Cargando...</td></tr>
               : listadas.length === 0 ? <tr className="empty-row"><td colSpan={10}>// sin ventas en este filtro</td></tr>
@@ -159,13 +161,18 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                   <tr key={v.id} className={v.estado === "anulada" ? "fila-anulada" : ""}>
                     <td className="td-titulo"><div className="venta-titulo" style={{ fontSize: 14 }}><span className={v.estado === "anulada" ? "tachado" : ""}>{v.numero} · {v.cliente_nombre || "Sin cliente"}</span></div>
                       <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div>
-                      {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}</td>
-                    <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
-                    <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <EstadoVenta v={v} />}</td>
+                      {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}
+                      {modo === "finanzas" && v.valores && <div className={`vcu ${v.valores.estimado ? "estimado" : ""}`} title={v.valores.estimado ? "Estimado: la compra aún no termina" : "Real"}>
+                        <span>venta <b>{fmt(v.valores.vendido)}</b></span><span>costo <b>{fmt(v.valores.costo + v.valores.gastos)}</b></span>
+                        <span>utilidad <b style={{ color: v.valores.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(v.valores.utilidad)} ({String(v.valores.pct).replace(".", ",")}%)</b>{v.valores.estimado ? " est." : ""}</span></div>}</td>
+                    <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{modo === "finanzas" && <div className="fecha-bajo">venta {fecha(v.fecha)}</div>}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
+                    <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : modo === "finanzas" ? <EstadoConFechas v={v} /> : <EstadoVenta v={v} />}{modo === "finanzas" && v.factorizada && <span className="badge-factoring" title="Factura cedida a factoring">🏦 Factorizada · {v.factorizada}</span>}</td>
                     <td className="price-cell">{fmt(v.total)}</td>
-                    {modo === "finanzas" && <td className="price-cell" style={{ color: saldo > 0.5 ? "var(--text)" : "var(--text3)" }}>{fmt(saldo)}</td>}
-                    {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}</td>}
-                    {modo === "finanzas" && <td><Estado valor={v.estado === "anulada" ? "anulada" : v.estado_pago} /></td>}
+                    {modo === "finanzas" && <td className="price-cell">{saldo <= 0.5 ? <span style={{ color: "var(--success)" }}>✓ cobrado</span>
+                      : Number(v.monto_pagado) > 0 ? <><span style={{ color: "var(--success)" }}>{fmt(v.monto_pagado)}</span><div className="mini">falta {fmt(saldo)}</div></>
+                      : <><span style={{ color: "var(--text3)" }}>$0</span><div className="mini">falta todo</div></>}</td>}
+                    {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}{v.fecha_vencimiento && saldo > 0.5 && (() => { const dd = Math.round((new Date(`${String(v.fecha_vencimiento).slice(0, 10)}T12:00:00`) - new Date(`${new Date().toLocaleDateString("sv-SE")}T12:00:00`)) / 864e5); return <div className="fecha-bajo">{dd < 0 ? `vencida hace ${-dd} d` : dd === 0 ? "vence hoy" : `en ${dd} día(s)`}</div>; })()}</td>}
+                    {modo === "finanzas" && <td><Estado valor={v.estado === "anulada" ? "anulada" : v.estado_pago} />{v.estado_pago === "pagada" && v.fecha_pago && <div className="fecha-bajo">{fecha(v.fecha_pago)}</div>}</td>}
                     {modo === "operativo" && <td>{["despachada", "entregada"].includes(v.etapa) ? <span className="estado-compras ec-ok">✓ Compras completas</span>
                       : (() => { const e = estadoCompras(v, v.compras); return <span className={`estado-compras ec-${e.clase}`} style={{ minWidth: 0 }}>{e.texto}{e.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(e.avance * 100)}%` }} /></span>}</span>; })()}</td>}
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>
@@ -531,11 +538,21 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
 function TiemposVenta({ v }) {
   const hoy = new Date().toLocaleDateString("sv-SE");
   const pagada = v.estado_pago === "pagada";
-  const fin = pagada ? (v.fecha_pago || v.updatedAt || hoy) : hoy;
+  const fin = pagada ? (v.fecha_pago || hoy) : hoy;
   const dias = Math.max(0, Math.round((new Date(String(fin).slice(0, 10) + "T12:00:00") - new Date(String(v.fecha).slice(0, 10) + "T12:00:00")) / 864e5));
-  return <div className="mini" style={{ color: "var(--text3)" }}>
-    {v.despacho_fecha ? `salió ${fecha(v.despacho_fecha)} · ` : ""}{v.entrega_fecha ? `entregada ${fecha(v.entrega_fecha)} · ` : ""}{pagada && v.fecha_pago ? `pagada ${fecha(v.fecha_pago)} · ` : ""}
-    <b>{pagada ? `${dias} día(s) de la venta al pago` : `lleva ${dias} día(s)`}</b></div>;
+  return <div className="mini" style={{ color: "var(--text3)" }}><b>{pagada ? `${dias} día(s) de la venta al pago` : `lleva ${dias} día(s)`}</b></div>;
+}
+
+// Finanzas: cada estado con su fecha debajo (entrega, factura, pago)
+function EstadoConFechas({ v }) {
+  const r = v.respaldo || {};
+  const celda = (chip, f, k) => <div key={k} className="chip-fecha">{chip}{f ? <div className="fecha-bajo">{fecha(f)}</div> : <div className="fecha-bajo">&nbsp;</div>}</div>;
+  return <div className="etapa-chips con-fechas">
+    {celda(<Etapa valor={v.etapa} />, v.etapa === "entregada" ? v.entrega_fecha : v.etapa === "despachada" ? v.despacho_fecha : null, "e")}
+    {v.etapa !== "registrada" && celda(<EstadoFactura valor={v.estado_factura} />, v.fecha_factura, "f")}
+    {r.completada && celda(<span className="estado estado-ok">✓ Completada</span>, null, "c")}
+    {r.gerencia && celda(r.gerencia.cerrada ? <span className="estado estado-ok" style={{ background: "#2f7d4f", color: "#fff" }}>✓ Cerrada</span> : <span className="estado estado-warn">Gerencia: pendiente</span>, r.gerencia.cerrada ? r.gerencia.fecha : null, "g")}
+  </div>;
 }
 
 function GastoRapido({ ventaId, notify, onCreado }) {
