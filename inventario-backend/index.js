@@ -65,6 +65,7 @@ app.use(cors({
   origin: process.env.FRONTEND_URL || "*",
   methods: ["GET", "POST", "PUT", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"],
+  exposedHeaders: ["X-Token-Nuevo", "Content-Disposition"],
 }));
 app.use(morgan("dev"));
 app.use(express.json({ limit: "5mb" }));

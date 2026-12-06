@@ -18,7 +18,7 @@ import Iva from "./erp/Iva";
 import LibroDocumentos from "./erp/LibroDocumentos";
 import VisorGlobal from "./erp/Visor";
 import Produccion from "./erp/Produccion";
-import { setRolSesion, api, getToken, setToken, invalidarProductos, lineaDesdeProducto } from "./erp/lib";
+import { setRolSesion, api, getToken, setToken, invalidarProductos, lineaDesdeProducto, API_URL } from "./erp/lib";
 import Login from "./erp/Login";
 import { Avisos, useDock, setSeccionDock } from "./erp/ui";
 import Usuarios from "./erp/Usuarios";
@@ -707,14 +707,23 @@ export default function Root() {
   const [usuario, setUsuario] = useState(null);
   const [verificando, setVerificando] = useState(() => !!getToken());
   const [aviso, setAviso] = useState("");
+  const [reintentando, setReintentando] = useState(false);
 
   // Al cargar, si hay token guardado, se valida contra el backend
   useEffect(() => {
-    if (!getToken()) return;
-    api("/auth/me")
-      .then(setUsuario)
-      .catch(() => setToken(null))
-      .finally(() => setVerificando(false));
+    if (!getToken()) return undefined;
+    // Si el servidor se está reiniciando (recién publicado) o no hay red, se reintenta: la sesión NO se cierra.
+    // Solo un 401 (sesión vencida o contraseña cambiada) vuelve al login.
+    let vivo = true; let espera = null;
+    const probar = () => api("/auth/me")
+      .then((u) => { if (vivo) { setUsuario(u); setVerificando(false); } })
+      .catch((e) => {
+        if (!vivo) return;
+        if (e.status === 401) { setToken(null); setVerificando(false); return; }
+        setReintentando(true); espera = setTimeout(probar, 4000);
+      });
+    probar();
+    return () => { vivo = false; clearTimeout(espera); };
   }, []);
 
   // Cualquier 401 (token vencido, contraseña cambiada, usuario desactivado) vuelve al login
@@ -732,7 +741,7 @@ export default function Root() {
       <AvisosSistema />
       <VisorGlobal />
       {verificando ? (
-        <div className="login-wrap"><span className="spinner"></span></div>
+        <div className="login-wrap"><span className="spinner"></span>{reintentando && <div className="mini" style={{ marginTop: 10 }}>Conectando con el servidor (puede estar actualizándose)… tu sesión sigue abierta.</div>}</div>
       ) : usuario ? (
         <App key={usuario.id} usuario={usuario} onLogout={cerrarSesion} />
       ) : (
@@ -1048,6 +1057,13 @@ function AvisosSistema() {
     const f = (e) => setLento(!!e.detail);
     window.addEventListener("conexion-lenta", f);
     return () => window.removeEventListener("conexion-lenta", f);
+  }, []);
+  // El servidor (Render) se duerme tras ~15 min sin uso y tarda en despertar: mientras el sistema esté abierto
+  // se le da un toque cada 10 min para que siga despierto
+  useEffect(() => {
+    if (!import.meta.env.PROD) return undefined;
+    const id = setInterval(() => { fetch(`${API_URL}/`, { cache: "no-store" }).catch(() => {}); }, 10 * 60e3);
+    return () => clearInterval(id);
   }, []);
   useEffect(() => {
     if (!import.meta.env.PROD) return undefined;

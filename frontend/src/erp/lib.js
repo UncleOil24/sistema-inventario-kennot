@@ -29,6 +29,8 @@ export async function authFetch(url, opciones = {}) {
   try { res = await fetch(url, { ...opciones, headers }); }
   catch { throw new Error("No hay conexión con el servidor. Revisa internet y reintenta en unos segundos."); }
   finally { clearTimeout(lento); window.dispatchEvent(new CustomEvent("conexion-lenta", { detail: false })); }
+  const nuevo = res.headers.get("X-Token-Nuevo");
+  if (nuevo && getToken()) setToken(nuevo);
   if (res.status === 401 && !url.includes("/api/auth/login")) {
     let msg = "Tu sesión expiró";
     try { msg = (await res.clone().json()).error || msg; } catch { /* sin cuerpo */ }
