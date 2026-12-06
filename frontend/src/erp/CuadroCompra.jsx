@@ -11,7 +11,7 @@ import { DetalleOrden } from "./Compras";
 // El sistema sugiere ("más barato" o "menos proveedores", hasta 10% más caro para juntar), tú eliges, y las órdenes
 // se crean solo cuando las pides. Las facturas y boletas se suben todas juntas y quedan con el proveedor real.
 const ESTADO_LINEA = {
-  por_comprar: ["Por comprar", "warn"], pedido: ["Pedido", "info"], parcial: ["Parcial", "warn"], comprado: ["Comprado", "ok"], stock: ["Stock", "neutral"],
+  por_comprar: ["Por comprar", "warn"], pedido: ["En orden (no comprado)", "info"], parcial: ["Parcial", "warn"], comprado: ["Comprado", "ok"], stock: ["Stock", "neutral"],
 };
 
 const AVISO_SEL = "Selecciona productos para generar la orden";
@@ -258,7 +258,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
           const n = { por_comprar: 0, pedido: 0, comprado: 0, sobra: 0 };
           for (const l of lineas) { const g = GRUPO_LINEA(l); if (g in n) n[g]++; if (g === "sobra") n.comprado++; }
           const pasos = [["por_comprar", "① Crear órdenes", n.por_comprar, "Productos sin orden: elige proveedor y crea las órdenes."],
-            ["pedido", "② Órdenes creadas", n.pedido, "Órdenes enviadas esperando la factura: súbela cuando llegue el material."],
+            ["pedido", "② Órdenes creadas", n.pedido, "Órdenes creadas, aún no compradas (sin documento): sube la factura cuando llegue el material, o descarta la que no se pidió."],
             ["comprado", "③ Comprado", n.comprado, "Material recibido o de bodega: revisa y corrige si algo no calza."]];
           const actual = paso;
           // % de avance: lo que pide la venta (según costo) que ya llegó o sale de bodega
@@ -357,7 +357,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                         onClick={() => (l.compras.length || l.stock) && setAbiertas((a) => { const n = new Set(a); if (n.has(l.indice)) n.delete(l.indice); else n.add(l.indice); return n; })}>{txt}{(l.compras.length || l.stock) ? (abiertas.has(l.indice) ? " ▴" : " ▾") : ""}</span>
                       <div className="situacion-linea">{l.estado === "stock" ? "🏠 Sale de bodega"
                         : l.estado === "comprado" ? `✅ Comprado y recibido${recibidas[0] ? ` · ${recibidas[0].numero} ${recibidas[0].proveedor}${recibidas[0].documento ? ` · F ${recibidas[0].documento}` : " · sin factura"}` : ""}`
-                        : conOrden ? `📝 Orden creada, sin factura · ${borr.map((c) => `${c.numero} ${c.proveedor}`).join(", ")}${borr[0]?.fecha ? ` · hace ${diasDesde(borr[0].fecha)} día(s)` : ""}`
+                        : conOrden ? `📝 Solo en orden borrador (aún no comprado, sin documento) · ${borr.map((c) => `${c.numero} ${c.proveedor}`).join(", ")}${borr[0]?.fecha ? ` · hace ${diasDesde(borr[0].fecha)} día(s)` : ""}`
                         : l.estado === "parcial" ? `📦 Llegó una parte: faltan ${fmtCant(Math.max(0, (l.necesita || 0) - (l.recibido || 0)))}`
                         : l.estado === "por_comprar" ? (l.compras?.length ? "🛒 Por comprar (lo pedido no alcanza)" : "🛒 Por comprar · sin orden") : ""}</div>
                       {!soloVer && libresV[l.indice]?.length > 0 && (() => { const c = libresV[l.indice][0]; return <div className="mini sugerencia-libre">💡 {c.numero} {c.proveedor} trae {c.nombre} ({c.libre} libre{c.esta_venta ? "" : ` · sobrante de ${c.venta_numero}`})
@@ -457,7 +457,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                       {avs.map((a, k) => <div key={k} className={`aviso-fila ${a.tipo === "repetida" ? "peligro" : ""}`}>{a.texto}
                         {a.anular && esAdmin && <> · <button className="link mini" onClick={() => anularRepetida(a.anular, a.con)}>Anular {a.anular.numero} (la sin factura)</button></>}
                         {a.con && <> · <button className="link mini" onClick={() => verCompra(a.con.id)}>ver {a.con.numero}</button></>}</div>)}
-                    </td><td className="mini">{o.documento || "—"}</td><td><Estado valor={o.estado} /></td>
+                    </td><td className="mini">{o.documento || "—"}</td><td><Estado valor={o.estado} />{o.estado === "borrador" && <div className="mini" style={{ color: "var(--text3)" }}>orden sin comprar · no hay documento</div>}</td>
                     <td className="price-cell compra">{fmt(o.subtotal)}</td>
                   </tr>
                   {abierta && <tr className="fila-productos"><td></td><td colSpan={4}>
