@@ -904,7 +904,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
             <div className="chips subpestanas">
               {puedeVender && <button className={`chip ${v === "cotizar" ? "activo" : ""}`} onClick={() => setView("cotizar")}>{borrador.id ? `✎ Editando N°${borrador.numero}` : borrador.items.length > 0 ? `✎ Cotización en preparación (${borrador.items.length})` : "＋ Nueva cotización"}</button>}
               {[["borrador", "En ejecución"], ["espera_proveedor", "Esperando proveedor"], ["enviadas", "Enviadas"]].map(([t, txt]) => (
-                <button key={t} className={`chip ${v === "cotizaciones" && (filtroCot || "borrador") === t ? "activo" : ""}`} onClick={() => { setFiltroCot(t); setView("cotizaciones"); }}>{txt}</button>
+                <button key={t} className={`chip ${v === "cotizaciones" && (filtroCot || "enviadas") === t ? "activo" : ""}`} onClick={() => { setFiltroCot(t); setView("cotizaciones"); }}>{txt}</button>
               ))}
             </div>
           )}
@@ -913,7 +913,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
               irAClientes={() => setView("clientes")} onGuardada={(cot) => { setFiltroCot(cot?.estado === "cotizacion" ? "enviadas" : cot?.estado || "borrador"); setView("cotizaciones"); }} />
           )}
           {v === "cotizaciones" && (
-            <Cotizaciones key={filtroCot || "borrador"} tab={filtroCot || "borrador"} esAdmin={veCostos} esGerencia={esGerencia} notify={showNotif} verVenta={verVenta}
+            <Cotizaciones key={filtroCot || "enviadas"} tab={filtroCot || "enviadas"} esAdmin={veCostos} esGerencia={esGerencia} notify={showNotif} verVenta={verVenta}
               onEditar={(b) => { setBorrador(b); setView("cotizar"); }}
               onVenta={(v) => verVenta(v.id)} />
           )}
@@ -990,7 +990,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
         </header>
         <nav className="secciones-nav">
           {dep.secciones.filter(([, , oculta]) => !oculta).map(([sid, texto]) => (
-            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("borrador"); setView(borrador.items.length ? "cotizar" : "cotizaciones"); return; } setView(sid); }}>
+            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("enviadas"); setView("cotizaciones"); return; } setView(sid); }}>
               {texto}{sid === "cotizaciones" && borrador.items.length > 0 && <span className="badge" title="Productos en la cotización que estás armando">{borrador.items.length}</span>}
               {sid === "bandeja" && porProcesar > 0 && <span className="badge" title="Documentos por procesar">{porProcesar}</span>}
             </button>
