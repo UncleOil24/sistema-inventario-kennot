@@ -39,7 +39,7 @@ export default function ResumenVentas({ notify, irA }) {
       {!r ? <div className="mini"><span className="spinner"></span>Cargando…</div> : <>
         <div className="embudo-cajas ventas-cajas">
           {caja("ventas", <><span className="embudo-n">{r.ventas.cantidad}</span><span className="embudo-t">Ventas</span></>,
-            <span className="mini">{fmt(r.ventas.vendido)} neto</span>)}
+            <span className="mini">{fmt(r.ventas.vendido)} neto (sin IVA)</span>)}
           {caja("terminadas", <><span className="embudo-n">{r.terminadas.cantidad}</span><span className="embudo-t">Terminadas (real)</span></>,
             <span className="mini caja-numeros">venta {fmt(r.terminadas.vendido)}<br />compra {fmt(r.terminadas.costo)} · gastos {fmt(r.terminadas.gastos)}<br /><b>utilidad {fmt(r.terminadas.utilidad)} ({pct(r.terminadas.utilidad, r.terminadas.vendido)})</b></span>, "success")}
           {caja("ejecucion", <><span className="embudo-n">{r.ejecucion.cantidad}</span><span className="embudo-t">En ejecución · <i>estimado</i></span></>,
@@ -48,7 +48,7 @@ export default function ResumenVentas({ notify, irA }) {
             <span className="mini">{fmt(r.por_cobrar.saldo)}{r.por_cobrar.vencido > 0 ? <b style={{ color: "var(--danger)" }}> · vencido {fmt(r.por_cobrar.vencido)}</b> : ""}</span>, r.por_cobrar.vencido > 0 ? "danger" : "")}
           {caja("anuladas", <><span className="embudo-n">{r.anuladas.cantidad}</span><span className="embudo-t">Anuladas</span></>, <span className="mini">no suman</span>)}
         </div>
-        {!grupo && <div className="mini">Toca un recuadro para ver sus ventas; «Ejecutar y revisar» abre la ficha con cobro, factoring, gastos y compras. Lo <i>estimado</i> se calcula con lo comprado + pedido + lo que falta según lo cotizado.</div>}
+        {!grupo && <div className="mini">Todos los montos son <b>netos, sin IVA</b> (el IVA no es ganancia: se paga al SII cada mes; ver pestaña IVA). Toca un recuadro para ver sus ventas; «Ejecutar y revisar» abre la ficha con cobro, factoring, gastos y compras. Lo <i>estimado</i> se calcula con lo comprado + pedido + lo que falta según lo cotizado.</div>}
         {grupo && <div className="table-wrap" style={{ marginTop: 8 }}>
           {lista.length === 0 ? <div className="mini">No hay ventas en este grupo.</div> : <table className="table table-compacta">
             <thead><tr><th>Venta</th><th>Cliente</th><th>Fecha</th><th>Etapa</th><th style={{ textAlign: "right" }}>Venta neta</th><th style={{ textAlign: "right" }}>Costo</th><th style={{ textAlign: "right" }}>Gastos</th><th style={{ textAlign: "right" }}>Utilidad</th><th style={{ textAlign: "right" }}>Saldo</th><th></th></tr></thead>

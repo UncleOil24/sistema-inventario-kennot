@@ -76,10 +76,10 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
 
       {/* Números de la venta: grandes */}
       <div className={`ff-valores ${est ? "estimado" : ""}`}>
-        <div><span>Vendido (neto)</span><b>{fmt(x.vendido)}</b></div>
-        <div><span>{est ? "Costo estimado" : "Comprado"}</span><b>{fmt(x.costo)}</b>
+        <div><span>Vendido (neto, sin IVA)</span><b>{fmt(x.vendido)}</b><em>+ IVA {fmt(v.total - v.nc_total - x.vendido)} = total {fmt(v.total - v.nc_total)} (el IVA se paga al SII)</em></div>
+        <div><span>{est ? "Costo estimado (neto)" : "Comprado (neto)"}</span><b>{fmt(x.costo)}</b>
           <em>{est ? `comprado ${fmt(x.comprado)} · pedido ${fmt(x.pedido)} · falta ${fmt(x.falta)}` : `costo cotizado ${fmt(x.costo_cotizado)}`}{x.inventario ? ` · bodega ${fmt(x.inventario)}` : ""}</em></div>
-        <div><span>Gastos</span><b>{fmt(x.gastos)}</b><em>{x.n_gastos} registrado(s)</em></div>
+        <div><span>Gastos (neto)</span><b>{fmt(x.gastos)}</b><em>{x.n_gastos} registrado(s)</em></div>
         <div className="ff-utilidad"><span>{est ? "Utilidad estimada" : "Utilidad real"}</span><b style={{ color: x.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(x.utilidad)}</b><em>{String(x.pct).replace(".", ",")}% del neto</em></div>
       </div>
       {est && <div className="mini ff-nota-est">⏳ En ejecución: el costo y la utilidad son <b>estimados</b> (lo comprado + lo pedido + lo que falta comprar según lo cotizado). Se vuelven reales cuando llega todo.</div>}

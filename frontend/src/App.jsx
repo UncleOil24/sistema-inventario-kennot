@@ -180,13 +180,30 @@ const styles = `
   .rp-tipo.alza { background: rgba(200,40,40,.1); color: var(--danger); } .rp-tipo.baja, .rp-tipo.precio_dudoso { background: rgba(232,163,61,.15); color: #8a5a00; }
   .rp-hist { margin: 4px 0 10px; }
   .badge-factoring { display: inline-block; margin: 4px 0 0 6px; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; font-family: var(--mono); background: rgba(108, 60, 200, .1); color: #5b34b0; border: 1px solid rgba(108, 60, 200, .3); }
-  .ff-accion { font-size: 14px !important; padding: 12px 20px !important; border-radius: 8px; letter-spacing: .04em; }
+  .ff-accion { font-size: 12.5px !important; padding: 8px 14px !important; border-radius: 7px; letter-spacing: .03em; }
   .btn-factoring { background: rgba(108, 60, 200, .12); color: #4b2a9a; border: 1px solid rgba(108, 60, 200, .45); }
   .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
-  .vcu { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
+  .pago-chip { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; font-family: var(--mono); letter-spacing: .04em; text-transform: uppercase; border: 1px solid; }
+  .pago-chip.pendiente { background: rgba(214, 69, 65, .08); color: #b54a45; border-color: rgba(214, 69, 65, .3); }
+  .pago-chip.vencida { background: rgba(214, 69, 65, .16); color: #a3302b; border-color: rgba(214, 69, 65, .5); }
+  .pago-chip.pagada { background: rgba(47, 133, 90, .1); color: #2f7d4f; border-color: rgba(47, 133, 90, .35); }
+  .oc-col { display: grid; gap: 3px; } .oc-col > div { display: flex; flex-direction: column; } .oc-col span { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); } .oc-col b { font-size: 12.5px; font-weight: 500; font-family: var(--mono); }
+  .vcu { display: grid; gap: 2px; min-width: 190px; font-size: 12.5px; }
+  .vcu > div { display: flex; justify-content: space-between; gap: 10px; } .vcu span { color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
+  .vcu .vcu-u { border-top: 1px solid var(--border); padding-top: 2px; margin-top: 1px; }
   .vcu.estimado { font-style: italic; }
+  .rep-periodo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .rep-fechas { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text3); }
+  .rep-fechas input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface2); font: inherit; }
+  .rep-kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important; }
+  .rep-iva { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text3); } .rep-iva b { color: var(--text); font-family: var(--mono); }
+  .rep-ivabox { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: rgba(var(--accent-rgb), .05); font-size: 13.5px; }
+  .rep-ivabox b { font-family: var(--mono); }
+  .gasto-grupo { padding: 10px 12px; margin-bottom: 10px; }
+  .gasto-grupo-cab { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 6px; }
+  .gastos-acciones { display: flex; flex-direction: row !important; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 380px; margin-left: auto; }
   .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
-  .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
+  .etapa-chips.con-fechas { align-items: flex-start; gap: 8px; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
   .tarea-acciones.suaves { opacity: .6; } .tarea-acciones.suaves:hover { opacity: 1; }
   .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }
@@ -812,7 +829,7 @@ const DEPTOS = [
   { id: "operativo", nombre: "Operativo", area: "Área Operativa", roles: ["operativo"], secciones: [
     ["inicio", "Inicio"], ["ventas", "Ventas"], ["compras", "Compras"], ["inventario", "📦 Inventario"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
   { id: "finanzas", nombre: "Finanzas y Control", area: "Área Finanzas y Control", roles: [], secciones: [
-    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["libro", "Documentos emitidos"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
+    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
 ];
 const ROL_TEXTO = { admin: "administrador", gerencia: "gerencia", comercial: "comercial", operativo: "operativo", usuario: "usuario" };
 
