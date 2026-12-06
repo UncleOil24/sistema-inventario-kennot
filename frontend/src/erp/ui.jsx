@@ -801,7 +801,26 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
   const ordenesDe = (l) => (l.compras || []).filter((c) => c.estado === "borrador");
   const ordenesMat = [...new Map(lineasV.flatMap(ordenesDe).map((c) => [c.numero, c])).values()];
   const qMat = buscaMat.trim().toUpperCase();
-  const lineasVis = lineasV.filter((l) => mat[l.k]?.on || (
+  // Qué producto de la venta parece ser el gasto (por su descripción): se sugiere y se marca solo, aunque ya esté comprado
+  const NO_PAL = new Set(["DE", "LA", "EL", "CON", "PARA", "POR", "EN", "Y", "X", "MM", "MT", "MTS", "UN", "UND", "P"]);
+  const palG = (t) => new Set(String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => w && !NO_PAL.has(w) && (w.length > 2 || /\d/.test(w))).map((w) => (w.length > 5 && /[A-Z]$/.test(w) ? w.replace(/(ES|S)$/, "") : w)));
+  const descG = String(inicial.descripcion || g.descripcion || "").split(" · ")[0];
+  const sugeridas = useMemo(() => {
+    const mias = palG(descG);
+    if (!mias.size || !material) return [];
+    return lineasV.map((l) => { const c = [...palG(`${l.descripcion_cliente || ""} ${l.nombre || ""}`)].filter((w) => mias.has(w));
+      return { l, puntos: c.length + c.filter((w) => /[A-Z]{4,}/.test(w)).length, letras: c.some((w) => /[A-Z]{3,}/.test(w)) }; })
+      .filter((x) => x.letras && x.puntos >= 2).sort((a, b) => b.puntos - a.puntos).slice(0, 3).map((x) => x.l);
+  }, [descG, material, lineasV.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cantDeDesc = (() => { const m = descG.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/i); return m ? Number(m[1] || m[2]) : null; })();
+  const [sugerida, setSugerida] = useState(false);
+  useEffect(() => { // al abrir "Conectar a productos": se marca sola la mejor coincidencia, con su cantidad y el precio repartido
+    if (sugerida || !inicial.gasto_id || !sugeridas.length || Object.keys(mat).length) return;
+    const l = sugeridas[0];
+    setSugerida(true);
+    setMat(repartirEn({ [l.k]: { on: true, cantidad: String(cantDeDesc || l.necesita || l.cantidad), precio: "" } }));
+  }, [sugeridas]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lineasVis = lineasV.filter((l) => mat[l.k]?.on || sugeridas.includes(l) || (
     (filtroMat === "todas" || (filtroMat === "pendientes" ? !["comprado", "stock"].includes(l.estado) : ordenesDe(l).some((c) => c.numero === filtroMat)))
     && (!qMat || `${l.descripcion_cliente || ""} ${l.nombre || ""}`.toUpperCase().includes(qMat))));
   const netoMat = marcadas.reduce((a, [, x]) => a + (Number(x.cantidad) || 0) * (Number(x.precio) || 0), 0);
@@ -893,6 +912,10 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
       </div>
       {material && <div className="material-lineas">
         <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. El neto del documento ({fmt(netoDoc)}) se reparte solo entre lo marcado; si escribes un precio a mano, el resto se reparte entre las demás. "Repartir el total" vuelve a repartir todo.{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
+        {sugeridas.length > 0 && <div className="aviso" style={{ marginBottom: 6 }}>💡 «{descG}» parece: {sugeridas.map((l, k) => <span key={l.k}>{k ? " · " : ""}<strong>{l.descripcion_cliente || l.nombre}</strong>{["comprado", "stock"].includes(l.estado) ? ` (ya comprada${(l.compras || []).find((c) => c.estado === "recibida") ? ` en ${(l.compras || []).find((c) => c.estado === "recibida").numero}` : ""})` : ""}
+          {!mat[l.k]?.on && <button className="link mini" onClick={() => setMat(repartirEn({ ...mat, [l.k]: { on: true, cantidad: String(cantDeDesc || l.necesita || l.cantidad), precio: "" } }))}> marcar</button>}</span>)}
+          {sugeridas.some((l) => mat[l.k]?.on && ["comprado", "stock"].includes(l.estado)) && <div className="mini" style={{ color: "var(--warn)", marginTop: 4 }}>⚠ Ese producto ya estaba comprado: con este gasto queda comprado de más. Si fue una segunda compra para la bodega, pásalo después a inventario (📦 Pasar a bodega); si es el mismo, revisa que no esté repetido.</div>}
+        </div>}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
           <input className="input" style={{ maxWidth: 220 }} placeholder="Buscar producto…" value={buscaMat} onChange={(e) => setBuscaMat(e.target.value)} />
           <button className={`btn btn-sm ${filtroMat === "pendientes" ? "btn-primary" : "btn-ghost"}`} onClick={() => setFiltroMat("pendientes")}>Por comprar y pedidas</button>
