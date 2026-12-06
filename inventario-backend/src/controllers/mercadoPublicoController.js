@@ -19,7 +19,8 @@ const listar = handler(async (req, res) => {
     where[Op.or] = [{ fecha_cierre: null }, { fecha_cierre: { [Op.gte]: new Date() } }];
   }
   if (vista === "descartadas") where.estado_interno = "descartada";
-  if (vista === "cotizadas") where.estado_interno = "cotizada";
+  // Cotizadas = las que aún se pueden postular (abiertas); las que cerraron sin marcar postulada se cuentan aparte
+  if (vista === "cotizadas") { where.estado_interno = "cotizada"; where[Op.or] = [{ fecha_cierre: null }, { fecha_cierre: { [Op.gte]: new Date() } }]; }
   if (vista === "postuladas") where.estado_interno = "postulada";
   if (busqueda) {
     const q = `%${busqueda}%`;
@@ -41,6 +42,7 @@ const listar = handler(async (req, res) => {
     ok: true,
     data: {
       licitaciones: data,
+      cerradas_sin_postular: vista === "cotizadas" ? await Licitacion.count({ where: { estado_interno: "cotizada", fecha_cierre: { [Op.lt]: new Date() } } }) : 0,
       ticket: mp.ticketConfigurado(),
       ultima_sincronizacion: params.mp_ultima_sincronizacion || null,
       regiones: params.mp_regiones,
