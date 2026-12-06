@@ -109,7 +109,11 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         <div className="stat-card"><div className="stat-label">Ventas{filtro !== "todas" ? ` · ${FILTROS[filtro][0].toLowerCase()}` : ""}</div><div className="stat-value">{listActivas.length}</div></div>
         <div className="stat-card"><div className="stat-label">Total (con IVA){filtro !== "todas" ? " del filtro" : ""}</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.total), 0))}</div></div>
         {esAdmin && modo === "finanzas"
-          ? <div className="stat-card"><div className="stat-label">Margen neto</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.subtotal) - Number(v.costo_total), 0))}</div></div>
+          ? (() => { // Misma cuenta que el Inicio y la ficha: venta neta − compra real (o estimada) − gastos
+            const u = listActivas.reduce((s, v) => s + (v.valores?.utilidad || 0), 0); const vn = listActivas.reduce((s, v) => s + (v.valores?.vendido || 0), 0);
+            const est = listActivas.filter((v) => v.valores?.estimado).length;
+            return <div className="stat-card"><div className="stat-label">Utilidad</div><div className="stat-value accent">{fmt(u)}</div>
+              <div className="mini">{vn ? `${String(Math.round((u / vn) * 1000) / 10).replace(".", ",")}% · ` : ""}con compras y gastos reales{est ? ` (${est} venta(s) estimadas)` : ""}</div></div>; })()
           : <button type="button" className={`stat-card stat-clic ${filtro === "por_aceptar" ? "activo" : ""}`} onClick={() => setFiltro(filtro === "por_aceptar" ? "todas" : "por_aceptar")}><div className="stat-label">Por aceptar</div><div className="stat-value">{cuenta("registrada")}</div></button>}
         {modo === "finanzas" && <div className="stat-card"><div className="stat-label">Pagadas</div><div className="stat-value" style={{ color: "var(--success)", fontSize: 16 }}>{fmt(listActivas.reduce((s, v) => s + Number(v.monto_pagado || 0), 0))}</div>
           <div className="mini">{listActivas.filter((v) => v.estado_pago === "pagada").length} venta(s) pagadas{listActivas.some((v) => v.estado_pago === "parcial") ? ` · ${listActivas.filter((v) => v.estado_pago === "parcial").length} con pago parcial` : ""}</div></div>}
