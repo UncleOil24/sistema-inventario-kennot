@@ -1001,8 +1001,8 @@ function App({ usuario: usuarioInicial, onLogout }) {
           )}
           {d.id === "finanzas" && esGerencia && (v === "cobranza" || v === "ventas") && (
             <div className="chips subpestanas">
-              <button className={`chip ${v === "cobranza" ? "activo" : ""}`} onClick={() => setView("cobranza")}>Cobranza (por cobrar)</button>
               <button className={`chip ${v === "ventas" ? "activo" : ""}`} onClick={() => setView("ventas")}>Todas las ventas y cobros</button>
+              <button className={`chip ${v === "cobranza" ? "activo" : ""}`} onClick={() => setView("cobranza")}>Cobranza (por cobrar)</button>
             </div>
           )}
           {v === "ventas" && (
@@ -1068,7 +1068,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
         </header>
         <nav className="secciones-nav">
           {dep.secciones.filter(([, , oculta]) => !oculta).map(([sid, texto]) => (
-            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("enviadas"); setView("cotizaciones"); return; } setView(sid); }}>
+            <button key={sid} className={`nav-btn ${seccionActiva === sid || (sid === "cobranza" && seccionActiva === "ventas" && dep.id === "finanzas") ? "active" : ""}`} onClick={() => { if (sid === "cotizaciones") { setFiltroCot("enviadas"); setView("cotizaciones"); return; } if (sid === "cobranza" && dep.id === "finanzas") { setFiltroVentas("todas"); setView("ventas"); return; } setView(sid); }}>
               {texto}{sid === "cotizaciones" && borrador.items.length > 0 && <span className="badge" title="Productos en la cotización que estás armando">{borrador.items.length}</span>}
               {sid === "bandeja" && porProcesar > 0 && <span className="badge" title="Documentos por procesar">{porProcesar}</span>}
             </button>
