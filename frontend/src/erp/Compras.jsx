@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { verArchivo } from "./Visor";
 import { pedirTexto, SelectorProducto, DeshacerRegistro, solicitarGerencia, SolicitudesPendientes, Modal, Estado, ItemsEditor, Totales, PagosPanel, confirmar, RepartoLinea, repartoParaEnviar, Cargando, EmpresaCompra, AvisoCamposClave } from "./ui";
 import { api, fmt, fecha, useProductos, TIPOS_PAGO, nombreTipoPago, imprimirHTML, escaparHTML as h, nombreArchivo, hoyISO, estadoCompras, ultimosMeses, nombreCorto, subirArchivo } from "./lib";
@@ -8,7 +8,7 @@ import AgruparCompras from "./AgruparCompras";
 import CuadroCompra from "./CuadroCompra";
 
 // Compras: las gestiona Operativo; Comercial solo consulta el avance. Los pagos a proveedores son de Finanzas (gerencia).
-export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onPreciosCambio, abrirOrdenId, onAbierta }) {
+export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onPreciosCambio, abrirOrdenId, onAbierta, onVolver }) {
   const [ordenes, setOrdenes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filtro, setFiltro] = useState("");
@@ -66,9 +66,10 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
   };
   const refrescar = (id) => { cargar(); if (id) verDetalle(id); };
 
-  // Permite abrir una orden desde otra vista (p.ej. el cuadro de compra de una venta)
+  // Permite abrir una orden desde otra vista (p.ej. el cuadro de compra de una venta); al cerrarla se vuelve allá
+  const externa = useRef(null);
   useEffect(() => {
-    if (abrirOrdenId) { verDetalle(abrirOrdenId); onAbierta?.(); }
+    if (abrirOrdenId) { externa.current = abrirOrdenId; verDetalle(abrirOrdenId); onAbierta?.(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirOrdenId]);
 
@@ -142,7 +143,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
           onGuardada={(o) => { setEditando(null); refrescar(o.id); }} />
       )}
       {detalle && (
-        <DetalleOrden orden={detalle} esAdmin={esAdmin} puedeOperar={puedeOperar} notify={notify} onClose={() => setDetalle(null)}
+        <DetalleOrden orden={detalle} esAdmin={esAdmin} puedeOperar={puedeOperar} notify={notify} onClose={() => { const id = detalle.id; setDetalle(null); if (externa.current === id) { externa.current = null; onVolver?.(); } }}
           onEditar={() => { setEditando(detalle); setDetalle(null); }}
           onCambio={(precios) => { refrescar(detalle.id); if (precios) onPreciosCambio?.(); }}
           onEliminada={() => { setDetalle(null); cargar(); }} />

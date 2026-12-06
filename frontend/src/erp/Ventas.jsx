@@ -41,7 +41,7 @@ const FILTROS_MODO = {
 };
 
 // modo: comercial (registra ventas, sin costos) | operativo (ventas por ejecutar: aceptar, comprar, confirmar) | finanzas (cobros y márgenes)
-export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo = "comercial", clientes, abrirVentaId, onAbierta, irACompra, filtroInicial, irA }) {
+export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo = "comercial", clientes, abrirVentaId, onAbierta, irACompra, filtroInicial, onVolver }) {
   const verCompras = puedeOperar && modo !== "comercial";
   const verCobros = esAdmin && modo === "finanzas";
   const [ventas, setVentas] = useState([]);
@@ -83,12 +83,15 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
   // Finanzas y Control (gerencia): cada venta se abre en su ficha de finanzas (números, cobro, compras, solicitudes)
   const [ficha, setFicha] = useState(null);
+  const volverFicha = useRef(null); // al cerrar el detalle completo se vuelve a la ficha de Finanzas
   const conFicha = modo === "finanzas" && esAdmin;
   const abrir = useCallback((id) => (conFicha ? setFicha(id) : verDetalle(id)), [conFicha, verDetalle]);
   // Permite abrir una venta desde otra vista (tareas de Inicio, Cotizaciones...)
+  const externa = useRef(null); // venta abierta desde otra pantalla: al cerrarla se vuelve allá
   useEffect(() => {
-    if (abrirVentaId) { abrir(abrirVentaId); onAbierta?.(); }
+    if (abrirVentaId) { externa.current = abrirVentaId; abrir(abrirVentaId); onAbierta?.(); }
   }, [abrirVentaId, abrir, onAbierta]);
+  const alCerrar = (id) => { if (externa.current === id) { externa.current = null; onVolver?.(); } };
 
   const activas = ventas.filter((v) => v.estado !== "anulada");
   const porCobrar = activas.reduce((s, v) => s + Number(v.total) - Number(v.monto_pagado), 0);
@@ -179,8 +182,8 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
       </div>
 
       {nueva && <NuevaVenta clientes={clientes} notify={notify} onClose={() => setNueva(false)} onCreada={(v) => { setNueva(false); cargar(); verDetalle(v.id); }} />}
-      {ficha && <FichaFinanzas ventaId={ficha} notify={notify} irA={irA} onCambio={cargar} onClose={() => setFicha(null)} verCompleto={() => { const id = ficha; setFicha(null); verDetalle(id); }} />}
-      {detalle && <DetalleVenta venta={detalle} modo={modo} esAdmin={esAdmin} verCompras={verCompras} verCobros={verCobros} puedeOperar={puedeOperar} puedeVender={puedeVender} notify={notify} irACompra={irACompra} onClose={() => { abierta.current = null; setDetalle(null); }} onCambio={() => { cargar(); verDetalle(detalle.id, { refrescar: true }); }} />}
+      {ficha && <FichaFinanzas ventaId={ficha} notify={notify} onCambio={cargar} onClose={() => { const id = ficha; setFicha(null); alCerrar(id); }} verCompleto={() => { const id = ficha; volverFicha.current = id; setFicha(null); verDetalle(id); }} />}
+      {detalle && <DetalleVenta venta={detalle} modo={modo} esAdmin={esAdmin} verCompras={verCompras} verCobros={verCobros} puedeOperar={puedeOperar} puedeVender={puedeVender} notify={notify} irACompra={irACompra} onClose={() => { abierta.current = null; const volver = conFicha && volverFicha.current === detalle.id; volverFicha.current = null; setDetalle(null); if (volver) setFicha(detalle.id); else alCerrar(detalle.id); }} onCambio={() => { cargar(); verDetalle(detalle.id, { refrescar: true }); }} />}
     </>
   );
 }

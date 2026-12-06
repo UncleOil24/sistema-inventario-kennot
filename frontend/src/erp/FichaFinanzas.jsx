@@ -4,15 +4,20 @@
 import { useState, useEffect, useCallback } from "react";
 import { api, fmt, fecha, TIPOS_GASTO } from "./lib";
 import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado } from "./ui";
+import { DetalleOrden } from "./Compras";
 
 const ETAPA = { registrada: "Nueva", aceptada: "En compra", lista: "Material listo", despachada: "Despachada", entregada: "Entregada" };
 
-export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verCompleto, irA }) {
+export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verCompleto }) {
   const [d, setD] = useState(null);
   const [cobrar, setCobrar] = useState(null); // null | "transferencia" | "factoring"
   const [gasto, setGasto] = useState({ tipo: "flete", monto: "", descripcion: "" });
   const [enviando, setEnviando] = useState(false);
   const [nota, setNota] = useState("");
+  const [compra, setCompra] = useState(null);
+  const [conAnuladas, setConAnuladas] = useState(false); // compra abierta encima de la ficha: al cerrarla se vuelve aquí
+  const verCompra = async (id) => { try { setCompra(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
+  const okRevisado = (a) => hecho(() => api(`/ventas/${ventaId}/avisos`, { method: "POST", body: { clave: a.clave, motivo: `OK revisado: ${a.texto}`.slice(0, 200) } }), "✓ Aviso revisado");
   const cargar = useCallback(async () => {
     try { setD(await api(`/ventas/${ventaId}/finanzas`)); } catch (e) {
       // Si el servidor aún no tiene la ficha (se está actualizando), se abre la ficha normal para no quedar en "Cargando"
@@ -35,7 +40,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const { venta: v, valores: x, fechas: f } = d;
   const pendientes = d.solicitudes.filter((s) => s.estado === "pendiente");
   const resueltas = d.solicitudes.filter((s) => s.estado !== "pendiente").slice(0, 5);
-  const avisos = [...d.avisos, ...d.avisos_compras.map((a) => ({ nivel: "warn", texto: a.texto, orden_id: a.orden_id })), ...d.avisos_gastos.map((a) => ({ nivel: "warn", texto: a.texto }))];
+  const avisos = [...d.avisos, ...d.avisos_compras.map((a) => ({ ...a, nivel: "warn" })), ...d.avisos_gastos.map((a) => ({ ...a, nivel: "warn" }))];
   const est = x.estimado;
   const pasos = [["Venta", f.venta], ["Factura", f.factura], ["Salida", f.salida], ["Entrega", f.entrega], ["Pago", f.pago]];
 
@@ -51,8 +56,10 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       </div>
 
       {avisos.length > 0 && <div className="ff-avisos">{avisos.map((a, k) => (
-        <div key={k} className={`ff-aviso ${a.nivel}`}>{a.nivel === "danger" ? "⛔" : a.nivel === "info" ? "ℹ" : "⚠"} {a.texto}
-          {a.orden_id && irA && <button className="link mini" onClick={() => irA("compras", a.orden_id)}> ver compra →</button>}</div>))}</div>}
+        <div key={k} className={`ff-aviso ${a.nivel}`}><span>{a.nivel === "danger" ? "⛔" : a.nivel === "info" ? "ℹ" : "⚠"} {a.texto}
+          {a.orden_id && <button className="link mini" onClick={() => verCompra(a.orden_id)}> ver compra →</button>}</span>
+          {a.clave && <button className="btn btn-ghost btn-xs" disabled={enviando} title="Ya lo revisé: no mostrar más este aviso en esta venta" onClick={() => okRevisado(a)}>✓ OK, revisado</button>}</div>))}</div>}
+      {d.avisos_revisados > 0 && <div className="mini" style={{ margin: "-4px 0 8px", color: "var(--text3)" }}>{d.avisos_revisados} aviso(s) ya marcados como revisados.</div>}
 
       {/* Números de la venta: grandes */}
       <div className={`ff-valores ${est ? "estimado" : ""}`}>
@@ -73,8 +80,9 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       {/* Cobro */}
       <div className="panel ff-cobro">
         <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-          <span>💰 Cobro · saldo <b style={{ color: v.saldo > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(v.saldo)}</b>
-            <span className="mini"> de {fmt(v.total - v.nc_total)}{f.vence && v.saldo > 0 ? ` · vence ${fecha(f.vence)}${d.dias.vence_en != null ? (d.dias.vence_en < 0 ? ` (vencido hace ${-d.dias.vence_en} días)` : ` (en ${d.dias.vence_en} días)`) : ""}` : ""}</span></span>
+          <span>💰 Estado de pago: {v.saldo <= 0.5 ? <b style={{ color: "var(--success)" }}>✓ Pagado</b>
+            : <b style={{ color: "var(--danger)" }}>{v.monto_pagado > 0 ? `Pago parcial · faltan ${fmt(v.saldo)}` : `Pendiente · ${fmt(v.saldo)}`}</b>}
+            <span className="mini"> · total {fmt(v.total - v.nc_total)}{f.vence && v.saldo > 0 ? ` · vence ${fecha(f.vence)}${d.dias.vence_en != null ? (d.dias.vence_en < 0 ? ` (vencido hace ${-d.dias.vence_en} días)` : ` (en ${d.dias.vence_en} días)`) : ""}` : ""}</span></span>
           {v.saldo > 0.5 && v.estado !== "anulada" && <span style={{ display: "flex", gap: 6 }}>
             <button className="btn btn-primary btn-sm" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>
             <button className="btn btn-ghost btn-sm" onClick={() => setCobrar(cobrar === "factoring" ? null : "factoring")} title="Ceder la factura: la comisión queda como gasto financiero de la venta">🏦 Ceder a factoring</button>
@@ -108,10 +116,11 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
 
       {/* Compras: resumen por orden */}
       <div className="panel">
-        <div className="panel-titulo">🛒 Compras registradas <span className="mini">· {d.compras.filter((c) => c.estado !== "anulada").length} orden(es){d.avance?.lineas ? ` · ${d.avance.pct}% del material` : ""}</span></div>
+        <div className="panel-titulo">🛒 Compras registradas <span className="mini">· {d.compras.filter((c) => c.estado !== "anulada").length} orden(es){d.avance?.lineas ? ` · ${d.avance.pct}% del material` : ""} · toca una para ver sus productos</span>
+          {d.compras.some((c) => c.estado === "anulada") && <button className="link mini" style={{ marginLeft: 8 }} onClick={() => setConAnuladas(!conAnuladas)}>{conAnuladas ? "ocultar anuladas" : `ver ${d.compras.filter((c) => c.estado === "anulada").length} anulada(s)`}</button>}</div>
         {d.compras.length === 0 ? <div className="mini">Sin órdenes de compra{ETAPA[v.etapa] ? ` (${ETAPA[v.etapa]})` : ""}.</div> : <table className="table table-compacta">
           <thead><tr><th>N°</th><th>Proveedor</th><th>Factura</th><th>Fecha</th><th style={{ textAlign: "right" }}>Neto</th><th>En qué está</th></tr></thead>
-          <tbody>{d.compras.map((c) => <tr key={c.id} className={`clickable ${c.estado === "anulada" ? "fila-anulada" : ""}`} title="Abrir la compra" onClick={() => irA?.("compras", c.id)}>
+          <tbody>{d.compras.filter((c) => conAnuladas || c.estado !== "anulada").map((c) => <tr key={c.id} className={`clickable ${c.estado === "anulada" ? "fila-anulada" : ""}`} title="Abrir la compra" onClick={() => verCompra(c.id)}>
             <td className="id-cell">{c.numero}</td><td>{c.proveedor || "—"}{c.destino === "inventario" ? <div className="mini">→ bodega</div> : null}</td>
             <td className="mini">{c.documento || (c.estado === "recibida" ? <span style={{ color: "var(--warn)" }}>sin N°</span> : "—")}</td><td className="mini">{fecha(c.fecha)}</td>
             <td className="price-cell">{fmt(c.neto)}</td><td className="mini" style={{ color: c.estado === "recibida" ? "var(--success)" : c.estado === "anulada" ? "var(--text3)" : "var(--warn)" }}>{c.estado_texto}{c.estado === "recibida" && c.estado_pago && c.estado_pago !== "pagada" ? " · por pagar" : ""}</td></tr>)}</tbody>
@@ -131,6 +140,8 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
           <button className="btn btn-ghost btn-sm" disabled={enviando || !(Number(gasto.monto) > 0)} onClick={agregarGasto}>+ Agregar gasto</button>
         </div>
       </div>
+      {compra && <DetalleOrden orden={compra} esAdmin puedeOperar notify={notify} onClose={() => { setCompra(null); cargar(); }}
+        onCambio={() => { verCompra(compra.id); cargar(); }} onEliminada={() => { setCompra(null); cargar(); }} />}
     </Modal>
   );
 }

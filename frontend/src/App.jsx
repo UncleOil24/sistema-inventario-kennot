@@ -154,12 +154,12 @@ const styles = `
   .ff-estado { font-size: 15px; font-weight: 600; padding: 8px 12px; border-radius: 8px; background: rgba(var(--accent-rgb), .08); border-left: 4px solid var(--accent); }
   .ff-estado.anulada { border-color: var(--danger); background: rgba(200, 40, 40, .06); }
   .ff-avisos { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-  .ff-aviso { font-size: 12.5px; padding: 6px 10px; border-radius: 6px; background: rgba(232,163,61,.10); color: #8a5a00; }
+  .ff-aviso { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; padding: 6px 10px; border-radius: 6px; background: rgba(232,163,61,.10); color: #8a5a00; }
   .ff-aviso.danger { background: rgba(200,40,40,.08); color: var(--danger); } .ff-aviso.info { background: rgba(var(--accent-rgb), .08); color: var(--accent); }
   .ff-valores { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 6px; }
   .ff-valores > div { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface, #fff); }
   .ff-valores span { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
-  .ff-valores b { font-size: 26px; font-family: var(--mono); }
+  .ff-valores b { font-size: 21px; font-family: var(--mono); }
   .ff-valores em { font-style: normal; font-size: 11.5px; color: var(--text3); }
   .ff-valores.estimado > div { border-style: dashed; } .ff-valores .ff-utilidad { border-width: 2px; }
   .ff-nota-est { margin: 0 0 8px; color: #8a5a00; }
@@ -823,6 +823,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
   const [menuMas, setMenuMas] = useState(false);
   const [cambiarPass, setCambiarPass] = useState(false);
   const [view, setView] = useState("inicio");
+  const [volverA, setVolverA] = useState(null); // { depto, view } de donde se vino a abrir una venta o compra
   const [notif, setNotif] = useState(null);
   const [clientes, setClientes] = useState([]);
   const [loadingClientes, setLoadingClientes] = useState(false);
@@ -909,10 +910,18 @@ function App({ usuario: usuarioInicial, onLogout }) {
       const otro = deptos.find((d) => d.secciones.some(([s]) => s === base));
       if (otro) { setDepto(otro.id); try { localStorage.setItem("depto", otro.id); } catch { /* */ } }
     }
+    // Al abrir una venta o compra desde otra pantalla, al cerrarla se vuelve a donde estaba
+    if ((v === "ventas" || v === "compras") && id) setVolverA({ depto: dep.id, view });
     if (v === "ventas" && id) setVentaAbrir(id);
     if (v === "licitaciones" && id) setLicAbrir(id);
     if (v === "compras" && id) setOrdenAbrir(id);
     setView(v);
+  };
+  const volver = () => {
+    const x = volverA; setVolverA(null);
+    if (!x) return;
+    if (x.depto !== dep.id) { setDepto(x.depto); try { localStorage.setItem("depto", x.depto); } catch { /* */ } }
+    setView(x.view);
   };
   const verVenta = (id) => irA("ventas", id);
   const verOrden = (id) => irA("compras", id);
@@ -996,12 +1005,12 @@ function App({ usuario: usuarioInicial, onLogout }) {
           )}
           {v === "ventas" && (
             <Ventas key={d.id} modo={d.id} notify={showNotif} esAdmin={esGerencia} puedeOperar={puedeOperar} puedeVender={puedeVender} clientes={clientes}
-              abrirVentaId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} irACompra={verOrden} filtroInicial={filtroVentas} irA={irA} />
+              abrirVentaId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} irACompra={verOrden} filtroInicial={filtroVentas} irA={irA} onVolver={volverA ? volver : undefined} />
           )}
           {v === "clientes" && <Clientes esAdmin={esGerencia} clientes={clientes} loading={loadingClientes} recargar={fetchClientes} notify={showNotif} />}
           {v === "compras" && (
             <Compras notify={showNotif} esAdmin={esGerencia} puedeOperar={puedeOperar} proveedores={proveedores} onPreciosCambio={invalidarProductos}
-              abrirOrdenId={ordenAbrir} onAbierta={() => setOrdenAbrir(null)} />
+              abrirOrdenId={ordenAbrir} onAbierta={() => setOrdenAbrir(null)} onVolver={volverA ? volver : undefined} />
           )}
           {v === "bandeja" && <Bandeja notify={showNotif} puedeOperar={puedeOperar} esGerencia={esGerencia} proveedores={proveedores} compartidos={compartidos} onCompartidosUsados={() => setCompartidos(null)} />}
           {v === "inventario" && <Inventario notify={showNotif} esGerencia={esGerencia} />}

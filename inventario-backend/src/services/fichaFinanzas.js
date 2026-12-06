@@ -137,6 +137,11 @@ async function fichaFinanzas(ventaId) {
   if (valores.vendido > 0 && minimo && valores.pct < minimo) avisos.push({ nivel: "warn", texto: `Margen ${valores.estimado ? "estimado " : ""}${String(valores.pct).replace(".", ",")}%: bajo el mínimo de ${String(minimo).replace(".", ",")}%.` });
   if (respaldo.gerencia && !respaldo.gerencia.cerrada) avisos.push({ nivel: "info", texto: "Venta completada: pendiente tu revisión final (dar por cerrada)." });
 
+  // Avisos que gerencia ya marcó "OK, revisado" (se guardan en la venta, como los de documentos)
+  const clave = (t) => `ff#${require("crypto").createHash("md5").update(String(t)).digest("hex").slice(0, 10)}`;
+  const revisados = new Set((v.avisos_quitados || []).map((a) => a.clave));
+  const conClave = (lista) => lista.map((a) => ({ ...a, clave: clave(a.texto) })).filter((a) => !revisados.has(a.clave));
+  const nRevisados = (v.avisos_quitados || []).filter((a) => String(a.clave).startsWith("ff#")).length;
   const pagosJ = pagos.map((p) => p.toJSON());
   const ultimoPago = pagosJ.map((p) => p.fecha).sort().pop() || null;
   const fechas = {
@@ -152,8 +157,8 @@ async function fichaFinanzas(ventaId) {
     dias: { ejecucion: diasEntre(v.fecha, fin), terminada: !!fechas.pago, vence_en: saldo > 0.5 ? d : null },
     cobros: pagosJ, facturas: facturas.map((f) => ({ numero: f.numero, fecha: f.fecha, monto: Math.round(Number(f.monto)), tipo: f.tipo })),
     apta_factoring: respaldo.apta_factoring || [], gerencia: respaldo.gerencia || null,
-    compras, avisos_compras: avisosCompras, gastos: listaGastos, avisos_gastos: avisosGastos,
-    solicitudes: sols.map((s) => ({ ...s.toJSON(), accion_texto: ACCIONES[s.accion] || s.accion })), avisos,
+    compras, avisos_compras: conClave(avisosCompras), gastos: listaGastos, avisos_gastos: conClave(avisosGastos), avisos_revisados: nRevisados,
+    solicitudes: sols.map((s) => ({ ...s.toJSON(), accion_texto: ACCIONES[s.accion] || s.accion })), avisos: conClave(avisos),
   };
 }
 
