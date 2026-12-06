@@ -1,7 +1,7 @@
 // Piezas compartidas por las vistas del ERP
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { conflictoMedidas } from "./medidas";
-import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo } from "./lib";
+import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo, nombreCorto } from "./lib";
 
 // Ventanas minimizadas (barra abajo): la ventana sigue abierta y oculta, con todo lo que tenía
 const dock = { items: [], subs: new Set() };
@@ -795,6 +795,15 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
   const [mat, setMat] = useState({}); // indice → { cantidad, precio }
   const lineasV = (venta?.items || []).map((it, k) => ({ ...it, k })).filter((it) => it && !it.complemento_de && it.producto_id);
   const marcadas = Object.entries(mat).filter(([, x]) => x.on);
+  // Lista ordenada: buscador, solo lo pendiente (sin lo ya comprado) y filtro por orden pedida
+  const [buscaMat, setBuscaMat] = useState("");
+  const [filtroMat, setFiltroMat] = useState("pendientes"); // pendientes | todas | C-0141
+  const ordenesDe = (l) => (l.compras || []).filter((c) => c.estado === "borrador");
+  const ordenesMat = [...new Map(lineasV.flatMap(ordenesDe).map((c) => [c.numero, c])).values()];
+  const qMat = buscaMat.trim().toUpperCase();
+  const lineasVis = lineasV.filter((l) => mat[l.k]?.on || (
+    (filtroMat === "todas" || (filtroMat === "pendientes" ? !["comprado", "stock"].includes(l.estado) : ordenesDe(l).some((c) => c.numero === filtroMat)))
+    && (!qMat || `${l.descripcion_cliente || ""} ${l.nombre || ""}`.toUpperCase().includes(qMat))));
   const netoMat = marcadas.reduce((a, [, x]) => a + (Number(x.cantidad) || 0) * (Number(x.precio) || 0), 0);
   const netoDoc = g.tipo_documento === "boleta" ? total : total - iva;
   const repartir = () => {
@@ -870,10 +879,17 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
       </div>
       {material && <div className="material-lineas">
         <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. "Repartir el total" reparte el neto del documento ({fmt(netoDoc)}).{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
+          <input className="input" style={{ maxWidth: 220 }} placeholder="Buscar producto…" value={buscaMat} onChange={(e) => setBuscaMat(e.target.value)} />
+          <button className={`btn btn-sm ${filtroMat === "pendientes" ? "btn-primary" : "btn-ghost"}`} onClick={() => setFiltroMat("pendientes")}>Por comprar y pedidas</button>
+          {ordenesMat.map((o) => <button key={o.numero} className={`btn btn-sm ${filtroMat === o.numero ? "btn-primary" : "btn-ghost"}`} title="Solo lo pedido en esta orden" onClick={() => setFiltroMat(o.numero)}>{o.numero} {nombreCorto(o.proveedor, 14)}</button>)}
+          <button className={`btn btn-sm ${filtroMat === "todas" ? "btn-primary" : "btn-ghost"}`} title="Incluye lo ya comprado" onClick={() => setFiltroMat("todas")}>Todas</button>
+          <span className="mini">{lineasVis.length} de {lineasV.length}</span>
+        </div>
         <table className="table-mini"><thead><tr><th></th><th>Producto de {venta?.numero}</th><th>Cant.</th><th>Neto unit.</th><th>Neto</th></tr></thead><tbody>
-          {lineasV.map((l) => { const x = mat[l.k] || {}; const upd = (c) => setMat({ ...mat, [l.k]: { cantidad: String(l.cantidad), precio: "", ...x, ...c } });
+          {lineasVis.map((l) => { const x = mat[l.k] || {}; const upd = (c) => setMat({ ...mat, [l.k]: { cantidad: String(l.cantidad), precio: "", ...x, ...c } });
             return <tr key={l.k}><td><input type="checkbox" aria-label={`Marcar ${l.nombre}`} checked={!!x.on} onChange={(e) => upd({ on: e.target.checked })} /></td>
-              <td className="mini">{l.descripcion_cliente || l.nombre}<div style={{ color: "var(--text3)" }}>pide {l.cantidad} {l.unidad || ""}</div></td>
+              <td className="mini">{l.descripcion_cliente || l.nombre}<div style={{ color: "var(--text3)" }}>pide {l.cantidad} {l.unidad || ""}{ordenesDe(l).length ? ` · pedida en ${ordenesDe(l).map((c) => `${c.numero} ${c.proveedor || ""}`).join(", ")}` : l.estado === "comprado" ? " · ya comprada" : l.estado === "por_comprar" ? " · sin orden" : ""}</div></td>
               <td><input className="qty-input" style={{ width: 60 }} inputMode="decimal" disabled={!x.on} value={x.cantidad ?? l.cantidad} onChange={(e) => upd({ cantidad: e.target.value.replace(",", ".").replace(/[^\d.]/g, "") })} /></td>
               <td><input className="qty-input" style={{ width: 90 }} inputMode="numeric" placeholder="ej. 2.000" disabled={!x.on} value={x.precio ? Number(x.precio).toLocaleString("es-CL") : ""} onChange={(e) => upd({ precio: e.target.value.replace(/\D/g, "") })} /></td>
               <td className="mini">{x.on ? fmt((Number(x.cantidad ?? l.cantidad) || 0) * (Number(x.precio) || 0)) : ""}</td></tr>; })}
