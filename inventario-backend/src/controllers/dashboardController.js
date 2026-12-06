@@ -497,12 +497,16 @@ const getReportes = handler(async (req, res) => {
   const prod = new Map(productos.map((p) => [p.id, p]));
 
   // Gastos asociados a cada venta
+  // Todo neto (sin IVA): el IVA de los gastos con factura es crédito, no costo
   const gastoVenta = new Map();
-  let gastosGenerales = 0;
+  let gastosGenerales = 0, ivaGastosVentas = 0, ivaGastosGenerales = 0;
   for (const g of gastos) {
-    if (g.venta_id) gastoVenta.set(g.venta_id, (gastoVenta.get(g.venta_id) || 0) + Number(g.monto));
-    else gastosGenerales += Number(g.monto);
+    const neto = Number(g.monto) - Number(g.iva || 0);
+    if (g.venta_id) { gastoVenta.set(g.venta_id, (gastoVenta.get(g.venta_id) || 0) + neto); ivaGastosVentas += Number(g.iva || 0); }
+    else { gastosGenerales += neto; ivaGastosGenerales += Number(g.iva || 0); }
   }
+  // Venta, materiales (compra real o estimada), gastos y utilidad de cada venta: la misma cuenta del Inicio y de la ficha
+  const val = await require("../services/fichaFinanzas").valoresVentas(ventas);
 
   const porCliente = new Map();
   const porProveedor = new Map();
@@ -511,8 +515,9 @@ const getReportes = handler(async (req, res) => {
     const c = porCliente.get(k) || { cliente: k, ventas: 0, neto: 0, margen: 0, gastos: 0 };
     c.ventas += 1;
     c.neto += Number(v.subtotal);
-    c.margen += Number(v.subtotal) - Number(v.costo_total);
+    c.margen += (val[v.id]?.vendido ?? Number(v.subtotal)) - (val[v.id]?.costo ?? Number(v.costo_total));
     c.gastos += gastoVenta.get(v.id) || 0;
+    if (val[v.id]?.estimado) c.estimadas = (c.estimadas || 0) + 1;
     porCliente.set(k, c);
     for (const i of v.items) {
       const pk = i.proveedor || "SIN PROVEEDOR";
@@ -547,13 +552,27 @@ const getReportes = handler(async (req, res) => {
     ok: true,
     data: {
       desde, hasta,
-      totales: {
-        ventas: ventas.length,
-        neto: n(ventas.reduce((s, v) => s + Number(v.subtotal), 0)),
-        margen: n(ventas.reduce((s, v) => s + Number(v.subtotal) - Number(v.costo_total), 0)),
-        gastos_ventas: n([...gastoVenta.values()].reduce((s, x) => s + x, 0)),
-        gastos_generales: n(gastosGenerales),
-      },
+      totales: (() => {
+        const vs = Object.values(val);
+        const sum = (k) => vs.reduce((a, x) => a + (x[k] || 0), 0);
+        const neto = sum("vendido");
+        const total = ventas.reduce((s, v) => s + Number(v.total) - Number(v.nc_total || 0), 0);
+        const ivaCompras = ordenes.reduce((s, o) => s + Number(o.iva || 0), 0);
+        const materiales = sum("costo");
+        const gv = [...gastoVenta.values()].reduce((s, x) => s + x, 0);
+        return {
+          ventas: ventas.length, neto: n(neto), total: n(total), iva_ventas: n(total - neto),
+          // Materiales: lo comprado (recibido) + lo sacado de bodega; si la venta aún compra, + lo pedido y lo que falta (estimado)
+          materiales: n(materiales), materiales_real: n(sum("comprado") + sum("inventario")), materiales_estimado: n(sum("pedido") + sum("falta")),
+          compras_con_iva: n(ordenes.reduce((s, o) => s + Number(o.total || 0), 0)), iva_compras: n(ivaCompras),
+          costo_cotizado: n(sum("costo_cotizado")), estimadas: vs.filter((x) => x.estimado).length,
+          margen: n(neto - materiales),
+          gastos_ventas: n(gv), iva_gastos_ventas: n(ivaGastosVentas),
+          gastos_generales: n(gastosGenerales), iva_gastos_generales: n(ivaGastosGenerales),
+          utilidad: n(neto - materiales - gv - gastosGenerales),
+          iva_neto: n(total - neto - ivaCompras - ivaGastosVentas - ivaGastosGenerales),
+        };
+      })(),
       por_cliente: [...porCliente.values()].map((c) => redondearObj({ ...c, utilidad: c.margen - c.gastos })).sort((a, b) => b.neto - a.neto),
       por_proveedor: [...porProveedor.values()].map(redondearObj).sort((a, b) => b.compra - a.compra),
       diferencias: diferencias.sort((a, b) => Math.abs(b.diferencia * b.cantidad) - Math.abs(a.diferencia * a.cantidad)).slice(0, 100),

@@ -185,6 +185,13 @@ const styles = `
   .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
   .vcu { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
   .vcu.estimado { font-style: italic; }
+  .rep-periodo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .rep-fechas { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text3); }
+  .rep-fechas input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface2); font: inherit; }
+  .rep-kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important; }
+  .rep-iva { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text3); } .rep-iva b { color: var(--text); font-family: var(--mono); }
+  .rep-ivabox { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: rgba(var(--accent-rgb), .05); font-size: 13.5px; }
+  .rep-ivabox b { font-family: var(--mono); }
   .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
   .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }

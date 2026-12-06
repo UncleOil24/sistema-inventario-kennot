@@ -16,19 +16,51 @@ export default function Reportes({ notify }) {
   useEffect(() => { cargar(); }, [cargar]);
 
   const t = data?.totales;
+  const PER = [["semana", "Esta semana"], ["mes", "Este mes"], ["mes_ant", "Mes anterior"], ["3m", "Últimos 3 meses"], ["anio", "Este año"]];
+  const elegir = (k) => {
+    const h = hoyISO(); const d = new Date(`${h}T12:00:00`);
+    const iso = (x) => x.toISOString().slice(0, 10);
+    if (k === "semana") { const l = new Date(d); l.setDate(d.getDate() - ((d.getDay() + 6) % 7)); setDesde(iso(l)); setHasta(h); }
+    else if (k === "mes") { setDesde(`${h.slice(0, 8)}01`); setHasta(h); }
+    else if (k === "mes_ant") { const p = new Date(d.getFullYear(), d.getMonth() - 1, 1, 12); const u = new Date(d.getFullYear(), d.getMonth(), 0, 12); setDesde(iso(p)); setHasta(iso(u)); }
+    else if (k === "3m") { const p = new Date(d); p.setMonth(d.getMonth() - 3); setDesde(iso(p)); setHasta(h); }
+    else { setDesde(`${h.slice(0, 4)}-01-01`); setHasta(h); }
+  };
+  const activo = (() => {
+    const h = hoyISO();
+    if (hasta === h && desde === `${h.slice(0, 4)}-01-01`) return "anio";
+    if (hasta === h && desde === `${h.slice(0, 8)}01`) return "mes";
+    return null;
+  })();
+  const pctDe = (x) => (t.neto ? `${String(Math.round((x / t.neto) * 1000) / 10).replace(".", ",")}% del neto` : "");
+  const Caja = ({ titulo, valor, color, sub, iva, conIva }) => <div className="stat-card rep-caja">
+    <div className="stat-label">{titulo}</div><div className="stat-value" style={{ fontSize: 19, color }}>{fmt(valor)}</div>
+    {sub && <div className="mini">{sub}</div>}
+    {iva != null && <div className="rep-iva">con IVA <b>{fmt(conIva)}</b> · IVA <b>{fmt(iva)}</b></div>}
+  </div>;
   return (
     <>
-      <div className="toolbar">
-        <div className="field"><label>Desde</label><input className="filter-select" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></div>
-        <div className="field"><label>Hasta</label><input className="filter-select" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></div>
+      <div className="rep-periodo">
+        <span className="chips" style={{ margin: 0 }}>{PER.map(([k, x]) => <button key={k} className={`chip ${activo === k ? "activo" : ""}`} onClick={() => elegir(k)}>{x}</button>)}</span>
+        <span className="rep-fechas">
+          <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} aria-label="Desde" /> → <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} aria-label="Hasta" />
+        </span>
       </div>
       {!data ? <Cargando /> : <>
-        <div className="kpis">
-          <div className="stat-card"><div className="stat-label">Ventas (neto)</div><div className="stat-value accent" style={{ fontSize: 18 }}>{fmt(t.neto)}</div><div className="mini">{t.ventas} ventas</div></div>
-          <div className="stat-card"><div className="stat-label">Margen bruto</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(t.margen)}</div><div className="mini">{t.neto ? Math.round((t.margen / t.neto) * 100) : 0}% del neto</div></div>
-          <div className="stat-card"><div className="stat-label">Gastos de ventas</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(t.gastos_ventas)}</div></div>
-          <div className="stat-card"><div className="stat-label">Gastos generales</div><div className="stat-value" style={{ fontSize: 18 }}>{fmt(t.gastos_generales)}</div></div>
-          <div className="stat-card"><div className="stat-label">Utilidad</div><div className="stat-value" style={{ fontSize: 18, color: t.margen - t.gastos_ventas - t.gastos_generales >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(t.margen - t.gastos_ventas - t.gastos_generales)}</div><div className="mini">margen − todos los gastos</div></div>
+        <div className="mini" style={{ margin: "0 0 8px" }}>Montos <b>netos (sin IVA)</b> arriba; debajo de cada uno, el monto con IVA y su IVA. La utilidad usa lo realmente comprado{t.estimadas ? ` (y lo estimado de ${t.estimadas} venta(s) que aún compran)` : ""}.</div>
+        <div className="kpis rep-kpis">
+          <Caja titulo="Ventas (neto)" valor={t.neto} color="var(--accent)" sub={`${t.ventas} venta(s)`} iva={t.iva_ventas} conIva={t.total} />
+          <Caja titulo="Materiales (compras)" valor={t.materiales} sub={`${pctDe(t.materiales)}${t.materiales_estimado ? ` · incluye ${fmt(t.materiales_estimado)} estimado` : ""} · cotizado ${fmt(t.costo_cotizado)}`} iva={t.iva_compras} conIva={t.compras_con_iva} />
+          <Caja titulo="Margen (venta − materiales)" valor={t.margen} sub={pctDe(t.margen)} />
+          <Caja titulo="Gastos de ventas" valor={t.gastos_ventas} sub="flete, combustible, pionetas, comisiones…" iva={t.iva_gastos_ventas} conIva={t.gastos_ventas + t.iva_gastos_ventas} />
+          <Caja titulo="Gastos generales" valor={t.gastos_generales} sub="no asociados a una venta" iva={t.iva_gastos_generales} conIva={t.gastos_generales + t.iva_gastos_generales} />
+          <Caja titulo="Utilidad" valor={t.utilidad} color={t.utilidad >= 0 ? "var(--success)" : "var(--danger)"} sub={`${pctDe(t.utilidad)} · ventas − materiales − todos los gastos`} />
+        </div>
+        <div className="rep-ivabox">
+          <b>IVA del período (aprox.)</b>
+          <span>débito ventas <b>{fmt(t.iva_ventas)}</b></span><span>− crédito compras <b>{fmt(t.iva_compras)}</b></span><span>− crédito gastos <b>{fmt(t.iva_gastos_ventas + t.iva_gastos_generales)}</b></span>
+          <span>= <b style={{ color: t.iva_neto > 0 ? "var(--danger)" : "var(--success)" }}>{t.iva_neto > 0 ? `a pagar ${fmt(t.iva_neto)}` : `a favor ${fmt(-t.iva_neto)}`}</b></span>
+          <span className="mini">por fecha de venta; el IVA oficial de cada mes está en la pestaña IVA</span>
         </div>
         <div className="dash-grid">
           <div className="panel">
