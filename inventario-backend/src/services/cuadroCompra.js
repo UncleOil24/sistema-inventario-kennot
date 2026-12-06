@@ -175,6 +175,22 @@ async function revisarMaterial(ventaIds, etapas = ["registrada", "aceptada"]) {
 }
 
 // Ventas (aún no confirmadas) cuyo material ya está todo comprado o en stock: se confirman "productos listos" desde Compras
+// Avance de compras de una venta: % de lo que pide (ponderado por costo) que ya llegó o sale de bodega, y productos completos
+function avanceCompras(items, ordenes) {
+  const est = estadoLineas(items || [], (ordenes || []).filter((o) => o.estado !== "anulada"));
+  let tot = 0, ok = 0, n = 0, nOk = 0;
+  (items || []).forEach((i, k) => {
+    if (!i.producto_id) return;
+    const c = Number(i.cantidad) || 0; if (!(c > 0)) return;
+    const e = est[k] || {};
+    const listo = ["comprado", "stock"].includes(e.estado);
+    const cub = listo ? c : Math.min(c, (Number(e.recibido) || 0) + (Number(e.stock) || 0));
+    const peso = Math.max(1, Number(i.costo) || 0) * c;
+    tot += peso; ok += peso * (cub / c); n += 1; if (listo) nOk += 1;
+  });
+  return { lineas: n, compradas: nOk, pct: tot ? Math.floor((ok / tot) * 100) : 0 };
+}
+
 async function materialCompleto(ventaIds) {
   return (await revisarMaterial(ventaIds)).filter((x) => x.completo).map((x) => ({ id: x.id, numero: x.numero }));
 }
@@ -185,4 +201,5 @@ async function listasConFaltantes(ventaIds) {
 }
 
 module.exports = {
+  avanceCompras,
   materialCompleto, revisarMaterial, listasConFaltantes, opcionesInterna, opcionesPorProducto, sugerir, estadoLineas, stockDe, costoItems, TOLERANCIA, SIN };
