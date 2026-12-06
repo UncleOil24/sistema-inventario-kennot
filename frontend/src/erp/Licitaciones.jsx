@@ -23,7 +23,7 @@ const clienteDe = (l, clientes) => {
   return clientes.find((c) => (l.rut_unidad && c.rut && rutLimpio(c.rut) === rutLimpio(l.rut_unidad)) || (org && sinTildes(c.nombre) === org));
 };
 
-export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, recargarClientes, abrirCodigo, onAbierta }) {
+export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onVerCotizacion, recargarClientes, abrirCodigo, onAbierta }) {
   const [nuevoCliente, setNuevoCliente] = useState(null);
   const [data, setData] = useState(null);
   const [vista, setVista] = useState("abiertas");
@@ -177,8 +177,6 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, rec
         </div>
       )}
 
-      {vista === "cotizadas" && data.cerradas_sin_postular > 0 && <div className="aviso" style={{ borderColor: "var(--danger)", marginBottom: 10 }}>⚠ {data.cerradas_sin_postular} proceso(s) cotizados figuran cerrados sin marcar postulada: aquí solo salen los que aún se pueden postular. Pueden tener segundo llamado: en Todas, "↻ ¿Sigue abierta?" lo revisa (también se revisan solos al buscar nuevas).
-        <button className="link mini" style={{ marginLeft: 6 }} onClick={() => setVista("todas")}>Ver en Todas</button> (si se postuló, márcala; si no, descártala)</div>}
       {lista.length === 0 ? <div className="cot-empty">// sin procesos {vista === "abiertas" ? "abiertos" : ""} que calcen con los criterios</div> : (
         <div className="hist-list">
           {lista.map((l) => {
@@ -226,7 +224,10 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, rec
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <button className="btn btn-ghost btn-sm" onClick={() => { setAbierta(l); if (l.estado_interno === "nueva") marcar(l, "revisada"); }}>Ver productos</button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setFichaL(l)}>Ficha para postular</button>
-                    <button className="btn btn-success btn-sm" title={l.items?.length ? "" : "Sin productos en Mercado Público: podrás subir las bases o el anexo"} onClick={() => setCotizar(l)}>Cotizar</button>
+                    {l.cotizaciones?.length > 0 && onVerCotizacion
+                      ? <>{l.cotizaciones.map((c) => <button key={c.id} className="btn btn-success btn-sm" title={`Ya se cotizó: abre la ${c.estado === "borrador" ? "cotización en ejecución" : "cotización"} N°${c.numero} de ${c.empresa === "tactics" ? "Tactics" : "Kenott"}`} onClick={() => onVerCotizacion({ ...c, sol: l.codigo })}>📄 Ver cotización {c.empresa === "tactics" ? "Tactics" : "Kenott"} N°{c.numero}</button>)}
+                          <button className="link mini" title="Otra cotización para el mismo proceso (por ejemplo, de la otra empresa)" onClick={() => setCotizar(l)}>+ cotizar otra</button></>
+                      : <button className="btn btn-success btn-sm" title={l.items?.length ? "" : "Sin productos en Mercado Público: podrás subir las bases o el anexo"} onClick={() => setCotizar(l)}>Cotizar</button>}
                     {l.estado_interno === "postulada"
                       ? <button className="btn btn-ghost btn-sm" onClick={() => deshacerPostulacion(l)}>Deshacer postulada</button>
                       : <button className={`btn btn-sm ${l.estado_interno === "cotizada" ? "btn-primary" : "btn-ghost"}`} title="Confirma que se envió en Mercado Público" onClick={() => setPostularL(l)}>✓ Marcar postulada</button>}

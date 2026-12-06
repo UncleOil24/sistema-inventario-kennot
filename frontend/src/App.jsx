@@ -827,6 +827,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
   };
 
   const [filtroCot, setFiltroCot] = useState("");
+  const [buscarCot, setBuscarCot] = useState(""); // abrir Cotizaciones ya buscando (desde Merc. Público: "Ver cotización")
   // Ir a una sección (desde tareas o enlaces): en el departamento actual si la tiene; si no, en el primero que la tenga
   const irA = (vista, id) => {
     let v = vista;
@@ -913,13 +914,14 @@ function App({ usuario: usuarioInicial, onLogout }) {
               irAClientes={() => setView("clientes")} onGuardada={(cot) => { setFiltroCot(cot?.estado === "cotizacion" ? "enviadas" : cot?.estado || "borrador"); setView("cotizaciones"); }} />
           )}
           {v === "cotizaciones" && (
-            <Cotizaciones key={filtroCot || "enviadas"} tab={filtroCot || "enviadas"} esAdmin={veCostos} esGerencia={esGerencia} notify={showNotif} verVenta={verVenta}
+            <Cotizaciones key={`${filtroCot || "enviadas"}:${buscarCot}`} tab={filtroCot || "enviadas"} buscarInicial={buscarCot} onBuscado={() => setBuscarCot("")} esAdmin={veCostos} esGerencia={esGerencia} notify={showNotif} verVenta={verVenta}
               onEditar={(b) => { setBorrador(b); setView("cotizar"); }}
               onVenta={(v) => verVenta(v.id)} />
           )}
           {v === "licitaciones" && (
             <Licitaciones abrirCodigo={licAbrir} onAbierta={() => setLicAbrir(null)} esAdmin={puedeVender} notify={showNotif} clientes={clientes} recargarClientes={fetchClientes}
-              onCotizar={(b) => { setBorrador(b); setView("cotizar"); }} />
+              onCotizar={(b) => { setBorrador(b); setView("cotizar"); }}
+              onVerCotizacion={(c) => { setFiltroCot(c.estado === "borrador" ? "borrador" : c.estado === "espera_proveedor" ? "espera_proveedor" : "enviadas"); setBuscarCot(c.sol || String(c.numero)); setView("cotizaciones"); }} />
           )}
           {d.id === "finanzas" && esGerencia && (v === "cobranza" || v === "ventas") && (
             <div className="chips subpestanas">

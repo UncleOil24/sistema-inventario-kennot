@@ -19,14 +19,21 @@ const listar = handler(async (req, res) => {
     where[Op.or] = [{ fecha_cierre: null }, { fecha_cierre: { [Op.gte]: new Date() } }];
   }
   if (vista === "descartadas") where.estado_interno = "descartada";
-  // Cotizadas = las que aún se pueden postular (abiertas); las que cerraron sin marcar postulada se cuentan aparte
-  if (vista === "cotizadas") { where.estado_interno = "cotizada"; where[Op.or] = [{ fecha_cierre: null }, { fecha_cierre: { [Op.gte]: new Date() } }]; }
+  // Cotizadas = abiertas y las que cerraron hace poco sin marcar postulada (pueden tener segundo llamado: se
+  // revisan solas en Mercado Público, como mucho una vez cada 6 horas)
+  if (vista === "cotizadas") {
+    where.estado_interno = "cotizada";
+    where[Op.or] = [{ fecha_cierre: null }, { fecha_cierre: { [Op.gte]: new Date(Date.now() - 15 * 86400000) } }];
+    const porRevisar = await Licitacion.findAll({ where: { estado_interno: "cotizada", fecha_cierre: { [Op.lt]: new Date(), [Op.gte]: new Date(Date.now() - 15 * 86400000) },
+      updatedAt: { [Op.lt]: new Date(Date.now() - 6 * 3600000) } }, limit: 10 });
+    for (const l of porRevisar) { try { await mp.refrescarCierre(l); l.changed("updatedAt", true); await l.save({ silent: false }); } catch (e) { console.error("cierre", l.codigo, e.message); } }
+  }
   if (vista === "postuladas") where.estado_interno = "postulada";
   if (busqueda) {
     const q = `%${busqueda}%`;
     where[Op.and] = [{ [Op.or]: [{ nombre: { [Op.iLike]: q } }, { organismo: { [Op.iLike]: q } }, { codigo: { [Op.iLike]: q } }, { comuna: { [Op.iLike]: q } }] }];
   }
-  const orden = vista === "postuladas" ? [["postulada_en", "DESC"], ["codigo", "ASC"]] : [["prioridad", "DESC"], ["fecha_cierre", "ASC"], ["codigo", "ASC"]];
+  const orden = vista === "postuladas" ? [["postulada_en", "DESC"], ["codigo", "ASC"]] : vista === "cotizadas" ? [["fecha_cierre", "DESC"]] : [["prioridad", "DESC"], ["fecha_cierre", "ASC"], ["codigo", "ASC"]];
   const filas = await Licitacion.findAll({ where, order: orden, limit: 500 });
   // Región, monto mínimo y organismos excluidos de Config. (en "Descartadas" y "Todas" se ve todo)
   const filtrar = vista === "postuladas" ? () => true : vista === "descartadas" || vista === "todas" ? (l) => req.query.todas_regiones === "1" || mp.enRegiones(l.region, params)
@@ -42,7 +49,7 @@ const listar = handler(async (req, res) => {
     ok: true,
     data: {
       licitaciones: data,
-      cerradas_sin_postular: vista === "cotizadas" ? await Licitacion.count({ where: { estado_interno: "cotizada", fecha_cierre: { [Op.lt]: new Date() } } }) : 0,
+
       ticket: mp.ticketConfigurado(),
       ultima_sincronizacion: params.mp_ultima_sincronizacion || null,
       regiones: params.mp_regiones,
