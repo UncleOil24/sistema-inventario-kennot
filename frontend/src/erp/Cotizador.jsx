@@ -265,6 +265,7 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
     if (estado === "cotizacion" && borrador.cliente_id && !esGeneral && (!idAhora || /^\d+-\d+-[A-Z0-9]+$/i.test(idAhora))) {
       try {
         const r = await api(`/cotizaciones/revisar-id?id=${encodeURIComponent(idAhora)}&cliente_id=${borrador.cliente_id}&nombre=${encodeURIComponent(borrador.nombre_cotizacion || "")}`);
+        if (r.cerrado && !(await confirmar(`El proceso ${idAhora} ya cerró el ${String(r.cerrado).slice(0, 10).split("-").reverse().join("-")} en Mercado Público: no se puede postular.\n\n¿Finalizar la cotización igual (por ejemplo, para enviarla por correo)?`, { titulo: "Proceso cerrado", boton: "Finalizar igual" }))) return;
         if (!r.existe && r.sugerencias?.length) {
           const fc = (f) => (f ? ` · cierra ${String(f).slice(0, 10).split("-").reverse().join("-")}` : "");
           const v = await elegir(idAhora ? `El ID ${idAhora} no está en Merc. Público. ¿Es alguno de estos procesos del mismo organismo?` : "La cotización va sin ID. ¿Es alguno de estos procesos del mismo organismo?",

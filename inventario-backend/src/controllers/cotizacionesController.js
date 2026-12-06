@@ -665,22 +665,25 @@ const corregirCostos = handler(async (req, res) => {
 // del mismo organismo para sugerir el correcto.
 const revisarId = handler(async (req, res) => {
   const id = String(req.query.id || "").trim().toUpperCase();
-  const existe = esCodigoProceso(id) ? !!(await Licitacion.findByPk(id)) : null;
+  const lic = esCodigoProceso(id) ? await Licitacion.findByPk(id, { attributes: ["codigo", "fecha_cierre"] }) : null;
+  const existe = esCodigoProceso(id) ? !!lic : null;
+  // ¿Ya cerró? (para avisar antes de finalizar)
+  const cerrado = lic?.fecha_cierre && new Date(lic.fecha_cierre) < new Date() ? lic.fecha_cierre : null;
   let sugerencias = [];
   if (!existe) {
     const c = req.query.cliente_id ? await Cliente.findByPk(Number(req.query.cliente_id)) : null;
     const NO = new Set(["I", "IL", "ILUSTRE", "MUNICIPALIDAD", "MUNICIPAL", "DE", "DEL", "LA", "LAS", "LOS", "EL", "Y", "GOBIERNO", "REGIONAL", "SERVICIO"]);
     const pal = String(c?.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => w.length > 1 && !NO.has(w));
     if (pal.length) {
-      const desde = new Date(Date.now() - 30 * 86400000);
-      const ls = await Licitacion.findAll({ where: { [Op.and]: pal.map((w) => ({ organismo: { [Op.iLike]: `%${w}%` } })), [Op.or]: [{ fecha_cierre: { [Op.gte]: desde } }, { fecha_cierre: null }] },
+      // Solo procesos abiertos: los que ya cerraron no se pueden postular
+      const ls = await Licitacion.findAll({ where: { [Op.and]: pal.map((w) => ({ organismo: { [Op.iLike]: `%${w}%` } })), [Op.or]: [{ fecha_cierre: { [Op.gte]: new Date() } }, { fecha_cierre: null }] },
         attributes: ["codigo", "nombre", "organismo", "fecha_cierre", "estado_interno"], order: [["fecha_cierre", "DESC"]], limit: 8 });
       const palN = new Set(String(req.query.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => w.length > 3));
       sugerencias = ls.map((l) => ({ ...l.toJSON(), parecido: String(l.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^A-Z0-9]+/).filter((w) => palN.has(w)).length }))
         .filter((l) => l.codigo !== id).sort((a, b) => b.parecido - a.parecido).slice(0, 3);
     }
   }
-  res.json({ ok: true, data: { id, existe, sugerencias } });
+  res.json({ ok: true, data: { id, existe, cerrado, sugerencias } });
 });
 
 // POST /api/cotizaciones/vista-previa?papel=carta|oficio  (mismo cuerpo que crear/guardar; no guarda nada)
