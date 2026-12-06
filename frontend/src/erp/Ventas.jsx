@@ -170,7 +170,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Venta y cliente</th><th>{modo === "finanzas" ? "Orden de compra · ID" : "OC / ID"}</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th title="Neto, sin IVA: venta − costo (materiales + gastos) = utilidad">Resultado (neto)</th>}{modo === "finanzas" && <th title="Lo cobrado y lo que falta cobrar">Cobrado / falta</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
+          <thead><tr><th>Venta y cliente</th><th>{modo === "finanzas" ? "Orden de compra · ID" : "OC / ID"}</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th title="Neto, sin IVA: venta − costo (materiales + gastos) = utilidad">Resultado (neto)</th>}{modo === "finanzas" && <th title="Lo cobrado y lo que falta cobrar">Cobrado / falta</th>}{modo === "finanzas" && <th>Pago · vence</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={10}><span className="spinner"></span>Cargando...</td></tr>
               : listadas.length === 0 ? <tr className="empty-row"><td colSpan={10}>// sin ventas en este filtro</td></tr>
@@ -198,8 +198,14 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                     {modo === "finanzas" && <td className="price-cell">{saldo <= 0.5 ? <span style={{ color: "var(--success)" }}>✓ cobrado</span>
                       : Number(v.monto_pagado) > 0 ? <><span style={{ color: "var(--success)" }}>{fmt(v.monto_pagado)}</span><div className="mini">falta {fmt(saldo)}</div></>
                       : <><span style={{ color: "var(--text3)" }}>$0</span><div className="mini">falta todo</div></>}</td>}
-                    {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}{v.fecha_vencimiento && saldo > 0.5 && (() => { const dd = Math.round((new Date(`${String(v.fecha_vencimiento).slice(0, 10)}T12:00:00`) - new Date(`${new Date().toLocaleDateString("sv-SE")}T12:00:00`)) / 864e5); return <div className="fecha-bajo">{dd < 0 ? `vencida hace ${-dd} d` : dd === 0 ? "vence hoy" : `en ${dd} día(s)`}</div>; })()}</td>}
-                    {modo === "finanzas" && <td><Estado valor={v.estado === "anulada" ? "anulada" : v.estado_pago} />{v.estado_pago === "pagada" && v.fecha_pago && <div className="fecha-bajo">{fecha(v.fecha_pago)}</div>}</td>}
+                    {modo === "finanzas" && <td>{(() => {
+                      if (v.estado === "anulada") return <Estado valor="anulada" />;
+                      if (v.estado_pago === "pagada") return <><span className="pago-chip pagada">✓ Pagada</span>{v.fecha_pago && <div className="fecha-bajo">{fecha(v.fecha_pago)}</div>}</>;
+                      const dd = v.fecha_vencimiento ? Math.round((new Date(`${String(v.fecha_vencimiento).slice(0, 10)}T12:00:00`) - new Date(`${new Date().toLocaleDateString("sv-SE")}T12:00:00`)) / 864e5) : null;
+                      return <><span className={`pago-chip ${vencida ? "vencida" : "pendiente"}`}>{vencida ? "Vencida" : v.estado_pago === "parcial" ? "Pago parcial" : "Pendiente"}</span>
+                        {v.fecha_vencimiento && <div className="fecha-bajo">vence {fecha(v.fecha_vencimiento)}</div>}
+                        {dd != null && <div className="fecha-bajo" style={{ color: dd < 0 ? "var(--danger)" : undefined }}>{dd < 0 ? `hace ${-dd} día(s)` : dd === 0 ? "hoy" : `en ${dd} día(s)`}</div>}</>;
+                    })()}</td>}
                     {modo === "operativo" && <td>{["despachada", "entregada"].includes(v.etapa) ? <span className="estado-compras ec-ok">✓ Compras completas</span>
                       : (() => { const e = estadoCompras(v, v.compras); return <span className={`estado-compras ec-${e.clase}`} style={{ minWidth: 0 }}>{e.texto}{e.avance != null && <span className="ec-barra"><span style={{ width: `${Math.round(e.avance * 100)}%` }} /></span>}</span>; })()}</td>}
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>

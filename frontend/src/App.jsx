@@ -183,6 +183,10 @@ const styles = `
   .ff-accion { font-size: 12.5px !important; padding: 8px 14px !important; border-radius: 7px; letter-spacing: .03em; }
   .btn-factoring { background: rgba(108, 60, 200, .12); color: #4b2a9a; border: 1px solid rgba(108, 60, 200, .45); }
   .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
+  .pago-chip { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; font-family: var(--mono); letter-spacing: .04em; text-transform: uppercase; border: 1px solid; }
+  .pago-chip.pendiente { background: rgba(214, 69, 65, .08); color: #b54a45; border-color: rgba(214, 69, 65, .3); }
+  .pago-chip.vencida { background: rgba(214, 69, 65, .16); color: #a3302b; border-color: rgba(214, 69, 65, .5); }
+  .pago-chip.pagada { background: rgba(47, 133, 90, .1); color: #2f7d4f; border-color: rgba(47, 133, 90, .35); }
   .oc-col { display: grid; gap: 3px; } .oc-col > div { display: flex; flex-direction: column; } .oc-col span { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); } .oc-col b { font-size: 12.5px; font-weight: 500; font-family: var(--mono); }
   .vcu { display: grid; gap: 2px; min-width: 190px; font-size: 12.5px; }
   .vcu > div { display: flex; justify-content: space-between; gap: 10px; } .vcu span { color: var(--text3); } .vcu b { color: var(--text); font-family: var(--mono); }
