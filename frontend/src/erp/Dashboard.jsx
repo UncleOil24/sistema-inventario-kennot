@@ -2,11 +2,40 @@ import { useState, useEffect, useCallback } from "react";
 import { Estado, Cargando, motivoRechazo, ResolverSolicitud } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
+import { PreciosProducto } from "./Catalogo";
 
 const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅" };
 const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Alzas de precio"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"], ["solicitud", "Solicitudes por aprobar"], ["respuesta", "Respuestas de gerencia"], ["doc_venta", "Documentos de venta por registrar"], ["revisar", "Ventas por revisar (gerencia)"]];
 
 // Lista de lo que hay que hacer, lo urgente primero
+// Alzas de precio una tras otra: historial de precios del producto + «Revisada, siguiente» (o confirmar el precio)
+function RevisarAlzas({ rev, setRev, notify, onFin }) {
+  const { lista, k, hechas } = rev;
+  const t = lista[k];
+  const [enviando, setEnviando] = useState(false);
+  const [proveedores, setProveedores] = useState([]);
+  useEffect(() => { api("/proveedores").then((r) => setProveedores(r || [])).catch(() => {}); }, []);
+  // Ficha completa del producto (precio vigente, unidad) para ver el alza en contexto
+  const [prod, setProd] = useState(null);
+  useEffect(() => { if (!t) return; setProd(null); api(`/productos/${t.producto_id}`).then(setProd).catch(() => setProd({ id: t.producto_id, codigo: t.codigo, nombre: t.texto.replace(/^Alza de precio: /, "") })); }, [t]);
+  const ir = (n, extra = 0) => { if (n >= lista.length) { notify(`✓ ${hechas + extra} alza(s) revisada(s)`); onFin(); } else setRev({ lista, k: n, hechas: hechas + extra }); };
+  const marcar = async () => {
+    setEnviando(true);
+    try { await api(`/productos/${t.producto_id}/alza-revisada`, { method: "POST", body: { motivo: t.detalle } }); ir(k + 1, 1); }
+    catch (e) { notify(e.message, "danger"); } finally { setEnviando(false); }
+  };
+  if (!t || !prod || prod.id !== t.producto_id) return null;
+  return <PreciosProducto key={t.producto_id + "-" + k} producto={prod} puedeConfirmar proveedores={proveedores}
+    notify={notify} onClose={() => (hechas ? onFin() : setRev(null))} onCambio={() => {}}
+    aviso={<div className="aviso" style={{ marginBottom: 8 }}><strong>📈 Alza {lista.length > 1 ? `${k + 1} de ${lista.length}` : ""}:</strong> {t.detalle}
+      <div className="mini">Revisa el historial: si el precio nuevo está bien, márcala revisada (o confírmalo); si no, cotiza con otro proveedor.</div></div>}
+    pie={<>
+      {k > 0 && <button className="btn btn-ghost" disabled={enviando} onClick={() => ir(k - 1)}>← Anterior</button>}
+      {lista.length > 1 && <button className="btn btn-ghost" disabled={enviando} onClick={() => ir(k + 1)}>Saltar →</button>}
+      <button className="btn btn-primary" disabled={enviando} onClick={marcar}>{k + 1 < lista.length ? "✓ Revisada, siguiente" : "✓ Revisada"}</button>
+    </>} />;
+}
+
 function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
   const [todas, setTodas] = useState(false);
   const [tipo, setTipo] = useState(null); // filtro por chip de resumen
@@ -14,8 +43,13 @@ function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
   const filtradas = tipo ? tareas.filter((t) => t.tipo === tipo) : tareas;
   const visibles = todas || tipo ? filtradas : filtradas.slice(0, 8);
   const chips = GRUPOS.filter(([g]) => tareas.some((t) => t.tipo === g));
+  // Revisión de alzas de precio: una o todas en orden, sin salir del Inicio
+  const alzas = tareas.filter((t) => t.tipo === "alza" && t.producto_id);
+  const [revision, setRevision] = useState(null); // { lista, k, hechas }
+  const revisar = (lista, k = 0) => setRevision({ lista, k, hechas: 0 });
   return (
     <div className="panel que-hacer">
+      {revision && <RevisarAlzas rev={revision} setRev={setRevision} notify={notify} onFin={() => { setRevision(null); onCambio?.(); }} />}
       <div className="panel-titulo" style={{ fontSize: 14 }}>
         Pendientes de hoy
         <span className="mini">{tareas.length === 0 ? "" : `${tareas.length} pendiente(s)${urgentes ? ` · ${urgentes} urgente(s)` : ""}`}</span>
@@ -24,6 +58,9 @@ function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
         <button className={`chip ${!tipo ? "activo" : ""}`} onClick={() => setTipo(null)}>Todo<span className="filtro-n">{tareas.length}</span></button>
         {chips.map(([g, n]) => <button key={g} className={`chip ${tipo === g ? "activo" : ""}`} onClick={() => setTipo(tipo === g ? null : g)}>{ICONOS[g]} {n}<span className="filtro-n">{tareas.filter((t) => t.tipo === g).length}</span></button>)}
       </div>}
+      {alzas.length > 1 && (tipo === "alza" || !tipo) && <div className="accion-botones" style={{ margin: "4px 0 8px" }}>
+        <button className="btn btn-primary btn-sm" onClick={() => revisar(alzas)}>📈 Revisar las {alzas.length} alzas de precio en orden</button>
+        <span className="mini">una tras otra: ves su historial de precios y marcas «revisada» o confirmas el precio</span></div>}
       {tareas.length === 0 ? <div className="tarea-vacia">✓ Todo al día. No hay nada pendiente.</div> : (
         <div className="tareas">
           {visibles.map((t, k) => (
@@ -38,7 +75,7 @@ function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
               <div className="tarea-acciones">
                 {t.descartar && onDescartar && <button className="btn btn-ghost btn-sm" title="No se va a postular: sale de la lista" onClick={() => onDescartar(t)}>Descartar</button>}
                 {t.tipo === "solicitud" && t.solicitud_id && <ResolverSolicitud s={{ id: t.solicitud_id, accion_texto: t.texto.replace(/^Solicitud: /, ""), motivo: t.detalle, solicitado_por: "" }} notify={notify} onHecho={onCambio} />}
-                <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>
+                {t.tipo === "alza" && t.producto_id ? <button className="btn btn-ghost btn-sm" onClick={() => revisar([t])}>Revisar precio →</button> : <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>}
               </div>
             </div>
           ))}

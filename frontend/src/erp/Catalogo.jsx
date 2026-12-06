@@ -328,7 +328,7 @@ function EditarProducto({ producto, esAdmin, esGerencia, categorias, proveedores
 
 const PRECIO_VACIO = { proveedor: "", precio: "", con_iva: false, total_linea: "", cantidad: "", fecha: "", documento: "", descripcion_proveedor: "", marca: "", calce: "exacto", origen: "", descuento_pct: "", descuento_desde: "" };
 
-export function PreciosProducto({ producto: inicial, puedeConfirmar, proveedores, notify, onClose, onCambio }) {
+export function PreciosProducto({ producto: inicial, puedeConfirmar, proveedores, notify, onClose, onCambio, pie, aviso }) {
   const [producto, setProducto] = useState(inicial);
   const [hist, setHist] = useState(null);
   const [form, setForm] = useState({ ...PRECIO_VACIO, fecha: hoyISO() });
@@ -371,7 +371,8 @@ export function PreciosProducto({ producto: inicial, puedeConfirmar, proveedores
 
   return (
     <Modal titulo={`// Precios · N° ${producto.codigo ?? ""}`} onClose={onClose} ancho={980}
-      footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
+      footer={<>{pie}<button className="btn btn-ghost" onClick={onClose}>Cerrar</button></>}>
+      {aviso}
       <div className="hist-nombre">{producto.nombre} <span className="mini">{producto.unidad} · {producto.categoria}</span></div>
 
       <div className="vigente">

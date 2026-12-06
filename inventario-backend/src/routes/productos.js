@@ -26,5 +26,6 @@ router.get("/:id/precios", catalogoPrecios, c.getPrecios);
 router.post("/:id/precios", soloAdmin, c.agregarPrecio); // precio a mano: solo gerencia (los documentos de proveedores entran por /ia y compras)
 router.post("/:id/confirmar", soloAdmin, c.confirmarPrecio);
 router.post("/:id/desconfirmar", soloAdmin, c.desconfirmarPrecio);
+router.post("/:id/alza-revisada", soloAdmin, c.alzaRevisada);
 
 module.exports = router;
