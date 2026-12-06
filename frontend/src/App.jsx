@@ -977,7 +977,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
           )}
           {v === "produccion" && esGerencia && <Produccion notify={showNotif} irA={irA} />}
           {v === "por-pagar" && esGerencia && <PorPagar notify={showNotif} />}
-          {v === "iva" && esGerencia && <Iva notify={showNotif} />}
+          {v === "iva" && esGerencia && <Iva notify={showNotif} irA={irA} />}
           {v === "libro" && esGerencia && <LibroDocumentos notify={showNotif} verVenta={verVenta} />}
           {v === "cobranza" && esGerencia && <Cobranza notify={showNotif} verVenta={(id) => { setVentaAbrir(id); setView("ventas"); }} irA={irA} />}
           {v === "gastos" && esGerencia && <Gastos notify={showNotif} />}

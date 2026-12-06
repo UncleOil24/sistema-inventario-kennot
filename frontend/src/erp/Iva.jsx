@@ -6,7 +6,7 @@ import { Modal } from "./ui";
 
 const EMP = { kenott: "Kenott", tactics: "Tactics" };
 
-export default function Iva({ notify }) {
+export default function Iva({ notify, irA }) {
   const [mes, setMes] = useState("");
   const [d, setD] = useState(null);
   const [pago, setPago] = useState(null); // { empresa, mes, monto, fecha, folio }
@@ -80,7 +80,8 @@ export default function Iva({ notify }) {
                 <tr><td>Débito más adelante ({p.ventas_despues} venta(s) por aceptar o en compra)</td><td className="price-cell">{fmt(p.debito_despues)}</td></tr>
                 <tr><td>− Crédito que viene (compras pedidas{p.compras_pedidas ? ` (${p.compras_pedidas})` : ""} y lo que falta comprar)</td><td className="price-cell">{fmt(p.credito_viene)}</td></tr>
                 {p.mes_actual && <tr><td>{p.mes_actual.remanente > 0 ? `− Remanente que queda de ${p.mes_actual.nombre}` : `IVA de ${p.mes_actual.nombre} en curso (va aparte: ver su pestaña arriba)`}</td><td className="price-cell">{fmt(p.mes_actual.remanente > 0 ? p.mes_actual.remanente : p.mes_actual.a_pagar)}</td></tr>}
-                <tr style={{ fontWeight: 700 }}><td>IVA aprox. a pagar cuando se facture todo</td><td className="price-cell" style={{ color: p.estimado > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(p.estimado)}</td></tr>
+                <tr><td>IVA aprox. que suma lo que falta facturar y comprar</td><td className="price-cell" style={{ color: p.estimado > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(p.estimado)}</td></tr>
+                {p.mes_actual && <tr style={{ fontWeight: 700 }}><td>Total a tener guardado para IVA ({p.mes_actual.nombre} + lo que viene)</td><td className="price-cell" style={{ color: p.total_guardar > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(p.total_guardar)}</td></tr>}
               </tbody></table>
               <div className="mini" style={{ marginTop: 6 }}>Aproximado: se calcula con lo que falta facturar de cada venta y el costo proyectado de lo que falta comprar. Sirve para guardar la plata del IVA: lo que compras un mes baja ese mes, y lo que facturas después sube el siguiente.</div>
             </div>
@@ -91,7 +92,7 @@ export default function Iva({ notify }) {
       {det.faltan.length > 0 && (
         <div className="aviso">
           {det.faltan.length} compra(s) recibidas este mes no suman crédito porque les falta el N° de factura o la empresa:{" "}
-          {det.faltan.map((o) => `${o.numero} ${o.proveedor}`).join(" · ")}. Complétalas en Por pagar o en Operativo → Compras.
+          {det.faltan.map((o) => <button key={o.id} className="btn btn-ghost btn-sm" style={{ margin: "2px 4px" }} title="Abrir la compra para completar el N° de factura o la empresa" onClick={() => irA?.("compras", o.id)}>{o.numero} {o.proveedor} → completar</button>)}
         </div>
       )}
 
@@ -107,7 +108,7 @@ export default function Iva({ notify }) {
           <table className="table">
             <thead><tr><th>Fecha</th><th>Empresa</th><th>Factura</th><th>Venta</th><th>Total</th><th>IVA</th></tr></thead>
             <tbody>{det.emitidas.length === 0 ? <tr className="empty-row"><td colSpan={6}>// sin facturas emitidas este mes</td></tr> : det.emitidas.map((f) => (
-              <tr key={f.id}><td className="mini">{fecha(f.fecha)}</td><td className="mini">{EMP[f.empresa]}</td><td>N° {f.numero}</td><td className="mini">{f.venta} · {f.cliente || ""}</td>
+              <tr key={f.id} className="clickable" title="Abrir la venta" onClick={() => irA?.("ventas", f.venta_id)}><td className="mini">{fecha(f.fecha)}</td><td className="mini">{EMP[f.empresa]}</td><td>N° {f.numero}</td><td className="mini">{f.venta} · {f.cliente || ""}</td>
                 <td className="price-cell">{fmt(f.total)}</td><td className="price-cell">{fmt(Math.round(f.total * 19 / 119))}</td></tr>
             ))}</tbody>
           </table>
@@ -116,7 +117,7 @@ export default function Iva({ notify }) {
           <table className="table">
             <thead><tr><th>Fecha</th><th>Empresa</th><th>Proveedor</th><th>Factura</th><th>Neto</th><th>IVA</th><th>Total</th></tr></thead>
             <tbody>{det.recibidas.length === 0 ? <tr className="empty-row"><td colSpan={7}>// sin facturas de proveedores este mes</td></tr> : det.recibidas.map((o) => (
-              <tr key={o.id}><td className="mini">{fecha(o.fecha)}</td><td className="mini">{EMP[o.empresa]}</td><td>{o.proveedor}</td><td className="mini">N° {o.factura} · {o.numero}</td>
+              <tr key={o.id} className="clickable" title="Abrir la compra" onClick={() => irA?.("compras", o.id)}><td className="mini">{fecha(o.fecha)}</td><td className="mini">{EMP[o.empresa]}</td><td>{o.proveedor}</td><td className="mini">N° {o.factura} · {o.numero}</td>
                 <td className="price-cell">{fmt(o.neto)}</td><td className="price-cell">{fmt(o.iva)}</td><td className="price-cell">{fmt(o.total)}</td></tr>
             ))}</tbody>
           </table>
