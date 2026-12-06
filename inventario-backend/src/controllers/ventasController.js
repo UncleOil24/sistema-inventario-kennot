@@ -528,6 +528,12 @@ const registrarCobro = handler(async (req, res) => {
     if (monto > saldo + 0.5) throw new ErrorNegocio(`El monto supera el saldo pendiente (${Math.round(saldo)})`);
     const medio = req.body.medio || "transferencia";
     const comision = medio === "factoring" ? Math.round(Number(req.body.factoring_comision) || 0) : 0;
+    // Factoring: se cede la factura completa (la venta queda pagada) y la comisión es obligatoria (gasto de la venta)
+    if (medio === "factoring") {
+      if (!String(req.body.factoring_entidad || "").trim()) throw new ErrorNegocio("Indica la entidad de factoring");
+      if (!(comision > 0)) throw new ErrorNegocio("Indica la comisión del factoring: queda como gasto de la venta");
+      if (Math.abs(monto - saldo) > 1) throw new ErrorNegocio(`Con factoring se cede todo lo que falta cobrar (${Math.round(saldo).toLocaleString("es-CL")}): la venta queda pagada`);
+    }
     // Factoring: la factura queda saldada por el monto cedido; la comisión es un gasto financiero de la venta
     const gasto = comision > 0 ? await Gasto.create({
       fecha: req.body.fecha || new Date(), tipo: "financiero", monto: comision, venta_id: v.id, empresa: v.empresa,

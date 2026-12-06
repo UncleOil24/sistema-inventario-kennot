@@ -143,20 +143,20 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       </div>
       {factoring && <Modal titulo={`// Factoring · ${v.numero}`} onClose={() => setFactoring(null)} ancho={560}
         footer={<><button className="btn btn-ghost" onClick={() => setFactoring(null)}>Cancelar</button>
-          <button className="btn btn-primary" disabled={enviando || !factoring.entidad.trim() || !(Number(factoring.comision) > 0) || (v.saldo > 0.5 && !(Number(factoring.monto) > 0))} onClick={() => {
+          <button className="btn btn-primary" disabled={enviando || !factoring.entidad.trim() || !(Number(factoring.comision) > 0)} onClick={() => {
             const body = v.saldo > 0.5
-              ? api(`/ventas/${v.id}/cobros`, { method: "POST", body: { medio: "factoring", monto: Number(factoring.monto), fecha: factoring.fecha, factoring_entidad: factoring.entidad, factoring_comision: Number(factoring.comision) } })
+              ? api(`/ventas/${v.id}/cobros`, { method: "POST", body: { medio: "factoring", monto: v.saldo, fecha: factoring.fecha, factoring_entidad: factoring.entidad, factoring_comision: Number(factoring.comision) } })
               : api(`/ventas/${v.id}/factoring-pago`, { method: "POST", body: { entidad: factoring.entidad, comision: Number(factoring.comision), fecha: factoring.fecha } });
             hecho(() => body, "✓ Factoring registrado: la comisión quedó como gasto financiero").then(() => setFactoring(null));
           }}>Registrar factoring</button></>}>
         <div className="mini" style={{ marginBottom: 8 }}>{d.apta_factoring.length ? `✓ Factura ${d.apta_factoring.join(", ")} apta (cedible firmada).` : "⚠ Aún no hay cedible firmada: revisa que el factoring la acepte."}
-          {v.saldo > 0.5 ? " Se registra como cobro por factoring y la venta queda pagada por ese monto." : " La venta ya está cobrada: el último cobro queda como factoring."} La <b>comisión</b> se guarda como gasto financiero de la venta y baja la utilidad real.</div>
+          {v.saldo > 0.5 ? " Se cede todo lo que falta cobrar: la venta queda PAGADA (y si ya está entregada y facturada, terminada)." : " La venta ya está cobrada: el último cobro queda como factoring."} La <b>comisión</b> se guarda como gasto financiero de la venta y baja la utilidad real.</div>
         <div className="fields-row">
           <div className="field"><label>★ Entidad de factoring</label><input value={factoring.entidad} placeholder="Ej.: Tanner, Security" onChange={(e) => setFactoring({ ...factoring, entidad: e.target.value })} /></div>
           <div className="field"><label>Fecha</label><input type="date" value={factoring.fecha} onChange={(e) => setFactoring({ ...factoring, fecha: e.target.value })} /></div>
         </div>
         <div className="fields-row">
-          {v.saldo > 0.5 && <div className="field"><label>★ Monto cedido</label><input inputMode="numeric" value={factoring.monto ? Number(factoring.monto).toLocaleString("es-CL") : ""} onChange={(e) => setFactoring({ ...factoring, monto: e.target.value.replace(/\D/g, "") })} /></div>}
+          {v.saldo > 0.5 && <div className="field"><label>Monto cedido (lo que falta cobrar)</label><input value={fmt(v.saldo)} disabled /></div>}
           <div className="field"><label>★ Comisión cobrada (gasto)</label><input inputMode="numeric" value={factoring.comision ? Number(factoring.comision).toLocaleString("es-CL") : ""} placeholder="Ej.: 25.000" onChange={(e) => setFactoring({ ...factoring, comision: e.target.value.replace(/\D/g, "") })} /></div>
         </div>
         {Number(factoring.comision) > 0 && <div className="mini">Utilidad real queda en {fmt(x.utilidad - Number(factoring.comision))} (antes {fmt(x.utilidad)}).</div>}

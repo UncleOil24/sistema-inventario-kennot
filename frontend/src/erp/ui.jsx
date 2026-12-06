@@ -166,7 +166,7 @@ export function PagosPanel({ doc, tipo, onRegistrar, onEliminar, medioInicial })
   return (
     <div className="panel">
       <div className="panel-titulo">
-        {tipo === "cobro" ? "Cobros" : "Pagos"} · saldo <strong style={{ color: saldo > 0 ? "var(--accent)" : "var(--success)" }}>{fmt(saldo)}</strong>
+        {tipo === "cobro" ? "Cobros · falta cobrar" : "Pagos · falta pagar"} <strong style={{ color: saldo > 0 ? "var(--accent)" : "var(--success)" }}>{fmt(saldo)}</strong>
       </div>
       {(doc.pagos || []).length === 0 ? (
         <div className="mini">Sin {verbo}s registrados</div>
