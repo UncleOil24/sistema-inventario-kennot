@@ -107,7 +107,14 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
     <>
       <div className="stats">
         <div className="stat-card"><div className="stat-label">Ventas{filtro !== "todas" ? ` · ${FILTROS[filtro][0].toLowerCase()}` : ""}</div><div className="stat-value">{listActivas.length}</div></div>
-        <div className="stat-card"><div className="stat-label">Total (con IVA){filtro !== "todas" ? " del filtro" : ""}</div><div className="stat-value accent">{fmt(listActivas.reduce((s, v) => s + Number(v.total), 0))}</div></div>
+        {(() => { // Venta real desglosada: neto (lo que es de la empresa) + IVA (se cobra al cliente y se paga al SII cada mes)
+          const neto = listActivas.reduce((s, v) => s + Number(v.subtotal || 0), 0); const tot = listActivas.reduce((s, v) => s + Number(v.total || 0), 0);
+          return <div className="stat-card"><div className="stat-label">Ventas{filtro !== "todas" ? " del filtro" : ""}: total con IVA</div><div className="stat-value accent">{fmt(tot)}</div>
+            <div className="mini">neto <b>{fmt(neto)}</b> + IVA <b>{fmt(tot - neto)}</b></div></div>; })()}
+        {modo === "finanzas" && esAdmin && (() => {
+          const iva = listActivas.reduce((s, v) => s + Number(v.total || 0) - Number(v.subtotal || 0), 0);
+          return <div className="stat-card"><div className="stat-label">IVA de estas ventas (débito)</div><div className="stat-value" style={{ fontSize: 17 }}>{fmt(iva)}</div>
+            <div className="mini">no es ganancia: se paga al SII el mes de cada factura, menos el IVA de las compras (ver pestaña IVA)</div></div>; })()}
         {esAdmin && modo === "finanzas"
           ? (() => { // Misma cuenta que el Inicio y la ficha: venta neta − compra real (o estimada) − gastos
             const u = listActivas.reduce((s, v) => s + (v.valores?.utilidad || 0), 0); const vn = listActivas.reduce((s, v) => s + (v.valores?.vendido || 0), 0);
