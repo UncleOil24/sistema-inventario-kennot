@@ -1,7 +1,7 @@
 // Piezas compartidas por las vistas del ERP
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { conflictoMedidas } from "./medidas";
-import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo, nombreCorto } from "./lib";
+import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo, nombreCorto, buscarProveedores, claveProveedor } from "./lib";
 
 // Ventanas minimizadas (barra abajo): la ventana sigue abierta y oculta, con todo lo que tenía
 const dock = { items: [], subs: new Set() };
@@ -18,6 +18,7 @@ const textoTitulo = (t) => (typeof t === "string" ? t : Array.isArray(t) ? t.fil
 export function Modal({ titulo, onClose, children, footer, ancho = 480, minimizable }) {
   const [min, setMin] = useState(false);
   const id = useRef(Math.random());
+  const abajoFuera = useRef(false);
   // Las ventanas de trabajo (anchas) se pueden minimizar; los avisos chicos no
   const puedeMin = minimizable ?? (typeof ancho === "string" || Number(ancho) >= 600);
   const tit = textoTitulo(titulo);
@@ -28,8 +29,10 @@ export function Modal({ titulo, onClose, children, footer, ancho = 480, minimiza
     return () => { dock.items = dock.items.filter((x) => x.id !== id.current); avisarDock(); };
   }, [min]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="modal-overlay" onClick={onClose} style={min ? { display: "none" } : undefined}>
-      <div className="modal" style={{ maxWidth: ancho }} onClick={(e) => e.stopPropagation()}>
+    // Solo se cierra si el clic empezó Y terminó fuera del recuadro (al seleccionar texto y soltar afuera no se cierra)
+    <div className="modal-overlay" onMouseDown={(e) => { abajoFuera.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (e.target === e.currentTarget && abajoFuera.current) onClose?.(); abajoFuera.current = false; }} style={min ? { display: "none" } : undefined}>
+      <div className="modal" style={{ maxWidth: ancho }}>
         <div className="modal-header">
           <span className="modal-title">{titulo}</span>
           {puedeMin && <button className="modal-minimizar" title="Minimizar: revisa otra área y vuelve con la barra de abajo" aria-label="Minimizar" onClick={() => setMin(true)}>–</button>}
@@ -795,15 +798,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
   const [mat, setMat] = useState({}); // indice → { cantidad, precio }
   // Proveedor: se busca entre los del sistema por parte del nombre o por iniciales ("electrici", "ET" → ELECTRICIDAD TALCA)
   const [provs, setProvs] = useState([]);
-  const [verProv, setVerProv] = useState(false);
   useEffect(() => { api("/proveedores").then((r) => setProvs([...new Set((r || []).map((p) => p.nombre).filter(Boolean))].sort())).catch(() => {}); }, []);
-  const provSug = (() => {
-    const q = sinTildes(String(g.proveedor || "")).toUpperCase().trim();
-    if (q.length < 2) return [];
-    const ini = (n) => sinTildes(n).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map((w) => w[0]).join("");
-    const qs = q.replace(/[^A-Z0-9]/g, "");
-    return provs.filter((n) => { const N = sinTildes(n).toUpperCase(); return N !== q && (N.includes(q) || N.split(/[^A-Z0-9]+/).some((w) => w.startsWith(q)) || (qs.length >= 2 && ini(n).startsWith(qs))); }).slice(0, 6);
-  })();
   const lineasV = (venta?.items || []).map((it, k) => ({ ...it, k })).filter((it) => it && !it.complemento_de && it.producto_id);
   const marcadas = Object.entries(mat).filter(([, x]) => x.on);
   // Lista ordenada: buscador, solo lo pendiente (sin lo ya comprado) y filtro por orden pedida
@@ -919,8 +914,7 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
         {g.tipo_documento !== "ninguno" && <div className="field"><label htmlFor="gv-num">N° documento</label>
           <input id="gv-num" value={g.documento} onChange={(e) => set({ documento: e.target.value })} /></div>}
         <div className={`field ${material ? "campo-clave" : ""}`}><label htmlFor="gv-prov">{material ? "★ Proveedor" : "Proveedor / dónde"}</label>
-          <input id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" autoComplete="off" onChange={(e) => { set({ proveedor: e.target.value }); setVerProv(true); }} onBlur={() => setTimeout(() => setVerProv(false), 200)} />
-          {verProv && provSug.length > 0 && <div className="sugerencias-prov">{provSug.map((p) => <button key={p} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { set({ proveedor: p }); setVerProv(false); }}>{p}</button>)}</div>}</div>
+          <InputProveedor id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" lista={provs} mostrarEstado={material} onChange={(v) => set({ proveedor: v })} /></div>
       </div>
       {material && <div className="material-lineas">
         <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. El neto del documento ({fmt(netoDoc)}) se reparte solo entre lo marcado; si escribes un precio a mano, el resto se reparte entre las demás. "Repartir el total" vuelve a repartir todo.{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
@@ -1050,4 +1044,28 @@ export async function conAvisoDuplicado(enviar) {
     if (!(await confirmar(String(e.message).replace(/^DUPLICADO:\s*/, ""), { titulo: "¿Registro repetido?", boton: "Es otro: guardar igual", peligro: true }))) return null;
     return enviar(true);
   }
+}
+
+// Campo proveedor con sugerencias de los ya registrados (por parte del nombre, sin espacios/tildes o por iniciales),
+// para no crear el mismo proveedor dos veces. Muestra si es nuevo o ya existe.
+let cacheProvs = null;
+export function InputProveedor({ value, onChange, lista, id, placeholder, mayus = false, mostrarEstado = true }) {
+  const [provs, setProvs] = useState(() => lista?.length ? lista : cacheProvs || []);
+  const [ver, setVer] = useState(false);
+  useEffect(() => {
+    if (lista?.length) { setProvs(lista); return; }
+    api("/proveedores").then((r) => { cacheProvs = [...new Set((r || []).map((p) => p.nombre).filter(Boolean))].sort(); setProvs(cacheProvs); }).catch(() => {});
+  }, [lista]);
+  const sug = buscarProveedores(value, provs);
+  const k = claveProveedor(value);
+  const exacto = provs.find((n) => n === value);
+  const mismo = !exacto && k.length >= 2 ? provs.find((n) => claveProveedor(n) === k) : null;
+  return (<>
+    <input id={id} value={value || ""} placeholder={placeholder} autoComplete="off"
+      onChange={(e) => { onChange(mayus ? e.target.value.toUpperCase() : e.target.value); setVer(true); }} onFocus={() => setVer(true)} onBlur={() => setTimeout(() => setVer(false), 200)} />
+    {ver && sug.length > 0 && <div className="sugerencias-prov"><span className="mini muted">¿Es alguno de estos?</span>{sug.map((p) => <button key={p} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(p); setVer(false); }}>{p}</button>)}</div>}
+    {mostrarEstado && k.length >= 2 && (exacto ? <div className="mini" style={{ color: "var(--success, #2f855a)" }}>✓ Proveedor ya registrado</div>
+      : mismo ? <div className="mini" style={{ color: "var(--warn)" }}>⚠ Ya existe como «{mismo}». <button type="button" className="link mini" onClick={() => onChange(mismo)}>Usar «{mismo}»</button></div>
+      : !sug.length && <div className="mini muted">Proveedor nuevo: se creará al guardar.</div>)}
+  </>);
 }

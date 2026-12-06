@@ -64,8 +64,9 @@ export default function VisorGlobal() {
     setTimeout(() => ifr.remove(), 60000);
   };
   return (
-    <div className="visor-fondo" onClick={() => setAbierto(null)}>
-      <div className="visor" onClick={(e) => e.stopPropagation()}>
+    <div className="visor-fondo" onMouseDown={(e) => { window.__visorAbajo = e.target === e.currentTarget; }}
+      onClick={(e) => { if (e.target === e.currentTarget && window.__visorAbajo) setAbierto(null); window.__visorAbajo = false; }}>
+      <div className="visor">
         <div className="visor-barra">
           <span className="visor-nombre" title={doc?.nombre}>{actual?.titulo || doc?.nombre || actual?.nombre || "Archivo"}{n > 1 ? ` · ${abierto.indice + 1} de ${n}` : ""}</span>
           {n > 1 && <><button className="btn btn-ghost btn-sm" onClick={() => ir(-1)}>‹</button><button className="btn btn-ghost btn-sm" onClick={() => ir(1)}>›</button></>}

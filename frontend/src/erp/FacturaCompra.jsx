@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { conConfirmacion } from "./Recorrido";
 import { ArchivoEncuadre } from "./Respaldo";
-import { pedirTexto, Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, precioDudoso, sugerenciaMedida, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
+import { InputProveedor, pedirTexto, Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, PresentacionLinea, presentacionParaEnviar, precioDudoso, sugerenciaMedida, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, TIPOS_GASTO } from "./ui";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, cargarProductos, hoyISO, authFetch, API_URL, envaseEnFactura, TIPOS_PAGO, esGerenciaSesion, nombreCorto } from "./lib";
 import { PreciosProducto } from "./Catalogo";
 
@@ -438,9 +438,8 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
           })()}
           <div className="fields-row tres">
             <div className={`field campo-clave ${enc.proveedor ? "" : "vacio"}`}>
-              <label>★ Proveedor {res.proveedor_existente ? "" : "(nuevo)"}</label>
-              <input list="lista-prov-fc" value={enc.proveedor} onChange={(e) => setEnc({ ...enc, proveedor: e.target.value.toUpperCase() })} />
-              <datalist id="lista-prov-fc">{proveedores.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
+              <label>★ Proveedor</label>
+              <InputProveedor value={enc.proveedor} mayus lista={proveedores.map((p) => p.nombre)} onChange={(v) => setEnc({ ...enc, proveedor: v })} />
               {(res.proveedores_parecidos || []).filter((n) => n !== enc.proveedor).map((n) => <div key={n} className="mini" style={{ color: "var(--warn)" }}>⚠ Parece el mismo proveedor que «{n}». <button className="link mini" onClick={() => setEnc({ ...enc, proveedor: n })}>Usar «{n}»</button> · si son el mismo, únelos en Proveedores → Unir.</div>)}
             </div>
             <div className={`field campo-clave ${enc.documento ? "" : "vacio"}`}><label>★ N° factura</label><input value={enc.documento} onChange={(e) => setEnc({ ...enc, documento: e.target.value })} /></div>
