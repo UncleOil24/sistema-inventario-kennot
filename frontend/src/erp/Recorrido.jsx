@@ -40,7 +40,7 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
   const [enviando, setEnviando] = useState(false);
   const r = venta.respaldo || {};
   const [salida, setSalida] = useState(null);
-  const [recibio, setRecibio] = useState({ fecha: hoyISO(), recibido_por: "" });
+  const [recibioEd, setRecibio] = useState(null);
   const [subir, setSubir] = useState(null); // { tipo, copia, recepcionada, titulo }
   const [notaCierre, setNotaCierre] = useState("");
   if (venta.estado === "anulada") return null;
@@ -54,7 +54,17 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
   const facturas = (venta.facturas || []).filter((f) => f.tipo !== "nota_credito");
   const forma = r.forma || venta.forma_entrega || "factura";
   const pasos = pasosVenta(venta);
-  const s = salida || { forma, modo: "despacho", fecha: hoyISO(), guia: /\d/.test(venta.guia_despacho || "") ? venta.guia_despacho : "", recibido: false, recibido_por: "" };
+  // Lo que ya está en los documentos subidos (factura cedible / guía con el acuse firmado) llena el formulario,
+  // para que Operativo no escriba datos distintos a los del documento
+  const docsV = venta.documentos || [];
+  const acuse = docsV.filter((d) => d.recepcionada).sort((a, b) => String(b.recepcion_fecha || b.fecha || "").localeCompare(String(a.recepcion_fecha || a.fecha || "")))[0];
+  const guiasDoc = docsV.filter((d) => ["guia", "guia_recepcion"].includes(d.tipo) && /\d/.test(d.folio || "")).map((d) => d.folio);
+  const guiaIni = /\d/.test(venta.guia_despacho || "") ? venta.guia_despacho : [...new Set(guiasDoc)].join(", ");
+  const formaIni = r.forma || venta.forma_entrega || (guiasDoc.length ? (facturas.length ? "guia_factura" : "guia") : "factura");
+  const s = salida || { forma: FORMAS.some(([v]) => v === formaIni) ? formaIni : forma, modo: "despacho", fecha: acuse?.recepcion_fecha || acuse?.fecha || hoyISO(), guia: guiaIni,
+    recibido: !!acuse, recibido_por: acuse?.recibido_por || "" };
+  const recibio = recibioEd || { fecha: acuse?.recepcion_fecha || hoyISO(), recibido_por: acuse?.recibido_por || "" };
+  const desdeDoc = !salida && acuse ? `${acuse.tipo === "guia_recepcion" || acuse.tipo === "guia" ? "Guía" : "Factura"} ${acuse.folio || ""} con acuse firmado`.replace("  ", " ") : null;
   const faltaSalida = s.forma === "factura" && !facturas.length ? "Falta la factura: esta venta se entrega sin guía, Comercial debe emitirla primero."
     : s.forma !== "factura" && !/\d/.test(s.guia || "") ? "Anota el N° de guía de despacho." : null;
   const confirmarSalida = async () => {
@@ -97,6 +107,7 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
         {s.modo === "despacho" && <label className="mini"><input type="checkbox" checked={s.recibido} onChange={(e) => setSalida({ ...s, recibido: e.target.checked })} /> Ya lo recibió</label>}
         {(s.recibido || s.modo === "retiro") && <input placeholder="Quién recibió / retiró" value={s.recibido_por} onChange={(e) => setSalida({ ...s, recibido_por: e.target.value })} />}
       </div>
+      {desdeDoc && <div className="mini" style={{ color: "var(--success)" }}>✓ Datos tomados de la {desdeDoc}: ya lo recibió{acuse.recibido_por ? ` (${acuse.recibido_por})` : ""}, fecha {fecha(acuse.recepcion_fecha || acuse.fecha)}. Revisa y confirma.</div>}
       {faltaSalida && <div className="mini" style={{ color: "var(--warn)" }}>⚠ {faltaSalida}{esAdmin ? " (gerencia puede avanzar igual con un motivo)" : ""}</div>}
       <div className="accion-botones"><button className="btn btn-primary btn-grande" disabled={enviando || (faltaSalida && !esAdmin)} onClick={confirmarSalida}>
         {s.modo === "retiro" || s.recibido ? "✓ Confirmar entrega" : "🚚 Confirmar salida"}</button></div>
@@ -104,6 +115,7 @@ export function AccionesVenta({ venta, puedeOperar, esAdmin, notify, onCambio, a
   } else if (venta.etapa === "despachada") {
     texto = `Despachada el ${fecha(venta.despacho_fecha)}${/\d/.test(venta.guia_despacho || "") ? ` · guía ${venta.guia_despacho}` : ""}. ¿El cliente ya recibió?`;
     cuerpo = puedeOperar && <div className="salida-fila salida-datos">
+      {!recibioEd && acuse && <span className="mini" style={{ color: "var(--success)" }}>✓ El documento {acuse.folio || ""} ya trae el acuse firmado: confirma la recepción</span>}
       <input type="date" value={recibio.fecha} onChange={(e) => setRecibio({ ...recibio, fecha: e.target.value })} aria-label="Fecha de recepción" />
       <input placeholder="Quién recibió (opcional)" value={recibio.recibido_por} onChange={(e) => setRecibio({ ...recibio, recibido_por: e.target.value })} />
       <button className="btn btn-success" disabled={enviando} onClick={() => hacer(() => api(`/ventas/${venta.id}/entregar`, { method: "POST", body: recibio }), `✓ ${venta.numero} entregada`)}>✓ Cliente recibió</button>
