@@ -822,7 +822,7 @@ const DEPTOS = [
   { id: "operativo", nombre: "Operativo", area: "Área Operativa", roles: ["operativo"], secciones: [
     ["inicio", "Inicio"], ["ventas", "Ventas"], ["compras", "Compras"], ["inventario", "📦 Inventario"], ["bandeja", "📥 Documentos"], ["proveedores", "Proveedores"], ["catalogo", "Catálogo"]] },
   { id: "finanzas", nombre: "Finanzas y Control", area: "Área Finanzas y Control", roles: [], secciones: [
-    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["libro", "Documentos emitidos"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
+    ["inicio", "Resumen"], ["produccion", "Producción"], ["cobranza", "Ventas y cobranza"], ["por-pagar", "Por pagar"], ["iva", "IVA"], ["ventas", "Ventas y cobros", "oculta"], ["gastos", "Gastos"], ["reportes", "Reportes"]] },
 ];
 const ROL_TEXTO = { admin: "administrador", gerencia: "gerencia", comercial: "comercial", operativo: "operativo", usuario: "usuario" };
 

@@ -83,7 +83,14 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
   // Finanzas y Control (gerencia): cada venta se abre en su ficha de finanzas (números, cobro, compras, solicitudes)
   const [ficha, setFicha] = useState(null);
-  const volverFicha = useRef(null); // al cerrar el detalle completo se vuelve a la ficha de Finanzas
+  const volverFicha = useRef(null);
+  // Folios de facturas / guías que faltan o se repiten (antes en "Documentos emitidos"): aviso arriba en Finanzas
+  const [folios, setFolios] = useState([]);
+  useEffect(() => {
+    if (!(modo === "finanzas" && esAdmin)) return;
+    Promise.all(["kenott", "tactics"].map((e) => api(`/ventas/libro-documentos?empresa=${e}`).then((r) => r.avisos || []).catch(() => [])))
+      .then((xs) => setFolios(xs.flat())).catch(() => {});
+  }, [modo, esAdmin]); // al cerrar el detalle completo se vuelve a la ficha de Finanzas
   const conFicha = modo === "finanzas" && esAdmin;
   const abrir = useCallback((id) => (conFicha ? setFicha(id) : verDetalle(id)), [conFicha, verDetalle]);
   // Permite abrir una venta desde otra vista (tareas de Inicio, Cotizaciones...)
@@ -158,6 +165,8 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         : modo === "finanzas" ? "Al entregarse, la venta pasa a cobranza; con la cedible firmada queda apta para factoring; al pagarse queda completada."
         : "Registra la venta, factúrala (filtro «Por facturar») y sigue su avance. La salida y la entrega las confirma Operativo; los documentos de entrega se suben en la misma venta."}</div>
       {esAdmin && revision?.cambios?.length > 0 && <RevisionDocumentos revision={revision} />}
+      {modo === "finanzas" && folios.length > 0 && <div className="aviso" style={{ marginBottom: 10 }}>{folios.map((a, k) => <div key={k}>⚠ {a.texto}</div>)}
+        <div className="mini">Revisa si están anulados, son de otra venta o falta registrarlos (se suben en la venta, en «Ejecutar y revisar» → Factura).</div></div>}
 
       <div className="table-wrap">
         <table className="table">
