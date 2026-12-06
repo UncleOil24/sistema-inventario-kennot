@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, Fragment } from "react";
 import { Modal, Cargando, Estado, confirmar, pedirTexto, BotonesSolicitud, GastoVenta } from "./ui";
 import { AnularVenta, PasarInventario } from "./AnularVenta";
 import { HistorialVenta } from "./Recorrido";
@@ -63,7 +63,8 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
     api("/bandeja?estado=por_procesar").then((r) => setSinProcesar((r?.documentos || []).filter((d) => d.clase === "compra"))).catch(() => setSinProcesar([]));
   }, [data, ventaId]);
   const [libreDe, setLibreDe] = useState(null);
-  const [conectarGasto, setConectarGasto] = useState(null); // gasto que era material de la venta // línea para elegir entre lo libre
+  const [conectarGasto, setConectarGasto] = useState(null); // gasto que era material de la venta
+  const [verProd, setVerProd] = useState(() => new Set()); // compras desplegadas en "Compras y gastos de la venta" // línea para elegir entre lo libre
   const [facturaBandeja, setFacturaBandeja] = useState(null); // { bandeja, orden }
 
   const lineas = data?.lineas || [];
@@ -418,16 +419,22 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
             <table className="table table-compacta">
               <thead><tr><th>Compra</th><th>Proveedor</th><th>Documento</th><th>Estado</th><th>Neto</th></tr></thead>
               <tbody>
-                {ordenes.map((o) => { const avs = revision.get(o.id) || []; return (
-                  <tr key={o.id} className={avs.some((a) => a.tipo === "repetida") ? "fila-alerta" : undefined}>
-                    <td><button className="link" onClick={() => verCompra(o.id)}>{o.numero}</button></td>
+                {ordenes.map((o) => { const avs = revision.get(o.id) || []; const abierta = verProd.has(o.id); return (<Fragment key={o.id}>
+                  <tr className={avs.some((a) => a.tipo === "repetida") ? "fila-alerta" : undefined}>
+                    <td><button className="link" onClick={() => verCompra(o.id)}>{o.numero}</button>
+                      <div><button className="pestana-productos" title="Ver qué productos trae esta compra" onClick={() => { const n = new Set(verProd); if (abierta) n.delete(o.id); else n.add(o.id); setVerProd(n); }}>{abierta ? "▾" : "▸"} {(o.items || []).length} producto(s)</button></div></td>
                     <td>{o.proveedor_nombre}
                       {avs.map((a, k) => <div key={k} className={`aviso-fila ${a.tipo === "repetida" ? "peligro" : ""}`}>{a.texto}
                         {a.anular && esAdmin && <> · <button className="link mini" onClick={() => anularRepetida(a.anular, a.con)}>Anular {a.anular.numero} (la sin factura)</button></>}
                         {a.con && <> · <button className="link mini" onClick={() => verCompra(a.con.id)}>ver {a.con.numero}</button></>}</div>)}
                     </td><td className="mini">{o.documento || "—"}</td><td><Estado valor={o.estado} /></td>
                     <td className="price-cell compra">{fmt(o.subtotal)}</td>
-                  </tr>); })}
+                  </tr>
+                  {abierta && <tr className="fila-productos"><td></td><td colSpan={4}>
+                    {(o.items || []).map((it, k) => <div key={k} className="mini">• {it.nombre} · {Math.round(Number(it.cantidad) * 1000) / 1000} {String(it.unidad || "").toLowerCase()} × {fmt(it.precio)} = {fmt(Math.round(Number(it.cantidad) * Number(it.precio)))}</div>)}
+                    {!(o.items || []).length && <div className="mini">Sin productos</div>}
+                  </td></tr>}
+                  </Fragment>); })}
                 {gastos.map((g) => (
                   <tr key={`g${g.id}`}><td className="mini">Gasto</td><td>{g.descripcion}</td><td className="mini">{g.comprobante || "—"}</td><td><span className="estado estado-neutral">{TIPOS_GASTO[g.tipo] || g.tipo}</span><div className="mini">{Number(g.iva) > 0 ? `factura · IVA ${fmt(g.iva)} (crédito)` : "sin documento o boleta · no recupera IVA"}</div>
                     {esAdmin && !anulada && <button className="link mini" title="Era material de la venta (ej. aspersores): pasa a compra y cubre esos productos, sin duplicar el monto" onClick={() => setConectarGasto(g)}>↔ Conectar a productos</button>}</td><td className="price-cell compra">{fmt(g.monto)}</td></tr>
@@ -909,7 +916,8 @@ export function revisarCompras(ordenes) {
   for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
     const a = act[i], b = act[j];
     const fa = folioNorm(a.documento), fb = folioNorm(b.documento);
-    if (fa && fa === fb) {
+    // Solo folios de verdad (con números): "m.libre", "s/n" o "boleta" no son el N° de una factura
+    if (fa && fa === fb && /\d/.test(fa)) {
       const suma = Number(a.subtotal) + Number(b.subtotal);
       av.get(a.id).push({ tipo: "misma_factura", con: b, texto: `Misma factura que ${b.numero} (suma ${fmt(suma)} neto): ¿repartida o repetida?` });
       av.get(b.id).push({ tipo: "misma_factura", con: a, texto: `Misma factura que ${a.numero} (suma ${fmt(suma)} neto): ¿repartida o repetida?` });
