@@ -14,8 +14,12 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   const [enviando, setEnviando] = useState(false);
   const [nota, setNota] = useState("");
   const cargar = useCallback(async () => {
-    try { setD(await api(`/ventas/${ventaId}/finanzas`)); } catch (e) { notify(e.message, "danger"); }
-  }, [ventaId, notify]);
+    try { setD(await api(`/ventas/${ventaId}/finanzas`)); } catch (e) {
+      // Si el servidor aún no tiene la ficha (se está actualizando), se abre la ficha normal para no quedar en "Cargando"
+      if (/Ruta no encontrada|404/.test(e.message || "")) { notify("El servidor aún se está actualizando: se abre el detalle normal", "warn"); verCompleto?.(); return; }
+      notify(e.message, "danger");
+    }
+  }, [ventaId, notify]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { cargar(); }, [cargar]);
   const hecho = async (fn, ok) => {
     setEnviando(true);
