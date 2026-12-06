@@ -609,6 +609,8 @@ const styles = `
   .origen-gasto { margin-top: 8px; padding: 6px 8px; border-left: 3px solid var(--accent); background: rgba(255,255,255,.4); }
   .pestana-productos { margin-top: 3px; padding: 1px 8px; font-size: 11px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--accent); cursor: pointer; }
   .fila-productos td { background: rgba(49,151,149,.05); padding-top: 2px !important; }
+  .sugerencias-prov { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .sugerencias-prov button { padding: 2px 8px; font-size: 12px; border: 1px solid var(--accent); border-radius: 12px; background: rgba(49,151,149,.08); color: var(--accent); cursor: pointer; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }

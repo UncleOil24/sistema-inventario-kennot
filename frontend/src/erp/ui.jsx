@@ -793,6 +793,17 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
   // "Es material de esta venta": en vez de gasto, compra recibida que cubre líneas de la venta
   const [material, setMaterial] = useState(!!inicial.gasto_id);
   const [mat, setMat] = useState({}); // indice → { cantidad, precio }
+  // Proveedor: se busca entre los del sistema por parte del nombre o por iniciales ("electrici", "ET" → ELECTRICIDAD TALCA)
+  const [provs, setProvs] = useState([]);
+  const [verProv, setVerProv] = useState(false);
+  useEffect(() => { api("/proveedores").then((r) => setProvs([...new Set((r || []).map((p) => p.nombre).filter(Boolean))].sort())).catch(() => {}); }, []);
+  const provSug = (() => {
+    const q = sinTildes(String(g.proveedor || "")).toUpperCase().trim();
+    if (q.length < 2) return [];
+    const ini = (n) => sinTildes(n).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map((w) => w[0]).join("");
+    const qs = q.replace(/[^A-Z0-9]/g, "");
+    return provs.filter((n) => { const N = sinTildes(n).toUpperCase(); return N !== q && (N.includes(q) || N.split(/[^A-Z0-9]+/).some((w) => w.startsWith(q)) || (qs.length >= 2 && ini(n).startsWith(qs))); }).slice(0, 6);
+  })();
   const lineasV = (venta?.items || []).map((it, k) => ({ ...it, k })).filter((it) => it && !it.complemento_de && it.producto_id);
   const marcadas = Object.entries(mat).filter(([, x]) => x.on);
   // Lista ordenada: buscador, solo lo pendiente (sin lo ya comprado) y filtro por orden pedida
@@ -908,7 +919,8 @@ export function GastoVenta({ inicial = {}, ventas = [], notify, onClose, onListo
         {g.tipo_documento !== "ninguno" && <div className="field"><label htmlFor="gv-num">N° documento</label>
           <input id="gv-num" value={g.documento} onChange={(e) => set({ documento: e.target.value })} /></div>}
         <div className={`field ${material ? "campo-clave" : ""}`}><label htmlFor="gv-prov">{material ? "★ Proveedor" : "Proveedor / dónde"}</label>
-          <input id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" onChange={(e) => set({ proveedor: e.target.value })} /></div>
+          <input id="gv-prov" value={g.proveedor} placeholder="Ej: COPEC" autoComplete="off" onChange={(e) => { set({ proveedor: e.target.value }); setVerProv(true); }} onBlur={() => setTimeout(() => setVerProv(false), 200)} />
+          {verProv && provSug.length > 0 && <div className="sugerencias-prov">{provSug.map((p) => <button key={p} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { set({ proveedor: p }); setVerProv(false); }}>{p}</button>)}</div>}</div>
       </div>
       {material && <div className="material-lineas">
         <div className="mini" style={{ margin: "8px 0 4px" }}>Marca los productos que compraste, su cantidad y su precio neto por unidad. El neto del documento ({fmt(netoDoc)}) se reparte solo entre lo marcado; si escribes un precio a mano, el resto se reparte entre las demás. "Repartir el total" vuelve a repartir todo.{!g.proveedor.trim() && <strong style={{ color: "var(--danger)" }}> Falta el proveedor.</strong>}</div>
