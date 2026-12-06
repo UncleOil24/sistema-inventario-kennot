@@ -48,7 +48,7 @@ export default function Iva({ notify }) {
                   <tr><td>Débito fiscal (19% de {m.facturas} factura(s) emitidas por {fmt(m.facturado)})</td><td className="price-cell">{fmt(m.debito)}</td></tr>
                   <tr><td>− Crédito por compras ({m.compras} factura(s) de proveedores)</td><td className="price-cell">{fmt(m.credito_compras)}</td></tr>
                   <tr><td>− Crédito por gastos con factura ({m.gastos})</td><td className="price-cell">{fmt(m.credito_gastos)}</td></tr>
-                  <tr><td>− Remanente del mes anterior</td><td className="price-cell">{fmt(m.remanente_anterior)}</td></tr>
+                  <tr><td>− Remanente del mes anterior{m.remanente_anterior_declarado ? <span className="mini"> (según F29)</span> : ""}</td><td className="price-cell">{fmt(m.remanente_anterior)}</td></tr>
                   <tr style={{ fontWeight: 700 }}><td>{m.a_pagar > 0 ? "IVA a pagar" : "Sin pago: queda remanente"}</td>
                     <td className="price-cell" style={{ color: m.a_pagar > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(m.a_pagar > 0 ? m.a_pagar : m.remanente_siguiente)}</td></tr>
                 </tbody>
@@ -58,9 +58,9 @@ export default function Iva({ notify }) {
               </div>
               <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 {m.pagado
-                  ? <><span className="estado estado-ok">Pagado el {fecha(m.pagado.fecha)}{m.pagado.monto ? ` · ${fmt(m.pagado.monto)}` : ""}{m.pagado.folio ? ` · F29 ${m.pagado.folio}` : ""}</span>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setPago({ empresa: e, mes: m.mes, monto: m.pagado.monto, fecha: m.pagado.fecha, folio: m.pagado.folio || "", ya: true })}>Cambiar</button></>
-                  : !m.en_curso && <button className="btn btn-primary btn-sm" onClick={() => setPago({ empresa: e, mes: m.mes, monto: m.a_pagar, fecha: hoyISO(), folio: "" })}>{m.a_pagar > 0 ? "Marcar pagado" : "Marcar declarado (F29)"}</button>}
+                  ? <><span className="estado estado-ok">Pagado el {fecha(m.pagado.fecha)}{m.pagado.monto ? ` · ${fmt(m.pagado.monto)}` : ""}{m.pagado.folio ? ` · F29 ${m.pagado.folio}` : ""}{m.pagado.remanente != null ? ` · remanente declarado ${fmt(m.pagado.remanente)}` : ""}</span>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setPago({ empresa: e, mes: m.mes, monto: m.pagado.monto, fecha: m.pagado.fecha, folio: m.pagado.folio || "", remanente: m.pagado.remanente ?? m.remanente_siguiente, calculado: m.remanente_siguiente, ya: true })}>Cambiar</button></>
+                  : !m.en_curso && <button className="btn btn-primary btn-sm" onClick={() => setPago({ empresa: e, mes: m.mes, monto: m.a_pagar, fecha: hoyISO(), folio: "", remanente: m.remanente_siguiente, calculado: m.remanente_siguiente })}>{m.a_pagar > 0 ? "Marcar pagado" : "Marcar declarado (F29)"}</button>}
               </div>
             </div>
           );
@@ -159,6 +159,9 @@ export default function Iva({ notify }) {
           </div>
           <div className="field"><label>Folio del F29 (opcional)</label><input value={pago.folio || ""} onChange={(e) => setPago({ ...pago, folio: e.target.value })} /></div>
           <div className="mini">Si el contador declaró otro monto (por ejemplo, con PPM), anota lo que realmente se pagó.</div>
+          <div className="field" style={{ marginTop: 10 }}><label>Remanente para el mes siguiente (según el certificado F29)</label>
+            <input inputMode="numeric" value={pago.remanente ?? ""} onChange={(e) => setPago({ ...pago, remanente: e.target.value.replace(/\D/g, "") })} placeholder="0" /></div>
+          <div className="mini">Es el crédito fiscal que queda a favor (código 77 del F29) y con el que parte el mes siguiente. El sistema calculó {fmt(pago.calculado || 0)}{Number(pago.remanente || 0) !== Number(pago.calculado || 0) ? <strong> · se usará {fmt(Number(pago.remanente) || 0)} del certificado</strong> : ""}. Si pagaste IVA y no quedó crédito a favor, deja 0.</div>
         </Modal>
       )}
     </>

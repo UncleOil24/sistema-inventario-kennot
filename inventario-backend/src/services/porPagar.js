@@ -176,6 +176,7 @@ async function calcularIva({ empresa, mes } = {}) {
     const { deb, cred, gas, ncc } = await movimientosIva(e, desde, hasta);
     const meses = [];
     let remanente = Math.round(Number(params[`iva_remanente_${e}`]) || 0);
+    let remDecl = false; // el remanente que entra viene del F29 del mes anterior
     for (let m = desde; m <= hasta; m = mesSiguiente(m)) {
       const ventasTotal = deb.get(m)?.total || 0;
       const debito = Math.round(ventasTotal * 19 / 119);
@@ -188,10 +189,13 @@ async function calcularIva({ empresa, mes } = {}) {
       meses.push({
         mes: m, nombre: nombreMes(m), facturado: Math.round(ventasTotal), facturas: deb.get(m)?.n || 0,
         debito, credito_compras: creditoCompras, compras: cred.get(m)?.n || 0, credito_gastos: creditoGastos, gastos: gas.get(m)?.n || 0,
-        credito, remanente_anterior: remanente, a_pagar: Math.max(neto, 0), remanente_siguiente: Math.max(-neto, 0),
+        credito, remanente_anterior: remanente, remanente_anterior_declarado: remDecl, a_pagar: Math.max(neto, 0), remanente_siguiente: Math.max(-neto, 0),
         vence, dias: dias(hoy, vence), en_curso: m >= actual, pagado: pago,
+        // Declarado (F29): el remanente con que parte el mes siguiente es el del certificado, no el calculado
+        remanente_declarado: pago && pago.remanente != null ? pago.remanente : null,
       });
-      remanente = Math.max(-neto, 0);
+      remDecl = !!(pago && pago.remanente != null);
+      remanente = remDecl ? Math.round(Number(pago.remanente) || 0) : Math.max(-neto, 0);
     }
     resultado[e] = { meses: meses.reverse(), actual: meses.find((x) => x.mes === objetivo), proyeccion: await proyeccionIva(e, meses.find((x) => x.mes === actual)) };
   }
@@ -221,12 +225,14 @@ async function calcularIva({ empresa, mes } = {}) {
   };
 }
 
-async function registrarPagoIva({ empresa, mes, fecha, monto, folio, por }) {
+async function registrarPagoIva({ empresa, mes, fecha, monto, folio, remanente, por }) {
   const params = await getParametros();
   const pagos = leerPagos(params);
   const k = `${empresa}:${mes}`;
   if (monto == null) delete pagos[k];
-  else pagos[k] = { fecha: fecha || hoyISO(), monto: Math.round(Number(monto) || 0), folio: folio || null, por };
+  else pagos[k] = { fecha: fecha || hoyISO(), monto: Math.round(Number(monto) || 0), folio: folio || null, por,
+    // Remanente de crédito fiscal para el mes siguiente según el certificado del F29 (null = el calculado por el sistema)
+    remanente: remanente === "" || remanente == null || isNaN(Number(remanente)) ? null : Math.max(0, Math.round(Number(remanente))) };
   await setParametros({ iva_pagos: JSON.stringify(pagos) });
   return pagos[k] || null;
 }
