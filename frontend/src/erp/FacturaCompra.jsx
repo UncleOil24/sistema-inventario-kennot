@@ -252,7 +252,8 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
   // Lo elegido en "Es para" por fila (para marcarlo en las demás filas): clave → [{ fila, cant }]
   const usadosPor = (i) => {
     const u = {};
-    lineas.forEach((l, n) => { if (l.i === i || l.omitir || !l.para || String(l.para).startsWith("c")) return; (u[l.para] = u[l.para] || []).push({ fila: n + 1, cant: (Number(l.cantidad) || 0) * (Number(l.factor) || 1) }); });
+    const propia = lineas.findIndex((l) => l.i === i);
+    lineas.forEach((l, n) => { if (l.i === i || l.omitir || !l.para || String(l.para).startsWith("c")) return; (u[l.para] = u[l.para] || []).push({ fila: n + 1, antes: n < propia, cant: (Number(l.cantidad) || 0) * (Number(l.factor) || 1) }); });
     return u;
   };
   // Resumen: qué compra recibe la factura
