@@ -82,6 +82,16 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
   const borradores = ordenes.filter((o) => o.estado === "borrador");
   const paso = verGrupo !== null ? verGrupo : lineas.some((l) => GRUPO_LINEA(l) === "por_comprar") && !soloVer ? "por_comprar" : lineas.some((l) => GRUPO_LINEA(l) === "pedido") ? "pedido" : yaLista ? "" : "comprado";
   const revision = revisarCompras(ordenes);
+  // "Ver y resolver": baja a lo que hay que revisar y lo destaca unos segundos
+  const irA = (ids, paso2) => {
+    if (paso2 !== undefined) setVerGrupo(paso2);
+    setTimeout(() => {
+      const els = ids.map((id) => document.getElementById(id)).filter(Boolean);
+      if (!els.length) return;
+      els[0].scrollIntoView({ behavior: "smooth", block: "center" });
+      els.forEach((el) => { el.classList.add("fila-destacada"); setTimeout(() => el.classList.remove("fila-destacada"), 3000); });
+    }, 150);
+  };
   const porRevisar = [...revision.values()].filter((a) => a.some((x) => x.tipo === "repetida" || x.tipo === "misma_factura" || x.tipo === "mismo_monto")).length;
 
   const ejecutar = async (fn, ok) => {
@@ -237,7 +247,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
             {esAdmin && <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setEditarLista(!editarLista)}>{editarLista ? "Volver al detalle" : "✎ Editar compras"}</button>}
           </div>;
         })()}
-        {lineas.some((l) => l.sobra > 0) && <div className="aviso" style={{ color: "var(--danger)", margin: "6px 0" }}>⚠ Llegó más de lo pedido en {lineas.filter((l) => l.sobra > 0).length} producto(s) ({lineas.filter((l) => l.sobra > 0).map((l) => l.nombre).slice(0, 3).join(", ")}{lineas.filter((l) => l.sobra > 0).length > 3 ? "…" : ""}): revisa si hay una compra o factura repetida. El gasto de más baja la utilidad.</div>}
+        {lineas.some((l) => l.sobra > 0) && <div className="aviso" style={{ color: "var(--danger)", margin: "6px 0" }}>⚠ Llegó más de lo pedido en {lineas.filter((l) => l.sobra > 0).length} producto(s) ({lineas.filter((l) => l.sobra > 0).map((l) => l.nombre).slice(0, 3).join(", ")}{lineas.filter((l) => l.sobra > 0).length > 3 ? "…" : ""}): revisa si hay una compra o factura repetida. El gasto de más baja la utilidad. <button className="btn btn-ghost btn-xs" onClick={() => irA(lineas.filter((l) => l.sobra > 0).map((l) => `linea-${l.indice}`), "")}>👁 Ver y resolver</button></div>}
         {(() => { // Pasos: ① crear órdenes → ② órdenes creadas → ③ comprado. Abre en el paso que corresponde.
           const n = { por_comprar: 0, pedido: 0, comprado: 0, sobra: 0 };
           for (const l of lineas) { const g = GRUPO_LINEA(l); if (g in n) n[g]++; if (g === "sobra") n.comprado++; }
@@ -255,7 +265,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
             {actual && <div className="mini paso-ayuda">{pasos.find((p) => p[0] === actual)?.[3]}</div>}
           </div>;
         })()}
-        {porRevisar > 0 && <div className="aviso" style={{ margin: "6px 0", color: "var(--danger)" }}>⚠ {porRevisar} compra(s) para revisar: factura repetida, mismos productos o mismo monto en dos compras. Ver «Compras y gastos de la venta» más abajo.</div>}
+        {porRevisar > 0 && <div className="aviso" style={{ margin: "6px 0", color: "var(--danger)" }}>⚠ {porRevisar} compra(s) para revisar: factura repetida, mismos productos o mismo monto en dos compras. <button className="btn btn-ghost btn-xs" style={{ marginLeft: 6 }} onClick={() => irA([...revision.entries()].filter(([, a]) => a.some((x) => ["repetida", "misma_factura", "mismo_monto"].includes(x.tipo))).map(([id]) => `compra-${id}`))}>👁 Ver y resolver</button></div>}
         {(() => { const viejos = ordenes.filter((o) => o.estado === "borrador" && diasDesde(o.fecha || o.createdAt) >= 3);
           return !soloVer && viejos.length > 0 && <div className="aviso" style={{ margin: "6px 0" }}>⏳ {viejos.length === 1 ? "Compra en borrador" : `${viejos.length} compras en borrador`} hace días: {viejos.map((o) => <button key={o.id} className="link" onClick={() => verCompra(o.id)}>{o.numero} {o.proveedor_nombre} ({diasDesde(o.fecha || o.createdAt)} días)</button>).reduce((a, b) => [a, ", ", b])}. ¿Se pidió, se compró en otro lado o se descarta?</div>; })()}
         {venta.orden_compra_cliente && <div className="mini">OC del cliente: <strong>{venta.orden_compra_cliente}</strong></div>}
@@ -423,7 +433,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
               <thead><tr><th>Compra</th><th>Proveedor</th><th>Documento</th><th>Estado</th><th>Neto</th></tr></thead>
               <tbody>
                 {ordenes.map((o) => { const avs = revision.get(o.id) || []; const abierta = verProd.has(o.id); return (<Fragment key={o.id}>
-                  <tr className={avs.some((a) => a.tipo === "repetida") ? "fila-alerta" : undefined}>
+                  <tr id={`compra-${o.id}`} className={avs.some((a) => a.tipo === "repetida") ? "fila-alerta" : undefined}>
                     <td><button className="link" onClick={() => verCompra(o.id)}>{o.numero}</button>
                       <div><button className="pestana-productos" title="Ver qué productos trae esta compra" onClick={() => { const n = new Set(verProd); if (abierta) n.delete(o.id); else n.add(o.id); setVerProd(n); }}>{abierta ? "▾" : "▸"} {(o.items || []).length} producto(s)</button></div></td>
                     <td>{o.proveedor_nombre}
@@ -454,7 +464,7 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
             <div><span className="stat-label">Compra planificada</span><strong style={{ color: totales.compra > totales.venta ? "var(--danger)" : undefined }}>{fmt(totales.compra)}</strong><span className="mini">{totales.compra > totales.venta ? "⚠ revisar: supera la venta (algún costo mal cargado)" : "neto"}</span></div>
             <div><span className="stat-label">Comprado (facturas y boletas)</span><strong>{fmt(totales.compras_real)}</strong><span className="mini">recibido</span></div>
             <div><span className="stat-label">Total venta</span><strong>{fmt(totales.venta)}</strong><span className="mini">neto</span></div>
-            <div><span className="stat-label">Gastos de la venta</span><strong>−{fmt(totales.gastos)}</strong><span className="mini">flete, combustible, otros</span></div>
+            <div><span className="stat-label">Gastos de la venta</span><strong>−{fmt(totales.gastos)}</strong><span className="mini">flete, combustible, otros · neto (sin IVA)</span></div>
             <div><span className="stat-label">{totales.todo_comprado ? "Utilidad real" : "Utilidad estimada"}</span>
               <strong style={{ color: totales.utilidad_actual >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(totales.utilidad_actual)}</strong>
               <span className="mini">{totales.todo_comprado ? "con lo realmente comprado" : `lo comprado + ${fmt(totales.falta_comprar)} por comprar`}</span></div>
