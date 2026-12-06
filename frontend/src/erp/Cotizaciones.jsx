@@ -13,7 +13,7 @@ const diasEntre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${
 export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, onVenta, verVenta, tab = "enviadas", buscarInicial = "" }) {
   const [lista, setLista] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [estado, setEstado] = useState(tab === "enviadas" ? "cotizacion" : tab);
+  const [estado, setEstado] = useState(tab === "enviadas" ? (buscarInicial ? "enviadas" : "cotizacion") : tab);
   const [proveedorDe, setProveedorDe] = useState(null); // subir cotización del proveedor
   const [seguimiento, setSeguimiento] = useState(null);
   const [busqueda, setBusqueda] = useState(buscarInicial || "");

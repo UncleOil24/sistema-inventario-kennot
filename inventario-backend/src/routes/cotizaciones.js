@@ -6,6 +6,7 @@ const c = require("../controllers/cotizacionesController");
 router.get("/", c.getCotizaciones);
 router.get("/por-seguir/cantidad", c.cantidadPorSeguir);
 router.get("/revisar-id", c.revisarId);
+router.get("/embudo", c.embudo);
 router.get("/:id", c.getCotizacion);
 router.get("/:id/costos", soloAdmin, c.getCostos);
 router.put("/:id/costos", soloAdmin, c.corregirCostos);

@@ -144,6 +144,12 @@ const styles = `
   .empty-row td { text-align: center; padding: 3rem; color: var(--text3); font-family: var(--mono); font-size: 12px; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin-right: 6px; vertical-align: middle; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }
+  .embudo-caja { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, #fff); cursor: pointer; text-align: left; font: inherit; }
+  .embudo-caja:hover, .embudo-caja.activa { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .15); }
+  .embudo-n { font-size: 22px; font-weight: 700; font-family: var(--mono); }
+  .embudo-t { font-size: 12px; font-weight: 600; }
+  .embudo-caja.warn .embudo-n { color: var(--warn); } .embudo-caja.danger .embudo-n { color: var(--danger); } .embudo-caja.success .embudo-n { color: var(--success); }
   .modal-overlay { position: fixed; inset: 0; background: rgba(20,35,25,0.35); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 1rem; animation: fadeIn 0.15s ease; }
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   .modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 10px; width: 100%; max-width: 480px; animation: slideUp 0.2s ease; }
@@ -857,6 +863,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
   const irA = (vista, id) => {
     let v = vista;
     if (vista === "cotizaciones-seguir") { setFiltroCot("enviadas"); v = "cotizaciones"; }
+    else if (vista === "cotizaciones-buscar") { setFiltroCot("enviadas"); setBuscarCot(String(id || "")); v = "cotizaciones"; }
     else if (vista === "cotizaciones") setFiltroCot(["borrador", "espera_proveedor", "enviadas"].includes(id) ? id : "borrador");
     if (vista === "dashboard") v = "inicio";
     // Facturación y Despachos ahora son filtros de Ventas

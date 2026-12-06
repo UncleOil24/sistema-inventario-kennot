@@ -711,7 +711,44 @@ const vistaPrevia = handler(async (req, res) => {
   pdfCotizacion(previa, datosEmpresa(previa.empresa, previa.params), res, { papel: req.query.papel });
 });
 
-module.exports = {
+// GET /api/cotizaciones/embudo?desde=YYYY-MM-DD&hasta=YYYY-MM-DD — resumen de lo cotizado en un período:
+// enviadas, pendientes de respuesta, ganadas (venta), perdidas y vencidas sin marcar; con la lista para ir a revisarlas
+const embudo = handler(async (req, res) => {
+  const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || "") ? x : null);
+  const hasta = iso(req.query.hasta) || hoyISO();
+  const desde = iso(req.query.desde) || sumarDias(hasta, -30);
+  const cots = await Cotizacion.findAll({
+    where: { estado: ["cotizacion", "aceptada", "rechazada", "vencida"], anterior: false, fecha: { [Op.between]: [desde, hasta] } },
+    attributes: ["id", "numero", "empresa", "cliente", "id_solicitud", "nombre_cotizacion", "fecha", "fecha_validez", "subtotal", "estado", "motivo_estado", "venta_id", "ultimo_contacto", "proximo_contacto"],
+    order: [["fecha", "DESC"], ["id", "DESC"]],
+  });
+  const codigos = [...new Set(cots.map((c) => String(c.id_solicitud || "").trim()).filter(esCodigoProceso))];
+  const lics = codigos.length ? await Licitacion.findAll({ where: { codigo: codigos }, attributes: ["codigo", "estado", "fecha_cierre", "postulada_en"] }) : [];
+  const licDe = new Map(lics.map((l) => [String(l.codigo).toUpperCase(), l]));
+  const hoy = hoyISO();
+  const grupoDe = (c) => (c.estado === "aceptada" ? "ganadas" : c.estado === "rechazada" ? "perdidas" : c.estado === "vencida" ? "sin_marcar" : "pendientes");
+  const items = cots.map((c) => {
+    const l = licDe.get(String(c.id_solicitud || "").trim().toUpperCase());
+    const cerro = l?.fecha_cierre && new Date(l.fecha_cierre) < new Date();
+    return { id: c.id, numero: c.numero, empresa: c.empresa, cliente: c.cliente, id_solicitud: c.id_solicitud, nombre: c.nombre_cotizacion, fecha: c.fecha,
+      neto: Math.round(Number(c.subtotal) || 0), estado: c.estado, grupo: grupoDe(c), motivo: c.motivo_estado, venta_id: c.venta_id,
+      dias: Math.max(0, Math.round((new Date(`${hoy}T12:00:00`) - new Date(`${c.fecha}T12:00:00`)) / 864e5)),
+      mp: l ? { estado: l.estado, cierre: l.fecha_cierre, cerro: !!cerro, postulada: !!l.postulada_en } : esCodigoProceso(c.id_solicitud) ? { estado: null } : null,
+      revisar: c.estado === "cotizacion" && (cerro || (c.fecha_validez && c.fecha_validez < hoy)) };
+  });
+  const resumen = {};
+  for (const g of ["pendientes", "ganadas", "perdidas", "sin_marcar"]) {
+    const xs = items.filter((x) => x.grupo === g);
+    resumen[g] = { cantidad: xs.length, monto: xs.reduce((a, x) => a + x.neto, 0) };
+  }
+  resumen.enviadas = { cantidad: items.length, monto: items.reduce((a, x) => a + x.neto, 0) };
+  resumen.revisar = items.filter((x) => x.revisar).length;
+  const decididas = resumen.ganadas.cantidad + resumen.perdidas.cantidad;
+  resumen.tasa = decididas ? Math.round((resumen.ganadas.cantidad / decididas) * 100) : null;
+  res.json({ ok: true, data: { desde, hasta, resumen, items } });
+});
+
+module.exports = { embudo,
   vistaPrevia, revisarId,
   getCostos, corregirCostos, costoLineaUnit, costoCotizacion,
   postularCotizacion,
