@@ -31,6 +31,8 @@ const requiereAuth = async (req, res, next) => {
       return res.status(401).json({ ok: false, error: "Tu contraseña cambió, vuelve a iniciar sesión" });
     }
     req.usuario = usuario;
+    // Sesión deslizante: mientras se trabaja, el token se renueva (cada 30 min) y no se corta a media tarea
+    if (payload.iat && Date.now() / 1000 - payload.iat > 30 * 60) res.setHeader("X-Token-Nuevo", firmarToken(usuario));
     next();
   } catch (err) {
     next(err);
