@@ -180,6 +180,8 @@ const styles = `
   .ff-accion { font-size: 14px !important; padding: 12px 20px !important; border-radius: 8px; letter-spacing: .04em; }
   .btn-factoring { background: rgba(108, 60, 200, .12); color: #4b2a9a; border: 1px solid rgba(108, 60, 200, .45); }
   .btn-factoring:hover { background: rgba(108, 60, 200, .2); }
+  .fecha-bajo { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); white-space: nowrap; }
+  .etapa-chips.con-fechas { align-items: flex-start; } .chip-fecha { display: inline-flex; flex-direction: column; align-items: center; }
   .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
   .tarea-acciones.suaves { opacity: .6; } .tarea-acciones.suaves:hover { opacity: 1; }
   .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }
