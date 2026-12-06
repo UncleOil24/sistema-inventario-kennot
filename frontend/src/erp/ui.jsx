@@ -542,7 +542,7 @@ export function prepararLineas(lineas, items, productos) {
 }
 
 // usados: clave → [{ fila, cant }] de las OTRAS filas (para marcar lo ya elegido y no repetirlo)
-export function PresentacionLinea({ l, items = [], complementos = [], productos, onChange, usados = {} }) {
+export function PresentacionLinea({ l, items = [], complementos = [], productos, onChange, usados = {}, onSobraInventario }) {
   const f = factorDe(l);
   const u = l.producto ? UNIDAD_BASE(l.producto.unidad) : "";
   const s = l.factor_sugerido;
@@ -648,7 +648,7 @@ export function PresentacionLinea({ l, items = [], complementos = [], productos,
         // Lo que ya llegó en otra compra se descuenta: se compara con lo que falta
         const it = it0.recibido > 0 && it0.recibido < it0.cantidad ? { ...it0, cantidad: Math.round((it0.cantidad - it0.recibido) * 1000) / 1000 } : it0;
         if (c < it.cantidad && !Number.isInteger(c) && c >= it.cantidad * 0.97) return <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({String(c).replace(".", ",")} de {it.cantidad}, por la presentación)</div>;
-        return c > it.cantidad ? <div style={{ color: "var(--warn)" }}>⚠ se compraron {c} {u.toLowerCase()}, se pidieron {it.cantidad}: lo que sobra es compra extra</div>
+        return c > it.cantidad ? <div style={{ color: "var(--warn)" }}>⚠ se compraron {c} {u.toLowerCase()}, se pidieron {it.cantidad}: lo que sobra es compra extra{onSobraInventario && <> <button className="btn btn-ghost btn-xs" title="Divide la línea: lo pedido queda en la venta y lo que sobra entra a 📦 Inventario con su costo" onClick={() => onSobraInventario(Math.round((c - it.cantidad) * 1000) / 1000, f)}>📦 Pasar {String(Math.round((c - it.cantidad) * 1000) / 1000).replace(".", ",")} a inventario</button></>}</div>
           : c < it.cantidad ? <div style={{ color: "var(--warn)" }}>faltan {it.cantidad - c}: siguen "por comprar"</div> : <div style={{ color: "var(--success)" }}>✓ completa lo pedido ({it.cantidad})</div>; })()}
     </div>
   );
