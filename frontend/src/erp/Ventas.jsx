@@ -150,7 +150,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
 
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Venta y cliente</th><th>OC / ID</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th>Saldo</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
+          <thead><tr><th>Venta y cliente</th><th>OC / ID</th><th>Estado</th><th>Total</th>{modo === "finanzas" && <th title="Lo cobrado y lo que falta cobrar">Cobrado / falta</th>}{modo === "finanzas" && <th>Vence</th>}{modo === "finanzas" && <th>Pago</th>}{modo === "operativo" && <th>Compras</th>}<th></th></tr></thead>
           <tbody>
             {loading ? <tr className="empty-row"><td colSpan={10}><span className="spinner"></span>Cargando...</td></tr>
               : listadas.length === 0 ? <tr className="empty-row"><td colSpan={10}>// sin ventas en este filtro</td></tr>
@@ -165,7 +165,9 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                     <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
                     <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <EstadoVenta v={v} />}{modo === "finanzas" && v.factorizada && <span className="badge-factoring" title="Factura cedida a factoring">🏦 Factorizada · {v.factorizada}</span>}</td>
                     <td className="price-cell">{fmt(v.total)}</td>
-                    {modo === "finanzas" && <td className="price-cell" style={{ color: saldo > 0.5 ? "var(--text)" : "var(--text3)" }}>{fmt(saldo)}</td>}
+                    {modo === "finanzas" && <td className="price-cell">{saldo <= 0.5 ? <span style={{ color: "var(--success)" }}>✓ cobrado</span>
+                      : Number(v.monto_pagado) > 0 ? <><span style={{ color: "var(--success)" }}>{fmt(v.monto_pagado)}</span><div className="mini">falta {fmt(saldo)}</div></>
+                      : <><span style={{ color: "var(--text3)" }}>$0</span><div className="mini">falta todo</div></>}</td>}
                     {modo === "finanzas" && <td className={`mini ${vencida ? "stock-low" : ""}`}>{fecha(v.fecha_vencimiento)}{vencida ? " ⚠" : ""}</td>}
                     {modo === "finanzas" && <td><Estado valor={v.estado === "anulada" ? "anulada" : v.estado_pago} /></td>}
                     {modo === "operativo" && <td>{["despachada", "entregada"].includes(v.etapa) ? <span className="estado-compras ec-ok">✓ Compras completas</span>
