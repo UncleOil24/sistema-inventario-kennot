@@ -8,6 +8,8 @@ const correoDe = (t) => (String(t || "").match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || 
 const VACIO = { nombre: "", razon_social: "", rut: "", contacto: "", telefono: "", email: "", direccion: "", comuna: "", rubro: "", tipo: "proveedor", notas: "", excluido: false, motivo_exclusion: "" };
 
 export default function Proveedores({ esAdmin, proveedores, loading, recargar, notify }) {
+  // Al entrar se vuelve a pedir la lista: los proveedores creados al registrar facturas, gastos o compras a mano aparecen al tiro
+  useEffect(() => { recargar?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [unir, setUnir] = useState(null); // proveedor que se une con otro
   const [form, setForm] = useState(null); // null | objeto en edición
   const [guardando, setGuardando] = useState(false);

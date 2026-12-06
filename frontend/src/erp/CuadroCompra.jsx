@@ -327,7 +327,13 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                 const conOrden = l.estado === "pedido" && borr.length > 0;
                 const bloqueada = soloVer || l.estado === "comprado" || l.estado === "stock" || conOrden;
                 const recibidas = (l.compras || []).filter((c) => c.estado === "recibida");
-                const real = l.estado === "comprado" ? l.compras.find((c) => c.estado === "recibida") : null;
+                // Precio real: promedio de lo recibido (puede venir en varias compras); lo que falta, al precio cotizado
+                const recs = ["comprado", "parcial"].includes(l.estado) ? (l.compras || []).filter((c) => c.estado === "recibida" && Number(c.cantidad) > 0) : [];
+                const recQ = recs.reduce((a, c) => a + Number(c.cantidad), 0);
+                const necQ = Math.max(0, l.cantidad - (l.stock || 0));
+                const cr = recQ > 0 ? { ...recs[0], precio: Math.round(recs.reduce((a, c) => a + Number(c.precio) * Number(c.cantidad), 0) / recQ),
+                  total: Math.round(Math.min(recQ, necQ) * (recs.reduce((a, c) => a + Number(c.precio) * Number(c.cantidad), 0) / recQ) + Math.max(0, necQ - recQ) * (Number(l.compra_unit) || 0)) } : null;
+                const real = l.estado === "comprado" ? cr : null; // comprado: se muestra el proveedor real (parcial sigue eligiendo proveedor)
                 return (
                   <tr key={l.indice} id={`linea-${l.indice}`} className={l.estado === "stock" ? "fila-stock" : !(l.compra_unit > 0) ? "fila-alerta" : ""}>
                     {(!soloVer || paso === "comprado") && <td><input type="checkbox" checked={sel.has(l.indice)} onChange={() => toggle(l.indice)} /></td>}
@@ -401,14 +407,14 @@ export default function CuadroCompra({ ventaId, notify, onClose, irACompra, esAd
                           {" "}<button className="link mini" disabled={ocupado} onClick={() => usarEquivalente(l, e)}>Usar</button>
                         </div>))}
                     </td>
-                    <td className="price-cell compra">{real ? fmt(real.precio) : l.compra_unit > 0 ? fmt(l.compra_unit) : "sin precio"}</td>
-                    <td className="price-cell compra">{fmt(real ? real.precio * (l.cantidad - (l.stock || 0)) : l.total_compra)}</td>
+                    <td className="price-cell compra" title={cr && !real ? `Llegaron ${recQ} a ${fmt(cr.precio)}; lo que falta, al precio cotizado` : undefined}>{cr ? fmt(cr.precio) : l.compra_unit > 0 ? fmt(l.compra_unit) : "sin precio"}</td>
+                    <td className="price-cell compra">{fmt(cr ? cr.total : l.total_compra)}</td>
                     <td className="price-cell">{fmt(l.venta_unit)}</td>
                     {l.complemento_de ? <td className="mini" title="Va con otra línea: no tiene precio propio, su costo es de la venta">complemento</td> :
                     (() => { // Con lo comprado de verdad, el margen usa ese precio (no el que se cotizó)
-                      const tv = l.venta_unit * l.cantidad; const tc = real ? real.precio * (l.cantidad - (l.stock || 0)) : l.total_compra;
-                      const m = real ? Math.round(tv - tc) : l.margen; const mp = real ? (tv ? Math.round((m / tv) * 100) : 0) : l.margen_pct;
-                      return <td className="mini" style={{ color: m < 0 ? "var(--danger)" : undefined }} title={real ? "Margen con el precio real de la compra" : "Margen con el precio cotizado"}>{fmt(m)} · {mp}%
+                      const tv = l.venta_unit * l.cantidad; const tc = cr ? cr.total : l.total_compra;
+                      const m = cr ? Math.round(tv - tc) : l.margen; const mp = cr ? (tv ? Math.round((m / tv) * 100) : 0) : l.margen_pct;
+                      return <td className="mini" style={{ color: m < 0 ? "var(--danger)" : undefined }} title={cr ? "Margen con el precio real de la compra" : "Margen con el precio cotizado"}>{fmt(m)} · {mp}%
                       {l.compra_unit > 0 && l.compra_unit > l.venta_unit && <div><span className="estado estado-danger" title="El precio de compra es mayor que el de venta">⚠ pérdida</span><div style={{ color: "var(--danger)" }}>revisar unidad / presentación del costo</div></div>}
                       {l.compra_unit > 0 && l.venta_unit > 0 && l.margen_pct >= 75 && <div style={{ color: "var(--warn)" }}>⚠ margen muy alto: revisar unidad / presentación</div>}
                       {Number(l.total_compra) > Number(totales.venta) && Number(totales.venta) > 0 && <div style={{ color: "var(--danger)", fontWeight: 700 }}>⚠ este producto cuesta más que toda la venta: revisar precio / presentación (¿tambor, saco, caja?)</div>}</td>; })()}

@@ -11,6 +11,8 @@ const EMPRESAS = [["ambas", "Ambas"], ["kenott", "Kenott"], ["tactics", "Tactics
 const plazoTxt = (c) => (Number(c.plazo_pago_dias) === 0 ? "Contado" : `${c.plazo_pago_dias ?? 30} días${c.base_vencimiento === "recepcion" ? " desde recepción" : ""}`);
 
 export default function Clientes({ esAdmin, clientes, loading, recargar, notify }) {
+  // Al entrar se vuelve a pedir la lista (clientes creados desde cotizaciones, ventas o Merc. Público)
+  useEffect(() => { recargar?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [form, setForm] = useState(null);
   const [ficha, setFicha] = useState(null); // id del cliente abierto
   const [guardando, setGuardando] = useState(false);
