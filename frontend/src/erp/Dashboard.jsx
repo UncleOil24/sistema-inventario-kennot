@@ -3,6 +3,7 @@ import { Estado, Cargando, motivoRechazo, ResolverSolicitud } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 import { PreciosProducto } from "./Catalogo";
+import EmbudoCotizaciones from "./Embudo";
 
 const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅" };
 const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Alzas de precio"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"], ["solicitud", "Solicitudes por aprobar"], ["respuesta", "Respuestas de gerencia"], ["doc_venta", "Documentos de venta por registrar"], ["revisar", "Ventas por revisar (gerencia)"]];
@@ -179,6 +180,7 @@ export function InicioDepto({ depto, notify, irA }) {
         </div>
       ) : <div className="mini" style={{ marginBottom: 10, color: "var(--success)" }}>✓ Sin facturas pendientes</div>)}
       <QueHacer tareas={tareas} irA={irA} notify={notify} onCambio={cargar} onDescartar={depto === "comercial" ? descartar : null} />
+      {depto === "comercial" && <EmbudoCotizaciones notify={notify} irA={irA} />}
       {depto === "comercial" && (
         <div className="inicio-dos" style={{ marginBottom: 14 }}>
           <div className="panel">
@@ -283,7 +285,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
   useEffect(() => { cargar(); }, [cargar]);
 
   if (!data) return <Cargando />;
-  const { mes_actual: m, cuentas_por_cobrar: cxc, cuentas_por_pagar: cxp, caja, catalogo, cotizaciones, por_comprar: porComprar, por_seguir: porSeguir, licitaciones: lic } = data;
+  const { mes_actual: m, cuentas_por_cobrar: cxc, cuentas_por_pagar: cxp, caja, catalogo, cotizaciones, por_comprar: porComprar, licitaciones: lic } = data;
 
   return (
     <>
@@ -297,6 +299,8 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
       </div>
 
       {esAdmin && data.desvios_costo?.length > 0 && <DesviosCosto lista={data.desvios_costo} irA={irA} />}
+
+      <EmbudoCotizaciones notify={notify} irA={irA} />
 
       {depto !== "finanzas" && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 16px" }}>
         <button className="btn btn-ghost" onClick={cambiarVerMas}>{verMas ? "▲ Ocultar números y gráficos" : "▼ Ver todos los números y gráficos"}</button>
@@ -314,9 +318,6 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
       </div>
       <div className="kpis">
         {esAdmin && <Kpi label={`Margen de ${mesLargo(m.mes)}`} valor={fmt(m.margen)} sub={`${m.margen_pct}% sobre ventas`} />}
-        <Kpi label="Cotizaciones abiertas" valor={fmt(cotizaciones.monto_abierto)} sub={`${cotizaciones.abiertas} por responder · neto`} onClick={() => irA("cotizaciones")} />
-        <Kpi label="Oportunidades nuevas" valor={lic.nuevas} sub={lic.ultima_revision ? `revisado ${new Date(lic.ultima_revision).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "aún sin revisar"} onClick={() => irA("licitaciones")} />
-        <Kpi label="Clientes por llamar" valor={porSeguir.cantidad} sub="cotizaciones sin respuesta" onClick={() => irA("cotizaciones-seguir")} />
         {esAdmin && <Kpi label="Ventas por comprar" valor={porComprar.cantidad} sub="sin órdenes de compra" onClick={() => irA("ventas")} />}
         {esAdmin && <Kpi label={`Caja de ${mesLargo(m.mes)}`} valor={fmt(caja.neto)} sub={`+${fmt(caja.cobros)} / −${fmt(caja.pagos)}`} />}
         <Kpi label="Catálogo" valor={catalogo.productos.toLocaleString("es-CL")} sub={`${catalogo.sin_precio} sin precio · ${catalogo.con_aviso} por revisar · ${catalogo.antiguos} precios de +${catalogo.meses_antiguo} meses`} onClick={() => irA("catalogo")} />
@@ -349,27 +350,6 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
             </table>
           </div>
         )}
-
-        <div className="panel">
-          <div className="panel-titulo">
-            Clientes por llamar <span className="mini">({porSeguir.cantidad} cotizaciones sin respuesta)</span>
-            <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => irA("cotizaciones-seguir")}>Ver todas →</button>
-          </div>
-          {porSeguir.detalle.length === 0 ? <div className="mini">✓ No hay seguimientos pendientes</div> : (
-            <table className="table table-compacta">
-              <thead><tr><th>N°</th><th>Cliente</th><th>Enviada</th><th>Último contacto</th><th>Neto</th></tr></thead>
-              <tbody>
-                {porSeguir.detalle.map((c) => (
-                  <tr key={c.id} className="clickable" onClick={() => irA("cotizaciones-seguir")}>
-                    <td className="id-cell">{nombreCot(c)}{c.id_solicitud && <div className="id-solicitud">ID {c.id_solicitud}</div>}</td><td>{c.cliente || "—"}<div className="mini">{c.nombre}</div></td>
-                    <td className="mini">{fecha(c.fecha)}</td><td className="mini">{c.ultimo_contacto ? fecha(c.ultimo_contacto) : "nunca"}</td>
-                    <td className="price-cell">{fmt(c.neto)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
 
         {esAdmin && (
           <div className="panel">
