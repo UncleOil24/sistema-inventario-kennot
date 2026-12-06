@@ -606,6 +606,7 @@ const styles = `
   .opcion-unidad.elegida { background: rgba(49,151,149,.12); outline: 1px solid var(--accent); }
   .opcion-unidad input[type=radio] { margin-top: 3px; }
   .como-viene-total { margin-top: 6px; font-weight: 700; color: var(--accent); font-size: 13px; }
+  .origen-gasto { margin-top: 8px; padding: 6px 8px; border-left: 3px solid var(--accent); background: rgba(255,255,255,.4); }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }
