@@ -376,7 +376,15 @@ async function sincronizarCompraAgil(params, avisar) {
   const datos = items.map(desdeListadoCA).filter((d) => visible(d, params));
   avisar(`Compra Ágil: ${items.length} publicadas, ${datos.length} cumplen región, monto y organismo. Guardando...`);
 
-  const existentes = new Set((await Licitacion.findAll({ where: { codigo: datos.map((d) => d.codigo) }, attributes: ["codigo"], raw: true })).map((e) => e.codigo));
+  const guardadas = await Licitacion.findAll({ where: { codigo: datos.map((d) => d.codigo) }, attributes: ["codigo", "fecha_cierre"], raw: true });
+  const existentes = new Set(guardadas.map((e) => e.codigo));
+  // Las ya guardadas: si Mercado Público corrió el cierre (segundo llamado), se actualiza
+  for (const g of guardadas) {
+    const d = datos.find((x) => x.codigo === g.codigo);
+    if (d?.fecha_cierre && String(new Date(d.fecha_cierre).getTime()) !== String(new Date(g.fecha_cierre).getTime())) {
+      await Licitacion.update({ fecha_cierre: d.fecha_cierre, ...(d.estado ? { estado: d.estado } : {}) }, { where: { codigo: g.codigo } });
+    }
+  }
   const nuevas = datos.filter((d) => !existentes.has(d.codigo));
   const palabras = lista(params.mp_palabras);
   for (const d of nuevas) {
@@ -452,6 +460,11 @@ async function sincronizar({ onProgreso } = {}) {
   try { resumen.puntuadas = await puntuarPendientes(avisar, params); } catch (e) { errores.push(`Claude: ${e.message}`); }
   await aplicarRelevanciaMinima(params);
 
+  // Cotizadas que figuran cerradas hace poco: ¿segundo llamado? (se pregunta su cierre de nuevo, máx. 20)
+  try {
+    const recientes = await Licitacion.findAll({ where: { estado_interno: "cotizada", fecha_cierre: { [Op.lt]: new Date(), [Op.gte]: new Date(Date.now() - 15 * 86400000) } }, limit: 20 });
+    for (const l of recientes) { try { await refrescarCierre(l); } catch (e) { console.error("cierre", l.codigo, e.message); } }
+  } catch (e) { console.error("segundo llamado:", e.message); }
   // Las que ya cerraron dejan de mostrarse como abiertas; las descartadas solas y cerradas hace un mes se borran
   await Licitacion.update({ estado: "Cerrada" }, { where: { fecha_cierre: { [Op.lt]: new Date() }, estado: { [Op.notIn]: ["Cerrada", "Adjudicada", "Desierta", "Revocada"] } } });
   try { resumen.borradas = await limpiarCerradas(); } catch (e) { console.error("limpieza MP:", e.message); }
@@ -461,6 +474,17 @@ async function sincronizar({ onProgreso } = {}) {
 }
 
 // Detalle al abrir una ficha que aún no lo tiene
+// Segundo llamado (sin oferentes): Mercado Público corre la fecha de cierre del mismo proceso. Se vuelve a
+// preguntar el cierre y el estado para no darlo por cerrado.
+async function refrescarCierre(l) {
+  if (!ticketConfigurado()) return l;
+  let d = null;
+  if (l.fuente === "compra_agil") { const p = await pedirCA(`/${encodeURIComponent(l.codigo)}`); if (p) d = desdeDetalleCA(p); }
+  else { const r = await pedir({ codigo: l.codigo }); const x = (r.Listado || [])[0]; if (x) d = desdeDetalle(x); }
+  if (d?.fecha_cierre) await l.update({ fecha_cierre: d.fecha_cierre, ...(d.estado ? { estado: d.estado } : {}) });
+  return l;
+}
+
 async function cargarDetalle(l) {
   if (l.detalle_cargado || !ticketConfigurado()) return l;
   if (l.fuente === "compra_agil") {
@@ -552,5 +576,5 @@ const fichaUrl = (l) => (l.fuente === "compra_agil"
 
 module.exports = {
   fecha, fechaCA, sincronizar, ticketConfigurado, enRegiones, visible, pedir, pedirCA, desdeDetalle, desdeDetalleCA, desdeListadoCA,
-  cargarDetalle, fichaUrl, aplicarRelevanciaMinima, traerPorCodigo, limpiarCerradas, usoConsultas, codigosRegion, criterios, calzan,
+  cargarDetalle, refrescarCierre, fichaUrl, aplicarRelevanciaMinima, traerPorCodigo, limpiarCerradas, usoConsultas, codigosRegion, criterios, calzan,
 };

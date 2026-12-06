@@ -177,7 +177,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, rec
         </div>
       )}
 
-      {vista === "cotizadas" && data.cerradas_sin_postular > 0 && <div className="aviso" style={{ borderColor: "var(--danger)", marginBottom: 10 }}>⚠ {data.cerradas_sin_postular} proceso(s) cotizados ya cerraron sin marcar postulada: aquí solo salen los que aún se pueden postular.
+      {vista === "cotizadas" && data.cerradas_sin_postular > 0 && <div className="aviso" style={{ borderColor: "var(--danger)", marginBottom: 10 }}>⚠ {data.cerradas_sin_postular} proceso(s) cotizados figuran cerrados sin marcar postulada: aquí solo salen los que aún se pueden postular. Pueden tener segundo llamado: en Todas, "↻ ¿Sigue abierta?" lo revisa (también se revisan solos al buscar nuevas).
         <button className="link mini" style={{ marginLeft: 6 }} onClick={() => setVista("todas")}>Ver en Todas</button> (si se postuló, márcala; si no, descártala)</div>}
       {lista.length === 0 ? <div className="cot-empty">// sin procesos {vista === "abiertas" ? "abiertos" : ""} que calcen con los criterios</div> : (
         <div className="hist-list">
@@ -201,7 +201,12 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, rec
                       : l.empresa_postula && <span className="estado estado-info" title="Empresa que va a postular (aún no confirmado)">Para postular: {NOMBRE_EMP[l.empresa_postula]}</span>}
                     {l.estado_interno === "postulada" && RESULTADO[l.cotizacion_postulada?.estado] && <span className={`estado ${RESULTADO[l.cotizacion_postulada.estado][1]}`}>{RESULTADO[l.cotizacion_postulada.estado][0]}</span>}
                     {l.estado_interno === "cotizada" && (l.fecha_cierre && new Date(l.fecha_cierre) < new Date()
-                      ? <span className="estado estado-danger" title="El proceso ya cerró en Mercado Público y no quedó marcada como postulada. Si sí se postuló, márcala; si no, descártala.">⚠ Cerró sin marcar postulada</span>
+                      ? <><span className="estado estado-danger" title="Según lo último guardado, ya cerró y no quedó marcada como postulada. Puede tener segundo llamado: revísalo.">⚠ Cerró sin marcar postulada</span>
+                        <button className="btn btn-ghost btn-xs" title="Pregunta de nuevo a Mercado Público: si tuvo segundo llamado, vuelve a abierta con su nuevo cierre" onClick={async () => {
+                          try { const r = await api(`/mercado-publico/licitaciones/${encodeURIComponent(l.codigo)}/refrescar`, { method: "POST" });
+                            notify(r.abierta ? `✓ ${l.codigo} sigue abierta: cierra ${new Date(r.fecha_cierre).toLocaleString("es-CL")}` : `${l.codigo} está cerrada (${r.estado || "sin cambio"})`, r.abierta ? "success" : "info"); cargar(); }
+                          catch (e) { notify(e.message, "danger"); }
+                        }}>↻ ¿Sigue abierta?</button></>
                       : <span className="estado estado-warn" title="Se cotizó, pero falta confirmar que se envió en Mercado Público">Cotizada, falta postular</span>)}
                     {l.checklist?.length > 0 && <span className={l.checklist.every((x) => x.listo) ? "estado estado-ok" : ""}>docs {l.checklist.filter((x) => x.listo).length}/{l.checklist.length}</span>}
                     {l.cotizaciones?.length > 0 && <span className="id-solicitud">Cotizada: {l.cotizaciones.map((c) => `${c.empresa === "tactics" ? "Tactics" : "Kenott"} N${c.numero}${c.creado_por ? ` por ${c.creado_por}` : ""}`).join(" · ")}</span>}

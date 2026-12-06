@@ -85,6 +85,15 @@ const postular = handler(async (req, res) => {
   res.json({ ok: true, data: l });
 });
 
+// POST /api/mercado-publico/licitaciones/:codigo/refrescar — vuelve a preguntar el cierre (segundo llamado)
+const refrescar = handler(async (req, res) => {
+  const l = await Licitacion.findByPk(req.params.codigo);
+  if (!l) throw new ErrorNegocio("Proceso no encontrado", 404);
+  await mp.refrescarCierre(l);
+  const abierta = !l.fecha_cierre || new Date(l.fecha_cierre) >= new Date();
+  res.json({ ok: true, data: { codigo: l.codigo, fecha_cierre: l.fecha_cierre, estado: l.estado, abierta } });
+});
+
 // DELETE /api/mercado-publico/licitaciones/:codigo/postular   -> vuelve a cotizada (o revisada si no tiene cotización)
 const deshacerPostulacion = handler(async (req, res) => {
   const l = await Licitacion.findByPk(req.params.codigo);
@@ -160,4 +169,5 @@ const trabajo = handler(async (req, res) => {
   res.json({ ok: true, data: t });
 });
 
-module.exports = { listar, detalle, actualizar, sincronizar, trabajo, traer, postular, deshacerPostulacion };
+module.exports = {
+  refrescar, listar, detalle, actualizar, sincronizar, trabajo, traer, postular, deshacerPostulacion };

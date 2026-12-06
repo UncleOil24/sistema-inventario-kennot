@@ -668,6 +668,8 @@ const revisarId = handler(async (req, res) => {
   const lic = esCodigoProceso(id) ? await Licitacion.findByPk(id, { attributes: ["codigo", "fecha_cierre"] }) : null;
   const existe = esCodigoProceso(id) ? !!lic : null;
   // ¿Ya cerró? (para avisar antes de finalizar)
+  // Si figura cerrado, se pregunta de nuevo a Mercado Público (segundo llamado corre el cierre)
+  if (lic?.fecha_cierre && new Date(lic.fecha_cierre) < new Date()) { try { await require("../services/mercadoPublico").refrescarCierre(await Licitacion.findByPk(id)); await lic.reload(); } catch { /* sin conexión: se usa lo guardado */ } }
   const cerrado = lic?.fecha_cierre && new Date(lic.fecha_cierre) < new Date() ? lic.fecha_cierre : null;
   let sugerencias = [];
   if (!existe) {
