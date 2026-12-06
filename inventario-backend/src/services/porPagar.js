@@ -154,6 +154,8 @@ async function proyeccionIva(empresa, mesActual) {
     mes_actual: mesActual ? { a_pagar: mesActual.a_pagar, remanente: mesActual.remanente_siguiente, nombre: mesActual.nombre } : null,
     // Si se factura todo lo listo/entregado y se compra lo que falta: cuánto IVA más habría que pagar (aprox.)
     estimado: Math.max(0, debitoPronto + debitoDespues - creditoViene - Math.max(remanente, 0)),
+    // Lo que conviene tener guardado: el IVA del mes en curso + el que viene (el remanente a favor lo descuenta)
+    total_guardar: Math.max(0, debitoPronto + debitoDespues - creditoViene - remanente),
   };
 }
 
