@@ -90,9 +90,9 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
   const cuenta = (...e) => activas.filter((v) => e.includes(v.etapa)).length;
   const filtros = [...(FILTROS_MODO[modo] || FILTROS_MODO.comercial), ...(esAdmin ? ["por_revisar"] : []), "anuladas"];
   const conFaltantes = activas.filter((v) => v.respaldo?.faltan?.length).length;
-  // Orden fijo por N° de venta, la más antigua arriba (cada venta se termina a su ritmo, la lista no se reordena)
+  // Orden fijo por N° de venta, la más nueva arriba (la lista no se reordena al avanzar una venta)
   const nroV = (v) => Number(String(v.numero || "").replace(/\D/g, "")) || 0;
-  const listadas = ventas.filter(FILTROS[filtro][1]).filter((v) => !soloFaltan || v.respaldo?.faltan?.length).sort((a, b) => nroV(a) - nroV(b));
+  const listadas = ventas.filter(FILTROS[filtro][1]).filter((v) => !soloFaltan || v.respaldo?.faltan?.length).sort((a, b) => nroV(b) - nroV(a));
   const listActivas = listadas.filter((v) => v.estado !== "anulada");
 
   return (
