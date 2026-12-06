@@ -156,6 +156,22 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
   const set = (i, c) => setLineas((ls) => ls.map((l) => (l.i === i ? { ...l, ...c } : l)));
   // Dividir una línea en dos (ej. 3 potes: 1 para esta venta y 2 para otra): cada parte elige su destino
   const [dividiendo, setDividiendo] = useState(null); // { i, cant }
+  // Llegó más de lo pedido: la línea se pasa a la unidad del catálogo (si venía en pack) y se divide: lo pedido queda en
+  // la venta y lo que sobra va a 📦 Inventario con su costo (misma factura)
+  const sobraAInventario = (i, sobra, f) => setLineas((ls) => {
+    const k = ls.findIndex((x) => x.i === i); const l = ls[k];
+    if (!l || !(sobra > 0)) return ls;
+    const fac = Number(f) || 1;
+    const base = fac === 1 ? l : { ...l, cantidad: Math.round(Number(l.cantidad) * fac * 1000) / 1000, precio_neto: Math.round((Number(l.precio_neto) / fac) * 100) / 100,
+      factor: 1, factor_modo: "dir", factor_n: undefined, envase_ok: true };
+    const cant = Number(base.cantidad);
+    if (!(sobra < cant)) return ls;
+    const nuevaI = Math.max(...ls.map((x) => x.i)) + 1;
+    const parte = { ...base, i: nuevaI, cantidad: sobra, para: "", destino: { tipo: "inventario" }, reparto: [], decidir: false, dividida_de: l.i,
+      total_linea: base.total_linea ? Math.round((Number(base.total_linea) * sobra) / cant) : base.total_linea };
+    const resto = { ...base, cantidad: Math.round((cant - sobra) * 1000) / 1000, total_linea: base.total_linea ? Number(base.total_linea) - parte.total_linea : base.total_linea };
+    return [...ls.slice(0, k), resto, parte, ...ls.slice(k + 1)];
+  });
   // Quitar una parte de una línea dividida: su cantidad vuelve a la línea de la que salió
   const quitarParte = (i) => setLineas((ls) => {
     const parte = ls.find((l) => l.i === i);
@@ -510,7 +526,7 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
                               </div>)}</>
                         : <input className="qty-input" style={{ width: "100%", textAlign: "left" }} value={l.nuevo.nombre} onChange={(e) => set(l.i, { nuevo: { ...l.nuevo, nombre: e.target.value.toUpperCase() } })} />}
                       {l.accion === "existente" && <Estado valor={l.calce} />}
-                      <PresentacionLinea l={l} productos={productos} complementos={res.complementos || []} onChange={(c) => set(l.i, c)}
+                      <PresentacionLinea l={l} productos={productos} complementos={res.complementos || []} onChange={(c) => set(l.i, c)} onSobraInventario={(sobra, f) => sobraAInventario(l.i, sobra, f)}
                         items={l.destino?.tipo === "inventario" ? [] : mapa.its} usados={usadosPor(l.i)} />
                       {(() => {
                         if (l.destino?.tipo && l.destino.tipo !== "compra") return null;
