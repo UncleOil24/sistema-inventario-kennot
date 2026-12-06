@@ -48,10 +48,10 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
   return (
     <Modal titulo={`// ${v.numero} · ${v.cliente || "Sin cliente"}`} onClose={onClose} ancho={1000}
       footer={d && <>
-        {v.estado !== "anulada" && v.saldo > 0.5 && <button className="btn btn-primary" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>}
-        {v.estado !== "anulada" && !factorizada && d.cobros.length + (v.saldo > 0.5 ? 1 : 0) > 0 && <button className="btn btn-ghost" title="Ceder la factura: la comisión queda como gasto financiero y baja la utilidad"
-          onClick={() => setFactoring({ entidad: "", comision: "", monto: String(v.saldo > 0.5 ? v.saldo : ""), fecha: new Date().toLocaleDateString("sv-SE") })}>🏦 Factoring</button>}
-        {d.gerencia && !d.gerencia.cerrada && <button className="btn btn-success" disabled={enviando} onClick={async () => {
+        {v.estado !== "anulada" && v.saldo > 0.5 && <button className="btn btn-primary ff-accion" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>}
+        {v.estado !== "anulada" && !factorizada && d.cobros.length + (v.saldo > 0.5 ? 1 : 0) > 0 && <button className="btn btn-factoring ff-accion" title="Ceder la factura: la comisión queda como gasto financiero y baja la utilidad"
+          onClick={() => setFactoring({ entidad: "", comision: "", monto: String(v.saldo > 0.5 ? v.saldo : ""), fecha: new Date().toLocaleDateString("sv-SE") })}>🏦 Ceder a factoring</button>}
+        {d.gerencia && !d.gerencia.cerrada && <button className="btn btn-success ff-accion" disabled={enviando} onClick={async () => {
           const n = await pedirTexto(`Aprobar y cerrar ${v.numero}. Nota u observación (opcional; queda en la venta):`, { titulo: "Revisión de gerencia", valor: "Confirmada", sugerencias: ["Confirmada", "Confirmada: margen bajo por flete", "Confirmada: gastos revisados", "Confirmada: factoring registrado"], placeholder: "Confirmada", boton: "✓ Aprobar y cerrar" });
           if (n === null || n === undefined || n === false) return;
           hecho(() => api(`/ventas/${v.id}/cierre-gerencia`, { method: "POST", body: { nota: n || "" } }), `✓ ${v.numero} cerrada por gerencia`);
