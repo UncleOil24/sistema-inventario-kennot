@@ -264,14 +264,12 @@ const getDashboard = handler(async (req, res) => {
         tareas.push({ tipo: "pagar", urgencia: 1, texto: `Vence el pago a ${d.proveedor}${d.factura ? ` (factura ${d.factura})` : ""}`, detalle: `${pesosTxt(d.saldo)} · vence ${cuando(-d.dias_vencida)}${d.pronto_pago ? ` · pagando antes del ${new Date(`${d.pronto_pago.hasta}T12:00:00`).toLocaleDateString("es-CL")} ahorras ${pesosTxt(d.pronto_pago.ahorro)}` : ""}`, vista: "por-pagar", boton: "Ver" });
       }
       // Alzas de precio (> 10%) en facturas de compra de los últimos 7 días: volver a cotizar o cambiar de proveedor
-      // Se quitan las ya revisadas (gerencia marcó "revisado" o confirmó el precio después del alza)
-      const [alzas] = await sequelize.query(`SELECT r.id, r.registro_id, r.antes, r.despues, r.motivo, r."createdAt", p.codigo, p.nombre FROM registro_cambios r
-        JOIN productos p ON p.id = r.registro_id WHERE r.tabla = 'productos' AND r.campo = 'alza' AND r."createdAt" >= NOW() - INTERVAL '7 days'
-        AND NOT EXISTS (SELECT 1 FROM registro_cambios x WHERE x.tabla = 'productos' AND x.registro_id = r.registro_id AND x.campo IN ('alza_revisada', 'confirmado') AND x."createdAt" > r."createdAt")
-        ORDER BY r."createdAt" DESC LIMIT 30`);
-      for (const a of alzas) {
-        tareas.push({ tipo: "alza", urgencia: 2, texto: `Alza de precio: ${a.nombre}`, detalle: `${a.motivo} · antes $${Math.round(a.antes).toLocaleString("es-CL")}, ahora $${Math.round(a.despues).toLocaleString("es-CL")}`,
-          vista: "catalogo", producto_id: a.registro_id, codigo: a.codigo, boton: "Revisar precio" });
+      // Precios por revisar (alzas, bajas fuertes, dudosos, primeros precios y productos nuevos de facturas): una sola tarea
+      const cola = await require("../services/revisionPrecios").preciosPorRevisar().catch(() => ({ items: [] }));
+      if (cola.items.length) {
+        tareas.push({ tipo: "alza", urgencia: 2, texto: `${cola.items.length} precio(s) por revisar${cola.pendientes ? ` · ${cola.pendientes} en pendiente` : ""}`,
+          detalle: cola.items.slice(0, 3).map((x) => `${x.nombre} (${x.tipo}${x.pct != null ? ` ${x.pct > 0 ? "+" : ""}${x.pct}%` : ""})`).join(" · ") + (cola.items.length > 3 ? ` y ${cola.items.length - 3} más` : ""),
+          vista: "catalogo", precios: true, boton: "Revisar lista" });
       }
       // Control: pasos deshechos y facturas quitadas en los últimos 7 días
       const [correcciones] = await sequelize.query(`SELECT h.venta_id, h.tipo, h.texto, h.motivo, h.por, h."createdAt", v.numero FROM historial_venta h
@@ -323,7 +321,8 @@ const getDashboard = handler(async (req, res) => {
       const r = resp.get(v.id);
       if (!r) continue;
       if (operativo && r.faltan.length) tareas.push({ tipo: "respaldo", urgencia: 2, texto: `Subir ${r.faltan.join(", ")} de ${v.numero}`, detalle: `${v.cliente_nombre || ""} · ${v.etapa === "entregada" ? `entregada el ${v.entrega_fecha ? new Date(`${v.entrega_fecha}T12:00:00`).toLocaleDateString("es-CL") : "—"}` : "despachada"} · ${r.forma_texto}`, vista: "ventas", id: v.id, boton: "Subir" });
-      if (admin && r.apta_factoring.length) tareas.push({ tipo: "factoring", urgencia: 2, texto: `${v.numero}: factura ${r.apta_factoring.join(", ")} apta para factoring`, detalle: `${v.cliente_nombre || ""} · por cobrar $${n(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado)).toLocaleString("es-CL")} · cedible firmada`, vista: "cobranza", boton: "Ver cobranza" });
+      // Factoring: se decide a mano en la ficha de la venta (Finanzas), no sale como pendiente
+      if (false && admin && r.apta_factoring.length) tareas.push({ tipo: "factoring", urgencia: 2, texto: `${v.numero}: factura ${r.apta_factoring.join(", ")} apta para factoring`, detalle: `${v.cliente_nombre || ""} · por cobrar $${n(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado)).toLocaleString("es-CL")} · cedible firmada`, vista: "cobranza", boton: "Ver cobranza" });
     }
   }
   if (operativo && !ligero) {
@@ -340,7 +339,7 @@ const getDashboard = handler(async (req, res) => {
   if (gerente && (!area || area === "finanzas" || area === "operativo" || area === "comercial")) {
     const Solicitud = require("../models/SolicitudGerencia");
     const sols = await Solicitud.findAll({ where: { estado: "pendiente" }, order: [["id", "ASC"]], limit: 30 });
-    for (const x of sols) tareas.push({ tipo: "solicitud", urgencia: 0, texto: `Solicitud: ${require("./solicitudesController").ACCIONES[x.accion] || x.accion}${x.referencia ? ` · ${x.referencia}` : ""}`, detalle: `${x.solicitado_por || ""} · ${x.motivo}`, vista: x.orden_id && !x.venta_id ? "compras" : "ventas", id: x.orden_id && !x.venta_id ? x.orden_id : x.venta_id, boton: "Revisar", solicitud_id: x.id });
+    for (const x of sols) tareas.push({ tipo: "solicitud", urgencia: 0, texto: `Solicitud: ${require("./solicitudesController").ACCIONES[x.accion] || x.accion}${x.referencia ? ` · ${x.referencia}` : ""}`, detalle: `${x.solicitado_por || ""} · ${x.motivo}`, vista: x.orden_id && !x.venta_id ? "compras" : "ventas", id: x.orden_id && !x.venta_id ? x.orden_id : x.venta_id, boton: x.venta_id ? "Revisar en la venta" : "Revisar", solicitud_id: x.id });
     const pagadasEntregadas = await Venta.findAll({ where: { estado: "emitida", etapa: "entregada", estado_pago: "pagada", estado_factura: "facturada", cierre_gerencia: null }, limit: 100 });
     if (pagadasEntregadas.length) tareas.push({ tipo: "revisar", urgencia: 2, texto: `${pagadasEntregadas.length} venta(s) completada(s) por revisar (cierre de gerencia)`, detalle: pagadasEntregadas.slice(0, 6).map((v) => `${v.numero} ${v.cliente_nombre || ""}`).join(" · "), vista: "ventas", id: pagadasEntregadas.length === 1 ? pagadasEntregadas[0].id : null, boton: "Revisar" });
   }
@@ -562,4 +561,38 @@ const getReportes = handler(async (req, res) => {
   });
 });
 
-module.exports = { getDashboard, getReportes };
+// GET /api/dashboard/periodo?desde=&hasta= — números del Inicio de Finanzas según el período elegido:
+// margen de las ventas, caja (cobros − pagos), ventas sin órdenes y bodega (inventario de materiales)
+const getPeriodo = async (req, res, next) => {
+  try {
+    const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || "") ? x : null);
+    const hasta = iso(req.query.hasta) || new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+    const desde = iso(req.query.desde) || `${hasta.slice(0, 4)}-01-01`;
+    const r = { desde, hasta };
+    const [[v]] = await sequelize.query(`SELECT COUNT(*)::int AS n, COALESCE(SUM(subtotal), 0)::float AS ventas, COALESCE(SUM(costo_total), 0)::float AS costo
+      FROM ventas WHERE estado <> 'anulada' AND fecha BETWEEN :desde AND :hasta`, { replacements: r });
+    const [caja] = await sequelize.query("SELECT tipo, COALESCE(SUM(monto), 0)::float AS total FROM pagos WHERE fecha BETWEEN :desde AND :hasta GROUP BY tipo", { replacements: r });
+    const [[sinOC]] = await sequelize.query(`SELECT COUNT(*)::int AS n FROM ventas v WHERE v.estado <> 'anulada' AND v.etapa IN ('registrada', 'aceptada')
+      AND NOT EXISTS (SELECT 1 FROM ordenes_compra o WHERE o.venta_id = v.id AND o.estado <> 'anulada')`);
+    const { movimientos, existencias } = require("../services/inventario");
+    const ex = await existencias(); const mov = await movimientos();
+    let entro = 0, salio = 0, sobrantes = 0;
+    for (const m of mov) {
+      const f = String(m.fecha || "").slice(0, 10);
+      if (f < desde || f > hasta) continue;
+      const val = m.cantidad * m.costo_unit;
+      if (m.tipo === "entrada") { entro += val; if (/sobra|sobrante|extra/i.test(`${m.origen || ""} ${m.detalle || ""}`)) sobrantes += val; } else if (m.tipo === "salida") salio += val;
+    }
+    const enBodega = [...ex.values()].filter((x) => x.stock > 0);
+    const quietos = enBodega.filter((x) => x.dias >= 90);
+    const cobros = caja.find((x) => x.tipo === "cobro")?.total || 0, pagos = caja.find((x) => x.tipo === "pago")?.total || 0;
+    res.json({ ok: true, data: { ...r,
+      margen: { ventas: Math.round(v.ventas), margen: Math.round(v.ventas - v.costo), pct: v.ventas ? Math.round(((v.ventas - v.costo) / v.ventas) * 1000) / 10 : 0, n: v.n },
+      caja: { cobros: Math.round(cobros), pagos: Math.round(pagos), neto: Math.round(cobros - pagos) },
+      sin_ordenes: sinOC.n,
+      bodega: { productos: enBodega.length, monto: enBodega.reduce((a, x) => a + x.valor, 0), entro: Math.round(entro), salio: Math.round(salio), sobrantes: Math.round(sobrantes),
+        quietos: quietos.length, monto_quieto: quietos.reduce((a, x) => a + x.valor, 0) } } });
+  } catch (e) { next(e); }
+};
+
+module.exports = { getDashboard, getReportes, getPeriodo };

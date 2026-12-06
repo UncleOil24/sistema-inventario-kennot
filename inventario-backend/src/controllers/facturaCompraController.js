@@ -56,6 +56,7 @@ async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cant
   // Sin confirmación no se aplica (queda el aviso en REVISAR); confirmado, se aplica y queda anotado quién y por qué.
   const raro = antes > 0 && (precio < antes * 0.4 || precio > antes * 2.5);
   if (raro && !confirmado) {
+    await registrar({ usuario, tabla: "productos", registro_id: p.id, campo: "precio_dudoso", antes: String(antes), despues: String(Math.round(precio)), motivo: `Precio dudoso (no aplicado) en ${documento || "factura"} de ${proveedor}` }, t);
     const aviso = `⚠ PRECIO DUDOSO ${pesos(precio)} en ${documento || "factura"} ${proveedor} (actual ${pesos(antes)}): no se aplicó`;
     await p.update({ revisar: [aviso, p.revisar].filter(Boolean).join(" | ").slice(0, 1000) }, { transaction: t });
     return { antes, despues: antes, alza: null, dudoso: { codigo: p.codigo, nombre: p.nombre, antes, precio: Math.round(precio), proveedor } };
@@ -74,6 +75,13 @@ async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cant
     const aviso = `ALZA ${pct}% ${proveedor} ${documento || ""} (${pesos(precio)} vs ${pesos(antes)})`.replace(/\s+/g, " ");
     await p.update({ revisar: [aviso, p.revisar].filter(Boolean).join(" | ").slice(0, 1000) }, { transaction: t });
     await registrar({ usuario, tabla: "productos", registro_id: p.id, campo: "alza", antes: String(antes), despues: String(Math.round(precio)), motivo: `Alza ${pct}% en ${documento || "factura"} de ${proveedor}` }, t);
+  }
+  // Toda carga de precio desde factura queda para revisión de gerencia: baja fuerte (posible error de unidad) o primer precio
+  if (!alza && antes > 0 && precio < antes * 0.7) {
+    const pct = Math.round((1 - precio / antes) * 100);
+    await registrar({ usuario, tabla: "productos", registro_id: p.id, campo: "baja", antes: String(antes), despues: String(Math.round(precio)), motivo: `Baja ${pct}% en ${documento || "factura"} de ${proveedor}` }, t);
+  } else if (!alza && !(antes > 0)) {
+    await registrar({ usuario, tabla: "productos", registro_id: p.id, campo: "precio_nuevo", antes: "0", despues: String(Math.round(precio)), motivo: `Primer precio en ${documento || "factura"} de ${proveedor}` }, t);
   }
   return { antes, despues: Number(p.precio_compra) || 0, alza };
 }

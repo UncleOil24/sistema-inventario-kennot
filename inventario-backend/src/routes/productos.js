@@ -14,6 +14,8 @@ router.get("/exportar/consolidado", catalogoPrecios, c.exportarConsolidado);
 router.get("/exportar/planilla", soloAdmin, c.exportarPlanilla);
 router.get("/repetidos", soloAdmin, c.getRepetidos);
 router.get("/revisar-unidades", soloAdmin, c.getRevisarUnidades);
+router.get("/precios-por-revisar", soloAdmin, c.preciosPorRevisarCtrl);
+router.post("/revisar-precios", soloAdmin, c.revisarPrecios);
 router.get("/:id", c.getProducto);
 router.post("/", c.crearProducto);
 router.put("/:id", soloAdmin, c.actualizarProducto); // editar el catálogo: solo gerencia
@@ -27,5 +29,6 @@ router.post("/:id/precios", soloAdmin, c.agregarPrecio); // precio a mano: solo 
 router.post("/:id/confirmar", soloAdmin, c.confirmarPrecio);
 router.post("/:id/desconfirmar", soloAdmin, c.desconfirmarPrecio);
 router.post("/:id/alza-revisada", soloAdmin, c.alzaRevisada);
+router.post("/:id/precio-pendiente", soloAdmin, c.precioPendiente);
 
 module.exports = router;

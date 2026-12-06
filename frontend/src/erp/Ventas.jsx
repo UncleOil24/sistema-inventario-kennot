@@ -1,3 +1,4 @@
+import FichaFinanzas from "./FichaFinanzas";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes, GastoVenta, conAvisoDuplicado } from "./ui";
 import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo, estadoCompras , ultimosMeses } from "./lib";
@@ -40,7 +41,7 @@ const FILTROS_MODO = {
 };
 
 // modo: comercial (registra ventas, sin costos) | operativo (ventas por ejecutar: aceptar, comprar, confirmar) | finanzas (cobros y márgenes)
-export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo = "comercial", clientes, abrirVentaId, onAbierta, irACompra, filtroInicial }) {
+export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo = "comercial", clientes, abrirVentaId, onAbierta, irACompra, filtroInicial, irA }) {
   const verCompras = puedeOperar && modo !== "comercial";
   const verCobros = esAdmin && modo === "finanzas";
   const [ventas, setVentas] = useState([]);
@@ -80,10 +81,14 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
     try { const v = await api(`/ventas/${id}`); if (abierta.current === id) setDetalle(v); } catch (e) { notify(e.message, "danger"); }
   }, [notify]);
 
+  // Finanzas y Control (gerencia): cada venta se abre en su ficha de finanzas (números, cobro, compras, solicitudes)
+  const [ficha, setFicha] = useState(null);
+  const conFicha = modo === "finanzas" && esAdmin;
+  const abrir = useCallback((id) => (conFicha ? setFicha(id) : verDetalle(id)), [conFicha, verDetalle]);
   // Permite abrir una venta desde otra vista (tareas de Inicio, Cotizaciones...)
   useEffect(() => {
-    if (abrirVentaId) { verDetalle(abrirVentaId); onAbierta?.(); }
-  }, [abrirVentaId, verDetalle, onAbierta]);
+    if (abrirVentaId) { abrir(abrirVentaId); onAbierta?.(); }
+  }, [abrirVentaId, abrir, onAbierta]);
 
   const activas = ventas.filter((v) => v.estado !== "anulada");
   const porCobrar = activas.reduce((s, v) => s + Number(v.total) - Number(v.monto_pagado), 0);
@@ -150,7 +155,8 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                 return (
                   <tr key={v.id} className={v.estado === "anulada" ? "fila-anulada" : ""}>
                     <td className="td-titulo"><div className="venta-titulo" style={{ fontSize: 14 }}><span className={v.estado === "anulada" ? "tachado" : ""}>{v.numero} · {v.cliente_nombre || "Sin cliente"}</span></div>
-                      <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div></td>
+                      <div className="venta-sub" style={{ paddingLeft: 0 }}>{fecha(v.fecha)} · {v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.documento ? ` · factura ${v.documento}` : ""}</div>
+                      {modo === "finanzas" && v.estado !== "anulada" && <TiemposVenta v={v} />}</td>
                     <td className="mini">{v.orden_compra_cliente || (v.oc_pendiente ? <span className="estado estado-warn">OC pendiente</span> : "—")}{v.id_solicitud && <div className="id-solicitud">ID {v.id_solicitud}</div>}</td>
                     <td>{v.estado === "anulada" ? <Estado valor="anulada" /> : <EstadoVenta v={v} />}</td>
                     <td className="price-cell">{fmt(v.total)}</td>
@@ -162,6 +168,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
                     <td><div style={{ display: "flex", gap: 4, flexWrap: "nowrap" }}>
                       {(() => { // Despachada o entregada y facturada: el proceso terminó (solo falta el pago) → "Ver detalle"
                         const hacer = v.estado !== "anulada" && !v.respaldo?.completada && !(["despachada", "entregada"].includes(v.etapa) && v.estado_factura === "facturada");
+                        if (conFicha) return <button className={`btn btn-sm ${hacer ? "btn-gestionar" : "btn-ghost"}`} onClick={() => abrir(v.id)} title="Números, cobro, factoring, gastos, compras y solicitudes de la venta">Ejecutar y revisar detalles</button>;
                         return <button className={`btn btn-sm ${hacer ? "btn-gestionar" : "btn-ghost"}`} onClick={() => verDetalle(v.id)}>{hacer ? "Gestionar" : "Ver detalle"}</button>; })()}
                     </div></td>
                   </tr>
@@ -172,6 +179,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
       </div>
 
       {nueva && <NuevaVenta clientes={clientes} notify={notify} onClose={() => setNueva(false)} onCreada={(v) => { setNueva(false); cargar(); verDetalle(v.id); }} />}
+      {ficha && <FichaFinanzas ventaId={ficha} notify={notify} irA={irA} onCambio={cargar} onClose={() => setFicha(null)} verCompleto={() => { const id = ficha; setFicha(null); verDetalle(id); }} />}
       {detalle && <DetalleVenta venta={detalle} modo={modo} esAdmin={esAdmin} verCompras={verCompras} verCobros={verCobros} puedeOperar={puedeOperar} puedeVender={puedeVender} notify={notify} irACompra={irACompra} onClose={() => { abierta.current = null; setDetalle(null); }} onCambio={() => { cargar(); verDetalle(detalle.id, { refrescar: true }); }} />}
     </>
   );
@@ -516,6 +524,17 @@ function DetalleVenta({ venta, modo, esAdmin, verCompras, verCobros, puedeOperar
 }
 
 // Agregar un gasto (flete, combustible, comisión) asociado a la venta
+// Fechas de la venta en la lista de Finanzas: venta → entrega → pago, y cuántos días lleva (o tomó) el pedido
+function TiemposVenta({ v }) {
+  const hoy = new Date().toLocaleDateString("sv-SE");
+  const pagada = v.estado_pago === "pagada";
+  const fin = pagada ? (v.fecha_pago || v.updatedAt || hoy) : hoy;
+  const dias = Math.max(0, Math.round((new Date(String(fin).slice(0, 10) + "T12:00:00") - new Date(String(v.fecha).slice(0, 10) + "T12:00:00")) / 864e5));
+  return <div className="mini" style={{ color: "var(--text3)" }}>
+    {v.despacho_fecha ? `salió ${fecha(v.despacho_fecha)} · ` : ""}{v.entrega_fecha ? `entregada ${fecha(v.entrega_fecha)} · ` : ""}{pagada && v.fecha_pago ? `pagada ${fecha(v.fecha_pago)} · ` : ""}
+    <b>{pagada ? `${dias} día(s) de la venta al pago` : `lleva ${dias} día(s)`}</b></div>;
+}
+
 function GastoRapido({ ventaId, notify, onCreado }) {
   const [form, setForm] = useState({ tipo: "flete", monto: "", descripcion: "" });
   const [enviando, setEnviando] = useState(false);

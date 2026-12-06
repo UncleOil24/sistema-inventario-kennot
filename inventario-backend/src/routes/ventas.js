@@ -13,6 +13,7 @@ router.post("/agrupar/excel", operativo, c.agruparExcel);
 router.post("/agrupar/ordenes", operativo, c.agruparOrdenes);
 router.get("/revision-documentos", c.revisionDocumentos);
 router.get("/libro-documentos", c.libroDocumentos);
+router.get("/resumen-periodo", soloAdmin, c.resumenPeriodo);
 router.get("/:id", c.getVenta);
 router.post("/", comercial, c.crearVenta);
 router.post("/desde-cotizacion/:id", comercial, c.ventaDesdeCotizacion);
@@ -23,7 +24,8 @@ router.post("/:id/a-inventario", soloAdmin, c.aInventario);
 router.get("/:id/libres", c.libresVenta);
 router.post("/:id/sobra-a-bodega", soloAdmin, c.sobraABodega);
 router.post("/:id/conectar-libre", operativo, c.conectarLibre);
-router.post("/:id/cobros", soloAdmin, c.registrarCobro); // cobros: Finanzas
+router.post("/:id/cobros", soloAdmin, c.registrarCobro);
+router.get("/:id/finanzas", soloAdmin, c.fichaFinanzasVenta); // cobros: Finanzas
 // Qué comprar y a quién: lo gestiona Operativo
 router.get("/:id/cuadro-compra", operativo, c.getCuadroCompra);
 router.get("/:id/interna-simple", c.internaSimple);

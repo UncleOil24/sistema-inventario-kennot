@@ -474,7 +474,39 @@ const corregirUnidades = handler(async (req, res) => {
   res.json({ ok: true, data: { cambiados: n } });
 });
 
-module.exports = { alzaRevisada,
+// GET /api/productos/precios-por-revisar — cola de gerencia (alzas, bajas, dudosos, primeros precios, productos nuevos)
+const preciosPorRevisarCtrl = handler(async (req, res) => {
+  res.json({ ok: true, data: await require("../services/revisionPrecios").preciosPorRevisar({ desde: req.query.desde }) });
+});
+
+// POST /api/productos/revisar-precios { ids: [producto_id], nota } — marca revisados varios de una vez.
+// Los que están en "pendiente" no se marcan en lote: hay que sacarlos de pendiente primero.
+const revisarPrecios = handler(async (req, res) => {
+  const ids = [...new Set((req.body?.ids || []).map(Number).filter(Boolean))];
+  if (!ids.length) throw new ErrorNegocio("Marca al menos un producto");
+  const { preciosPorRevisar } = require("../services/revisionPrecios");
+  const cola = await preciosPorRevisar();
+  const pend = new Set(cola.items.filter((x) => x.pendiente).map((x) => x.producto_id));
+  const ok = ids.filter((id) => !pend.has(id));
+  const usuario = firma(req);
+  await sequelize.transaction(async (t) => {
+    for (const id of ok) await registrar({ usuario, tabla: "productos", registro_id: id, campo: "alza_revisada", despues: "revisada", motivo: String(req.body?.nota || "Precio revisado").slice(0, 200) }, t);
+  });
+  res.json({ ok: true, data: { revisados: ok.length, omitidos_pendientes: ids.length - ok.length } });
+});
+
+// POST /api/productos/:id/precio-pendiente { nota, quitar } — dejar para revisar con tiempo (o sacarlo de pendiente)
+const precioPendiente = handler(async (req, res) => {
+  const p = await Producto.findByPk(req.params.id);
+  if (!p) throw new ErrorNegocio("Producto no encontrado", 404);
+  const quitar = !!req.body?.quitar;
+  const nota = String(req.body?.nota || "").trim();
+  if (!quitar && !nota) throw new ErrorNegocio("Escribe qué hay que revisar (queda guardado)");
+  await registrar({ usuario: firma(req), tabla: "productos", registro_id: p.id, campo: quitar ? "precio_pendiente_quitado" : "precio_pendiente", despues: quitar ? "quitado" : "pendiente", motivo: (nota || "Se quita de pendiente").slice(0, 250) });
+  res.json({ ok: true, data: { id: p.id, pendiente: !quitar } });
+});
+
+module.exports = { preciosPorRevisarCtrl, revisarPrecios, precioPendiente, alzaRevisada,
   getLlenados,
   getSimilares, fusionar, getUnidades, getRepetidos, getRevisarUnidades, corregirUnidades,
   limiteAntiguo,

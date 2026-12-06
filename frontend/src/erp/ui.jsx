@@ -151,9 +151,9 @@ export function Totales({ subtotal, iva, total }) {
 }
 
 // Lista de pagos/cobros + formulario para registrar uno nuevo
-export function PagosPanel({ doc, tipo, onRegistrar, onEliminar }) {
+export function PagosPanel({ doc, tipo, onRegistrar, onEliminar, medioInicial }) {
   const saldo = Number(doc.total) - Number(doc.monto_pagado);
-  const [form, setForm] = useState({ monto: Math.round(saldo), fecha: hoyISO(), medio: "transferencia", nota: "", factoring_entidad: "", factoring_comision: "" });
+  const [form, setForm] = useState({ monto: Math.round(saldo), fecha: hoyISO(), medio: medioInicial || "transferencia", nota: "", factoring_entidad: "", factoring_comision: "" });
   const [enviando, setEnviando] = useState(false);
   const verbo = tipo === "cobro" ? "cobro" : "pago";
 
