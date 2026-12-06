@@ -598,6 +598,9 @@ const styles = `
   .material-lineas table { width: 100%; }
   .material-lineas td, .material-lineas th { padding: 4px 6px; }
   .fila-destacada td { background: rgba(49,151,149,.18) !important; transition: background .4s; }
+  .chip-dividida { margin-top: 6px; padding: 6px 8px; border: 1px solid #8e6bbf; border-radius: 6px; background: rgba(142,107,191,.10); color: #6b4a99; font-weight: 600; font-size: 12px; }
+  .chip-dividida .mini { font-weight: 400; color: inherit; margin-top: 2px; }
+  tr.fila-dividida td:first-child { box-shadow: inset 4px 0 0 #8e6bbf; }
   .buscador-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .buscador-docs input { flex: 1 1 260px; min-width: 0; }
   .buscador-docs select { flex: 0 1 180px; }
