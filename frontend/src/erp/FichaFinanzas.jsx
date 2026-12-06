@@ -1,0 +1,132 @@
+// Finanzas y Control · ficha de una venta para gerencia: en qué está (igual que en Comercial y Operativo),
+// los números (vendido, comprado, gastos, utilidad real o estimada), el cobro (factoring incluido), las compras
+// con sus avisos, las solicitudes de las otras áreas y los documentos pendientes. Sin productos ni pasos de entrega.
+import { useState, useEffect, useCallback } from "react";
+import { api, fmt, fecha, TIPOS_GASTO } from "./lib";
+import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado } from "./ui";
+
+const ETAPA = { registrada: "Nueva", aceptada: "En compra", lista: "Material listo", despachada: "Despachada", entregada: "Entregada" };
+
+export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verCompleto, irA }) {
+  const [d, setD] = useState(null);
+  const [cobrar, setCobrar] = useState(null); // null | "transferencia" | "factoring"
+  const [gasto, setGasto] = useState({ tipo: "flete", monto: "", descripcion: "" });
+  const [enviando, setEnviando] = useState(false);
+  const [nota, setNota] = useState("");
+  const cargar = useCallback(async () => {
+    try { setD(await api(`/ventas/${ventaId}/finanzas`)); } catch (e) { notify(e.message, "danger"); }
+  }, [ventaId, notify]);
+  useEffect(() => { cargar(); }, [cargar]);
+  const hecho = async (fn, ok) => {
+    setEnviando(true);
+    try { await fn(); notify(ok); await cargar(); onCambio?.(); } catch (e) { if (!e.cancelado) notify(e.message, "danger"); } finally { setEnviando(false); }
+  };
+  const agregarGasto = () => hecho(async () => {
+    const r = await conAvisoDuplicado((okDup) => api("/gastos", { method: "POST", body: { ...gasto, monto: Number(gasto.monto), venta_id: ventaId, confirmar_duplicado: okDup } }));
+    if (!r) throw Object.assign(new Error("Cancelado"), { cancelado: true });
+    setGasto({ tipo: "flete", monto: "", descripcion: "" });
+  }, "✓ Gasto agregado").catch(() => {});
+
+  if (!d) return <Modal titulo="// Venta" onClose={onClose} ancho={1000}><Cargando /></Modal>;
+  const { venta: v, valores: x, fechas: f } = d;
+  const pendientes = d.solicitudes.filter((s) => s.estado === "pendiente");
+  const resueltas = d.solicitudes.filter((s) => s.estado !== "pendiente").slice(0, 5);
+  const avisos = [...d.avisos, ...d.avisos_compras.map((a) => ({ nivel: "warn", texto: a.texto, orden_id: a.orden_id })), ...d.avisos_gastos.map((a) => ({ nivel: "warn", texto: a.texto }))];
+  const est = x.estimado;
+  const pasos = [["Venta", f.venta], ["Factura", f.factura], ["Salida", f.salida], ["Entrega", f.entrega], ["Pago", f.pago]];
+
+  return (
+    <Modal titulo={`// ${v.numero} · ${v.cliente || "Sin cliente"}`} onClose={onClose} ancho={1000}
+      footer={<>
+        <button className="btn btn-ghost" onClick={verCompleto} title="La ficha completa de la venta (productos, pasos y documentos de entrega)">Ver detalle completo</button>
+        <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
+      </>}>
+      <div className="ff-cabecera">
+        <span className="mini">{v.empresa === "tactics" ? "Tactics" : "Kenott"}{v.orden_compra_cliente ? ` · OC ${v.orden_compra_cliente}` : ""}{v.id_solicitud ? ` · ID ${v.id_solicitud}` : ""}</span>
+        <div className={`ff-estado ${v.estado === "anulada" ? "anulada" : ""}`}>📍 {d.en_que_esta}</div>
+      </div>
+
+      {avisos.length > 0 && <div className="ff-avisos">{avisos.map((a, k) => (
+        <div key={k} className={`ff-aviso ${a.nivel}`}>{a.nivel === "danger" ? "⛔" : a.nivel === "info" ? "ℹ" : "⚠"} {a.texto}
+          {a.orden_id && irA && <button className="link mini" onClick={() => irA("compras", a.orden_id)}> ver compra →</button>}</div>))}</div>}
+
+      {/* Números de la venta: grandes */}
+      <div className={`ff-valores ${est ? "estimado" : ""}`}>
+        <div><span>Vendido (neto)</span><b>{fmt(x.vendido)}</b></div>
+        <div><span>{est ? "Costo estimado" : "Comprado"}</span><b>{fmt(x.costo)}</b>
+          <em>{est ? `comprado ${fmt(x.comprado)} · pedido ${fmt(x.pedido)} · falta ${fmt(x.falta)}` : `costo cotizado ${fmt(x.costo_cotizado)}`}{x.inventario ? ` · bodega ${fmt(x.inventario)}` : ""}</em></div>
+        <div><span>Gastos</span><b>{fmt(x.gastos)}</b><em>{x.n_gastos} registrado(s)</em></div>
+        <div className="ff-utilidad"><span>{est ? "Utilidad estimada" : "Utilidad real"}</span><b style={{ color: x.utilidad >= 0 ? "var(--success)" : "var(--danger)" }}>{fmt(x.utilidad)}</b><em>{String(x.pct).replace(".", ",")}% del neto</em></div>
+      </div>
+      {est && <div className="mini ff-nota-est">⏳ En ejecución: el costo y la utilidad son <b>estimados</b> (lo comprado + lo pedido + lo que falta comprar según lo cotizado). Se vuelven reales cuando llega todo.</div>}
+
+      {/* Tiempos */}
+      <div className="ff-fechas">
+        {pasos.map(([t, fe]) => <div key={t} className={fe ? "ok" : ""}><span>{t}</span><b>{fe ? fecha(fe) : "—"}</b></div>)}
+        <div className="ff-dias"><span>{d.dias.terminada ? "Ejecución" : "Lleva"}</span><b>{d.dias.ejecucion ?? 0} día(s)</b><em>{d.dias.terminada ? "de la venta al pago" : "desde la venta"}</em></div>
+      </div>
+
+      {/* Cobro */}
+      <div className="panel ff-cobro">
+        <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+          <span>💰 Cobro · saldo <b style={{ color: v.saldo > 0 ? "var(--danger)" : "var(--success)" }}>{fmt(v.saldo)}</b>
+            <span className="mini"> de {fmt(v.total - v.nc_total)}{f.vence && v.saldo > 0 ? ` · vence ${fecha(f.vence)}${d.dias.vence_en != null ? (d.dias.vence_en < 0 ? ` (vencido hace ${-d.dias.vence_en} días)` : ` (en ${d.dias.vence_en} días)`) : ""}` : ""}</span></span>
+          {v.saldo > 0.5 && v.estado !== "anulada" && <span style={{ display: "flex", gap: 6 }}>
+            <button className="btn btn-primary btn-sm" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setCobrar(cobrar === "factoring" ? null : "factoring")} title="Ceder la factura: la comisión queda como gasto financiero de la venta">🏦 Ceder a factoring</button>
+          </span>}
+        </div>
+        {cobrar === "factoring" && <div className="mini" style={{ marginBottom: 6 }}>{d.apta_factoring.length ? `✓ Factura ${d.apta_factoring.join(", ")} apta (cedible firmada).` : "⚠ Aún no hay cedible firmada: revisa que el factoring la acepte."} La comisión se registra como gasto financiero y baja la utilidad real.</div>}
+        {cobrar ? <PagosPanel key={cobrar + v.monto_pagado} doc={{ total: v.total - v.nc_total, monto_pagado: v.monto_pagado, pagos: d.cobros }} tipo="cobro" medioInicial={cobrar}
+          onRegistrar={(body) => hecho(() => api(`/ventas/${v.id}/cobros`, { method: "POST", body }), body.medio === "factoring" ? "✓ Factoring registrado (comisión como gasto)" : "✓ Cobro registrado").then(() => setCobrar(null))}
+          onEliminar={async (p) => (await confirmar("¿Eliminar este cobro?", { titulo: "Eliminar cobro", boton: "Eliminar", peligro: true })) && hecho(() => api(`/pagos/${p.id}`, { method: "DELETE" }), "Cobro eliminado")} />
+          : d.cobros.length > 0 && <table className="table table-compacta"><tbody>{d.cobros.map((p) => <tr key={p.id}><td className="mini">{fecha(p.fecha)}</td><td className="mini">{p.medio}{p.factoring_entidad ? ` ${p.factoring_entidad}` : ""}{Number(p.factoring_comision) > 0 ? ` · comisión ${fmt(p.factoring_comision)}` : ""}</td><td className="price-cell">{fmt(p.monto)}</td><td className="mini">{p.registrado_por || ""}</td></tr>)}</tbody></table>}
+      </div>
+
+      {/* Solicitudes de Comercial y Operativo */}
+      {(pendientes.length > 0 || resueltas.length > 0) && <div className="panel">
+        <div className="panel-titulo">📨 Solicitudes de esta venta {pendientes.length > 0 && <span className="mini" style={{ color: "var(--danger)" }}>· {pendientes.length} por resolver</span>}</div>
+        {pendientes.map((s) => <div key={s.id} className="ff-solicitud">
+          <div><b>{s.accion_texto}</b>{s.referencia ? ` · ${s.referencia}` : ""}<div className="mini">{s.solicitado_por} · {fecha(s.createdAt)} · {s.motivo}</div></div>
+          <ResolverSolicitud s={s} notify={notify} onHecho={() => { cargar(); onCambio?.(); }} /></div>)}
+        {resueltas.map((s) => <div key={s.id} className="mini ff-resuelta">{s.estado === "aprobada" ? "✓" : "✕"} {s.accion_texto}{s.referencia ? ` · ${s.referencia}` : ""} · {s.resuelto_por || ""}{s.respuesta ? ` · ${s.respuesta}` : ""}</div>)}
+      </div>}
+
+      {/* Revisión final de gerencia */}
+      {d.gerencia && <div className={`gerencia-cierre ${d.gerencia.cerrada ? "hecha" : ""}`}>
+        {d.gerencia.cerrada ? <><b>✓ Revisada y cerrada por gerencia</b> · {d.gerencia.por} · {fecha(d.gerencia.fecha)}{d.gerencia.nota ? ` · ${d.gerencia.nota}` : ""}</>
+          : <><b>Revisión de gerencia:</b> <span className="mini">la venta está completada. Revisa los números y ciérrala.</span>
+            <span style={{ display: "inline-flex", gap: 6, marginLeft: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <input className="input-sm" placeholder="Nota u observación (queda en la venta)" value={nota} onChange={(e) => setNota(e.target.value)} style={{ minWidth: 240 }} />
+              <button className="btn btn-success btn-sm" disabled={enviando} onClick={() => hecho(() => api(`/ventas/${v.id}/cierre-gerencia`, { method: "POST", body: { nota } }), `✓ ${v.numero} cerrada por gerencia`)}>✓ Aprobar y cerrar</button>
+            </span></>}
+      </div>}
+
+      {/* Compras: resumen por orden */}
+      <div className="panel">
+        <div className="panel-titulo">🛒 Compras registradas <span className="mini">· {d.compras.filter((c) => c.estado !== "anulada").length} orden(es){d.avance?.lineas ? ` · ${d.avance.pct}% del material` : ""}</span></div>
+        {d.compras.length === 0 ? <div className="mini">Sin órdenes de compra{ETAPA[v.etapa] ? ` (${ETAPA[v.etapa]})` : ""}.</div> : <table className="table table-compacta">
+          <thead><tr><th>N°</th><th>Proveedor</th><th>Factura</th><th>Fecha</th><th style={{ textAlign: "right" }}>Neto</th><th>En qué está</th></tr></thead>
+          <tbody>{d.compras.map((c) => <tr key={c.id} className={`clickable ${c.estado === "anulada" ? "fila-anulada" : ""}`} title="Abrir la compra" onClick={() => irA?.("compras", c.id)}>
+            <td className="id-cell">{c.numero}</td><td>{c.proveedor || "—"}{c.destino === "inventario" ? <div className="mini">→ bodega</div> : null}</td>
+            <td className="mini">{c.documento || (c.estado === "recibida" ? <span style={{ color: "var(--warn)" }}>sin N°</span> : "—")}</td><td className="mini">{fecha(c.fecha)}</td>
+            <td className="price-cell">{fmt(c.neto)}</td><td className="mini" style={{ color: c.estado === "recibida" ? "var(--success)" : c.estado === "anulada" ? "var(--text3)" : "var(--warn)" }}>{c.estado_texto}{c.estado === "recibida" && c.estado_pago && c.estado_pago !== "pagada" ? " · por pagar" : ""}</td></tr>)}</tbody>
+        </table>}
+      </div>
+
+      {/* Gastos */}
+      <div className="panel">
+        <div className="panel-titulo">💸 Gastos de la venta <span className="mini">· {fmt(x.gastos)} neto</span></div>
+        {d.gastos.length > 0 && <table className="table table-compacta"><tbody>{d.gastos.map((g) => <tr key={g.id}>
+          <td className="mini">{fecha(g.fecha)}</td><td>{TIPOS_GASTO[g.tipo] || g.tipo}</td><td className="mini">{g.descripcion || ""}{g.proveedor ? ` · ${g.proveedor}` : ""}{!g.con_documento && <span style={{ color: "var(--warn)" }}> · sin documento</span>}</td>
+          <td className="price-cell">{fmt(g.neto)}</td></tr>)}</tbody></table>}
+        <div className="pago-form" style={{ marginTop: 6 }}>
+          <select value={gasto.tipo} onChange={(e) => setGasto({ ...gasto, tipo: e.target.value })}>{Object.entries(TIPOS_GASTO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+          <input inputMode="numeric" placeholder="Monto" value={gasto.monto ? Number(gasto.monto).toLocaleString("es-CL") : ""} onChange={(e) => setGasto({ ...gasto, monto: e.target.value.replace(/\D/g, "") })} />
+          <input placeholder="Detalle (opcional)" value={gasto.descripcion} onChange={(e) => setGasto({ ...gasto, descripcion: e.target.value })} />
+          <button className="btn btn-ghost btn-sm" disabled={enviando || !(Number(gasto.monto) > 0)} onClick={agregarGasto}>+ Agregar gasto</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

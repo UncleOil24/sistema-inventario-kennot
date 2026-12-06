@@ -1,56 +1,47 @@
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback } from "react";
 import { Estado, Cargando, motivoRechazo, ResolverSolicitud } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
-import { PreciosProducto } from "./Catalogo";
+import RevisionPrecios from "./RevisionPrecios";
 import EmbudoCotizaciones from "./Embudo";
+import ResumenVentas, { PERIODOS_INICIO } from "./ResumenVentas";
 
 const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅" };
-const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Alzas de precio"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"], ["solicitud", "Solicitudes por aprobar"], ["respuesta", "Respuestas de gerencia"], ["doc_venta", "Documentos de venta por registrar"], ["revisar", "Ventas por revisar (gerencia)"]];
+const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Precios por revisar"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"], ["solicitud", "Solicitudes por aprobar"], ["respuesta", "Respuestas de gerencia"], ["doc_venta", "Documentos de venta por registrar"], ["revisar", "Ventas por revisar (gerencia)"]];
 
 // Lista de lo que hay que hacer, lo urgente primero
-// Alzas de precio una tras otra: historial de precios del producto + «Revisada, siguiente» (o confirmar el precio)
-function RevisarAlzas({ rev, setRev, notify, onFin }) {
-  const { lista, k, hechas } = rev;
-  const t = lista[k];
-  const [enviando, setEnviando] = useState(false);
-  const [proveedores, setProveedores] = useState([]);
-  useEffect(() => { api("/proveedores").then((r) => setProveedores(r || [])).catch(() => {}); }, []);
-  // Ficha completa del producto (precio vigente, unidad) para ver el alza en contexto
-  const [prod, setProd] = useState(null);
-  useEffect(() => { if (!t) return; setProd(null); api(`/productos/${t.producto_id}`).then(setProd).catch(() => setProd({ id: t.producto_id, codigo: t.codigo, nombre: t.texto.replace(/^Alza de precio: /, "") })); }, [t]);
-  const ir = (n, extra = 0) => { if (n >= lista.length) { notify(`✓ ${hechas + extra} alza(s) revisada(s)`); onFin(); } else setRev({ lista, k: n, hechas: hechas + extra }); };
-  const marcar = async () => {
-    setEnviando(true);
-    try { await api(`/productos/${t.producto_id}/alza-revisada`, { method: "POST", body: { motivo: t.detalle } }); ir(k + 1, 1); }
-    catch (e) { notify(e.message, "danger"); } finally { setEnviando(false); }
-  };
-  if (!t || !prod || prod.id !== t.producto_id) return null;
-  return <PreciosProducto key={t.producto_id + "-" + k} producto={prod} puedeConfirmar proveedores={proveedores}
-    notify={notify} onClose={() => (hechas ? onFin() : setRev(null))} onCambio={() => {}}
-    aviso={<div className="aviso" style={{ marginBottom: 8 }}><strong>📈 Alza {lista.length > 1 ? `${k + 1} de ${lista.length}` : ""}:</strong> {t.detalle}
-      <div className="mini">Revisa el historial: si el precio nuevo está bien, márcala revisada (o confírmalo); si no, cotiza con otro proveedor.</div></div>}
-    pie={<>
-      {k > 0 && <button className="btn btn-ghost" disabled={enviando} onClick={() => ir(k - 1)}>← Anterior</button>}
-      {lista.length > 1 && <button className="btn btn-ghost" disabled={enviando} onClick={() => ir(k + 1)}>Saltar →</button>}
-      <button className="btn btn-primary" disabled={enviando} onClick={marcar}>{k + 1 < lista.length ? "✓ Revisada, siguiente" : "✓ Revisada"}</button>
-    </>} />;
-}
-
 function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
-  const [todas, setTodas] = useState(false);
   const [tipo, setTipo] = useState(null); // filtro por chip de resumen
+  const [abiertos, setAbiertos] = useState(new Set()); // tipos desplegados ("y N más")
+  const [precios, setPrecios] = useState(false);
   const urgentes = tareas.filter((t) => t.urgencia === 0).length;
   const filtradas = tipo ? tareas.filter((t) => t.tipo === tipo) : tareas;
-  const visibles = todas || tipo ? filtradas : filtradas.slice(0, 8);
   const chips = GRUPOS.filter(([g]) => tareas.some((t) => t.tipo === g));
-  // Revisión de alzas de precio: una o todas en orden, sin salir del Inicio
-  const alzas = tareas.filter((t) => t.tipo === "alza" && t.producto_id);
-  const [revision, setRevision] = useState(null); // { lista, k, hechas }
-  const revisar = (lista, k = 0) => setRevision({ lista, k, hechas: 0 });
+  // Compacto: de cada tipo se ven 3; el resto se despliega con «y N más». Así se ven todos los tipos sin bajar.
+  const POR_TIPO = 3;
+  const orden = [];
+  const porTipo = new Map();
+  for (const t of filtradas) { if (!porTipo.has(t.tipo)) { porTipo.set(t.tipo, []); orden.push(t.tipo); } porTipo.get(t.tipo).push(t); }
+  const fila = (t, k) => (
+    <div key={`${t.tipo}-${k}`} className={`tarea ${t.urgencia === 0 ? "urgente" : ""}`}>
+      <span className="tarea-icono">{ICONOS[t.tipo] || "•"}</span>
+      <div className="tarea-texto">
+        <div>{t.texto}</div>
+        {t.detalle && <div className="mini">{t.detalle}</div>}
+        {t.extra?.length > 0 && <div className="mini" style={{ color: "var(--accent)" }}>También: {t.extra.join(" · ")}</div>}
+      </div>
+      {t.monto_label && <div className={`tarea-monto ${t.monto ? "" : "sin"}`}>{t.monto ? fmt(t.monto) : "monto no informado"}</div>}
+      <div className="tarea-acciones">
+        {t.descartar && onDescartar && <button className="btn btn-ghost btn-sm" title="No se va a postular: sale de la lista" onClick={() => onDescartar(t)}>Descartar</button>}
+        {t.tipo === "solicitud" && t.solicitud_id && t.boton !== "Revisar en la venta" && <ResolverSolicitud s={{ id: t.solicitud_id, accion_texto: t.texto.replace(/^Solicitud: /, ""), motivo: t.detalle, solicitado_por: "" }} notify={notify} onHecho={onCambio} />}
+        {t.precios ? <button className="btn btn-primary btn-sm" onClick={() => setPrecios(true)}>{t.boton || "Revisar lista"} →</button>
+          : <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>}
+      </div>
+    </div>
+  );
   return (
     <div className="panel que-hacer">
-      {revision && <RevisarAlzas rev={revision} setRev={setRevision} notify={notify} onFin={() => { setRevision(null); onCambio?.(); }} />}
+      {precios && <RevisionPrecios notify={notify} onClose={() => { setPrecios(false); onCambio?.(); }} />}
       <div className="panel-titulo" style={{ fontSize: 14 }}>
         Pendientes de hoy
         <span className="mini">{tareas.length === 0 ? "" : `${tareas.length} pendiente(s)${urgentes ? ` · ${urgentes} urgente(s)` : ""}`}</span>
@@ -59,28 +50,17 @@ function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
         <button className={`chip ${!tipo ? "activo" : ""}`} onClick={() => setTipo(null)}>Todo<span className="filtro-n">{tareas.length}</span></button>
         {chips.map(([g, n]) => <button key={g} className={`chip ${tipo === g ? "activo" : ""}`} onClick={() => setTipo(tipo === g ? null : g)}>{ICONOS[g]} {n}<span className="filtro-n">{tareas.filter((t) => t.tipo === g).length}</span></button>)}
       </div>}
-      {alzas.length > 1 && (tipo === "alza" || !tipo) && <div className="accion-botones" style={{ margin: "4px 0 8px" }}>
-        <button className="btn btn-primary btn-sm" onClick={() => revisar(alzas)}>📈 Revisar las {alzas.length} alzas de precio en orden</button>
-        <span className="mini">una tras otra: ves su historial de precios y marcas «revisada» o confirmas el precio</span></div>}
       {tareas.length === 0 ? <div className="tarea-vacia">✓ Todo al día. No hay nada pendiente.</div> : (
         <div className="tareas">
-          {visibles.map((t, k) => (
-            <div key={k} className={`tarea ${t.urgencia === 0 ? "urgente" : ""}`}>
-              <span className="tarea-icono">{ICONOS[t.tipo] || "•"}</span>
-              <div className="tarea-texto">
-                <div>{t.texto}</div>
-                {t.detalle && <div className="mini">{t.detalle}</div>}
-                {t.extra?.length > 0 && <div className="mini" style={{ color: "var(--accent)" }}>También: {t.extra.join(" · ")}</div>}
-              </div>
-              {t.monto_label && <div className={`tarea-monto ${t.monto ? "" : "sin"}`}>{t.monto ? fmt(t.monto) : "monto no informado"}</div>}
-              <div className="tarea-acciones">
-                {t.descartar && onDescartar && <button className="btn btn-ghost btn-sm" title="No se va a postular: sale de la lista" onClick={() => onDescartar(t)}>Descartar</button>}
-                {t.tipo === "solicitud" && t.solicitud_id && <ResolverSolicitud s={{ id: t.solicitud_id, accion_texto: t.texto.replace(/^Solicitud: /, ""), motivo: t.detalle, solicitado_por: "" }} notify={notify} onHecho={onCambio} />}
-                {t.tipo === "alza" && t.producto_id ? <button className="btn btn-ghost btn-sm" onClick={() => revisar([t])}>Revisar precio →</button> : <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>}
-              </div>
-            </div>
-          ))}
-          {!tipo && tareas.length > 8 && <button className="link" onClick={() => setTodas((v) => !v)}>{todas ? "Ver menos" : `Ver las ${tareas.length - 8} restantes`}</button>}
+          {orden.map((g) => {
+            const xs = porTipo.get(g);
+            const ver = tipo || abiertos.has(g) ? xs : xs.slice(0, POR_TIPO);
+            return <Fragment key={g}>
+              {ver.map(fila)}
+              {xs.length > POR_TIPO && !tipo && <button className="link mini tarea-mas" onClick={() => setAbiertos((s) => { const n = new Set(s); if (n.has(g)) n.delete(g); else n.add(g); return n; })}>
+                {abiertos.has(g) ? "▴ ver menos" : `y ${xs.length - POR_TIPO} más de «${(GRUPOS.find(([x]) => x === g) || [g, g])[1]}» ▾`}</button>}
+            </Fragment>;
+          })}
         </div>
       )}
     </div>
@@ -285,7 +265,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
   useEffect(() => { cargar(); }, [cargar]);
 
   if (!data) return <Cargando />;
-  const { mes_actual: m, cuentas_por_cobrar: cxc, cuentas_por_pagar: cxp, caja, catalogo, cotizaciones, por_comprar: porComprar, licitaciones: lic } = data;
+  const { mes_actual: m, cuentas_por_cobrar: cxc, cuentas_por_pagar: cxp, catalogo, cotizaciones, por_comprar: porComprar, licitaciones: lic } = data;
 
   return (
     <>
@@ -301,6 +281,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
       {esAdmin && data.desvios_costo?.length > 0 && <DesviosCosto lista={data.desvios_costo} irA={irA} />}
 
       <EmbudoCotizaciones notify={notify} irA={irA} />
+      {esAdmin && <ResumenVentas notify={notify} irA={irA} />}
 
       {depto !== "finanzas" && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 16px" }}>
         <button className="btn btn-ghost" onClick={cambiarVerMas}>{verMas ? "▲ Ocultar números y gráficos" : "▼ Ver todos los números y gráficos"}</button>
@@ -308,7 +289,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
 
       {verMas && <>
       <div className="toolbar" style={{ justifyContent: "space-between" }}>
-        <div className="dash-titulo">Resumen · {nombreMes(m.mes)}</div>
+        <div className="dash-titulo">Gráfico · ventas y compras por mes</div>
         <div style={{ display: "flex", gap: 8 }}>
           <select className="filter-select" value={meses} onChange={(e) => setMeses(Number(e.target.value))}>
             {[3, 6, 12].map((n) => <option key={n} value={n}>Últimos {n} meses</option>)}
@@ -316,12 +297,9 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
           <button className="btn btn-ghost" onClick={cargar}>↻</button>
         </div>
       </div>
-      <div className="kpis">
-        {esAdmin && <Kpi label={`Margen de ${mesLargo(m.mes)}`} valor={fmt(m.margen)} sub={`${m.margen_pct}% sobre ventas`} />}
-        {esAdmin && <Kpi label="Ventas por comprar" valor={porComprar.cantidad} sub="sin órdenes de compra" onClick={() => irA("ventas")} />}
-        {esAdmin && <Kpi label={`Caja de ${mesLargo(m.mes)}`} valor={fmt(caja.neto)} sub={`+${fmt(caja.cobros)} / −${fmt(caja.pagos)}`} />}
-        <Kpi label="Catálogo" valor={catalogo.productos.toLocaleString("es-CL")} sub={`${catalogo.sin_precio} sin precio · ${catalogo.con_aviso} por revisar · ${catalogo.antiguos} precios de +${catalogo.meses_antiguo} meses`} onClick={() => irA("catalogo")} />
-      </div>
+      {esAdmin ? <NumerosPeriodo notify={notify} irA={irA} catalogo={catalogo} /> : <div className="kpis">
+        <Kpi label="Catálogo" valor={catalogo.productos.toLocaleString("es-CL")} sub={`${catalogo.sin_precio} sin precio · ${catalogo.con_aviso} por revisar`} />
+      </div>}
 
       <div className="panel">
         <div className="panel-titulo">{esAdmin ? "Ventas vs. compras por mes (neto, sin IVA)" : "Ventas por mes (neto, sin IVA)"}</div>
@@ -330,11 +308,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
 
       <div className="dash-grid">
         {lic.nuevas > 0 && (
-          <div className="panel">
-            <div className="panel-titulo">
-              Mercado Público: nuevas <span className="mini">({lic.nuevas} sin revisar · Compra Ágil y licitaciones · se buscan cada tarde a las 18:00)</span>
-              <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => irA("licitaciones")}>Ver todas →</button>
-            </div>
+          <Plegable clave="mp" titulo="Mercado Público: nuevas" resumen={`${lic.nuevas} sin revisar`} ir={() => irA("licitaciones")}>
             <table className="table table-compacta">
               <thead><tr><th className="col-desc">Proceso</th><th>Organismo</th><th>Cierra</th><th>Monto</th></tr></thead>
               <tbody>
@@ -348,12 +322,11 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Plegable>
         )}
 
         {esAdmin && (
-          <div className="panel">
-            <div className="panel-titulo">Ventas por comprar <span className="mini">({porComprar.cantidad} sin órdenes de compra)</span></div>
+          <Plegable clave="por_comprar" titulo="Ventas por comprar" resumen={porComprar.cantidad ? `${porComprar.cantidad} sin órdenes de compra` : "✓ 0"} vacio={!porComprar.cantidad}>
             {porComprar.detalle.length === 0 ? <div className="mini">✓ Todas las ventas tienen sus órdenes de compra</div> : (
               <table className="table table-compacta">
                 <thead><tr><th>Venta</th><th>Cliente</th><th>Fecha</th><th>Neto</th></tr></thead>
@@ -366,11 +339,10 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
                 </tbody>
               </table>
             )}
-          </div>
+          </Plegable>
         )}
 
-        <div className="panel">
-          <div className="panel-titulo">Cuentas por cobrar</div>
+        <Plegable clave="cxc" titulo="Cuentas por cobrar" resumen={<>{cxc.documentos} venta(s) · <b>{fmt(cxc.total)}</b>{cxc.vencido > 0 ? <b style={{ color: "var(--danger)" }}> · vencido {fmt(cxc.vencido)}</b> : ""}</>} ir={() => irA("ventas")}>
           {cxc.detalle.length === 0 ? <div className="mini">✓ Nada pendiente de cobro</div> : (
             <table className="table table-compacta">
               <thead><tr><th>Venta</th><th>Cliente</th><th>Vence</th><th>Saldo</th></tr></thead>
@@ -386,10 +358,9 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
               </tbody>
             </table>
           )}
-        </div>
+        </Plegable>
 
-        <div className="panel">
-          <div className="panel-titulo">Productos más vendidos <span className="mini">(período)</span></div>
+        <Plegable clave="top" titulo="Productos más vendidos" resumen={`${data.top_productos.length} producto(s) · ${fmt(data.top_productos.reduce((a, p) => a + (Number(p.venta) || 0), 0))}`}>
           {data.top_productos.length === 0 ? <div className="mini">Aún no hay ventas en el período</div> : (
             <table className="table table-compacta">
               <thead><tr><th>Producto</th><th>Cant.</th><th>Venta</th>{esAdmin && <th>Margen</th>}</tr></thead>
@@ -405,10 +376,9 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
               </tbody>
             </table>
           )}
-        </div>
+        </Plegable>
 
-        <div className="panel">
-          <div className="panel-titulo">Cotizaciones <span className="mini">(período, montos netos)</span></div>
+        <Plegable clave="cot" titulo="Cotizaciones y últimas ventas" resumen={`${cotizaciones.emitidas} emitidas · ${cotizaciones.ganadas} ganadas · ${fmt(cotizaciones.monto_emitido)}`}>
           <div className="cot-kpis">
             <div><div className="stat-label">Emitidas</div><div className="stat-value">{cotizaciones.emitidas}</div><div className="mini">{fmt(cotizaciones.monto_emitido)}</div></div>
             <div><div className="stat-label">Ganadas</div><div className="stat-value" style={{ color: "var(--success)" }}>{cotizaciones.ganadas}</div><div className="mini">{fmt(cotizaciones.monto_ganado)}</div></div>
@@ -432,11 +402,57 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
               </tbody>
             </table>
           )}
-        </div>
+        </Plegable>
       </div>
       </>}
     </>
   );
+}
+
+// Panel plegado: solo título y su cifra; «▸ ver» despliega la tabla (recuerda cuáles dejaste abiertos)
+function Plegable({ clave, titulo, resumen, ir, vacio, children }) {
+  const [abierto, setAbierto] = useState(() => { try { return localStorage.getItem(`plegable_${clave}`) === "1"; } catch { return false; } });
+  const alternar = () => setAbierto((a) => { try { localStorage.setItem(`plegable_${clave}`, a ? "0" : "1"); } catch { /* */ } return !a; });
+  return (
+    <div className={`panel plegable ${abierto ? "abierto" : ""}`}>
+      <div className="plegable-cab" onClick={vacio ? undefined : alternar} style={{ cursor: vacio ? "default" : "pointer" }}>
+        <span className="plegable-titulo">{titulo}</span>
+        <span className="plegable-resumen">{resumen}</span>
+        <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+          {ir && <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); ir(); }}>Abrir pestaña →</button>}
+          {!vacio && <button className="btn btn-ghost btn-sm">{abierto ? "▾ ocultar" : "▸ ver"}</button>}
+        </span>
+      </div>
+      {abierto && !vacio && <div style={{ marginTop: 8 }}>{children}</div>}
+    </div>
+  );
+}
+
+// Números del período (mismo selector que los otros recuadros del Inicio; por defecto todo el año)
+function NumerosPeriodo({ notify, irA, catalogo }) {
+  const [periodo, setPeriodo] = useState(() => { try { return localStorage.getItem("numeros_periodo") || "anio"; } catch { return "anio"; } });
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    const hoy = new Date().toLocaleDateString("sv-SE");
+    const desde = (PERIODOS_INICIO.find(([v]) => v === periodo) || PERIODOS_INICIO[4])[2](hoy);
+    api(`/dashboard/periodo?desde=${desde}&hasta=${hoy}`).then(setD).catch((e) => notify(e.message, "danger"));
+  }, [periodo, notify]);
+  const elegir = (v) => { setPeriodo(v); try { localStorage.setItem("numeros_periodo", v); } catch { /* */ } };
+  const t = (PERIODOS_INICIO.find(([v]) => v === periodo) || [])[1] || "";
+  return <>
+    <div className="toolbar" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+      <div className="dash-titulo">Números · {t.toLowerCase()}</div>
+      <span className="chips" style={{ margin: 0 }}>{PERIODOS_INICIO.map(([v, x]) => <button key={v} className={`chip ${periodo === v ? "activo" : ""}`} onClick={() => elegir(v)}>{x}</button>)}</span>
+    </div>
+    {!d ? <div className="mini"><span className="spinner"></span>Cargando…</div> : <div className="kpis">
+      <Kpi label="Margen de las ventas" valor={fmt(d.margen.margen)} sub={`${String(d.margen.pct).replace(".", ",")}% sobre ${fmt(d.margen.ventas)} · ${d.margen.n} venta(s)`} />
+      <Kpi label="Caja" valor={fmt(d.caja.neto)} sub={`cobros +${fmt(d.caja.cobros)} / pagos −${fmt(d.caja.pagos)}`} alerta={d.caja.neto < 0} />
+      <Kpi label="📦 Inventario bodega" valor={fmt(d.bodega.monto)} onClick={() => irA("inventario")}
+        sub={`${d.bodega.productos} producto(s) distintos · entró ${fmt(d.bodega.entro)} · salió ${fmt(d.bodega.salio)}${d.bodega.sobrantes ? ` · sobrantes ${fmt(d.bodega.sobrantes)}` : ""}${d.bodega.quietos ? ` · ⚠ ${d.bodega.quietos} sin movimiento +90 días (${fmt(d.bodega.monto_quieto)})` : ""}`} alerta={d.bodega.quietos > 0} />
+      <Kpi label="Ventas sin órdenes" valor={d.sin_ordenes} sub={d.sin_ordenes ? "por comprar (Operativo)" : "✓ todas con su compra"} onClick={d.sin_ordenes ? () => irA("ventas") : undefined} />
+      <Kpi label="Catálogo" valor={catalogo.productos.toLocaleString("es-CL")} sub={`${catalogo.sin_precio} sin precio · ${catalogo.con_aviso} por revisar · ${catalogo.antiguos} precios de +${catalogo.meses_antiguo} meses`} onClick={() => irA("catalogo")} />
+    </div>}
+  </>;
 }
 
 function Kpi({ label, valor, sub, acento, alerta, onClick }) {

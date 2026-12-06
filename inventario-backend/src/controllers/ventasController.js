@@ -169,13 +169,16 @@ const getVentas = handler(async (req, res) => {
     compras.set(o.venta_id, c);
   }
   const resp = await require("../services/respaldoVenta").respaldos(data);
+  // Fecha del último cobro (para ver cuánto tomó cada venta, de la venta al pago)
+  const [ultPagos] = data.length ? await sequelize.query("SELECT venta_id, MAX(fecha) AS fecha FROM pagos WHERE venta_id IN (:ids) GROUP BY venta_id", { replacements: { ids: data.map((v) => v.id) } }) : [[]];
+  const fechaPago = new Map(ultPagos.map((x) => [x.venta_id, x.fecha]));
   const completas = new Set((await require("../services/cuadroCompra").materialCompleto(data.filter((v) => ["registrada", "aceptada"].includes(v.etapa) && compras.has(v.id)).map((v) => v.id)).catch(() => [])).map((x) => x.id));
   const faltanL = new Map((await require("../services/cuadroCompra").listasConFaltantes(data.filter((v) => v.etapa === "lista").map((v) => v.id)).catch(() => [])).map((x) => [x.id, x.faltan]));
   res.json({ ok: true, data: data.map((v) => {
     const c = { ...(compras.get(v.id) || { ordenes: 0, recibidas: 0 }), material_completo: completas.has(v.id), ...(faltanL.has(v.id) ? { faltan_compras: faltanL.get(v.id) } : {}),
       // % de avance de compras (solo mientras se compra)
       ...(["registrada", "aceptada", "lista"].includes(v.etapa) ? { avance: require("../services/cuadroCompra").avanceCompras(v.items, ocs.filter((o) => o.venta_id === v.id)) } : {}) };
-    return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null };
+    return { ...verVenta(req, v), tiene_compras: c.ordenes > 0, compras: c, respaldo: resp.get(v.id) || null, fecha_pago: fechaPago.get(v.id) || null };
   }) });
 });
 
@@ -1783,7 +1786,45 @@ const cambiarFecha = handler(async (req, res) => {
   res.json({ ok: true });
 });
 
-module.exports = {
+// GET /api/ventas/:id/finanzas — ficha de la venta para Finanzas y Control (gerencia)
+const fichaFinanzasVenta = handler(async (req, res) => {
+  const data = await require("../services/fichaFinanzas").fichaFinanzas(Number(req.params.id));
+  if (!data) throw new ErrorNegocio("Venta no encontrada", 404);
+  res.json({ ok: true, data });
+});
+
+// GET /api/ventas/resumen-periodo?desde=&hasta= — resumen de ventas del período (Finanzas): terminadas (real),
+// en ejecución (estimado), por cobrar y anuladas, con la lista para ir a cada una
+const resumenPeriodo = handler(async (req, res) => {
+  const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || "") ? x : null);
+  const hasta = iso(req.query.hasta) || new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+  const desde = iso(req.query.desde) || `${hasta.slice(0, 4)}-01-01`;
+  const ventas = await Venta.findAll({ where: { fecha: { [Op.between]: [desde, hasta] } }, order: [["fecha", "DESC"], ["id", "DESC"]] });
+  const { valoresVentas, diasEntre } = require("../services/fichaFinanzas");
+  const val = await valoresVentas(ventas.filter((v) => v.estado !== "anulada"));
+  const hoyS = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+  const items = ventas.map((v) => {
+    const saldo = Math.max(0, Math.round(Number(v.total) - Number(v.nc_total || 0) - Number(v.monto_pagado || 0)));
+    const x = val[v.id] || null;
+    const terminada = v.estado !== "anulada" && ["despachada", "entregada"].includes(v.etapa) && v.estado_factura === "facturada";
+    const grupo = v.estado === "anulada" ? "anuladas" : terminada ? "terminadas" : "ejecucion";
+    return { id: v.id, numero: v.numero, cliente: v.cliente_nombre, empresa: v.empresa, fecha: v.fecha, etapa: v.etapa, estado_pago: v.estado_pago, estado_factura: v.estado_factura,
+      saldo, vence: v.fecha_vencimiento, vencida: saldo > 0.5 && v.fecha_vencimiento && v.fecha_vencimiento < hoyS, grupo, valores: x, dias: diasEntre(v.fecha, hoyS) };
+  });
+  const suma = (xs, k) => xs.reduce((a, i) => a + (i.valores?.[k] || 0), 0);
+  const grupo = (g) => { const xs = items.filter((i) => i.grupo === g); return { cantidad: xs.length, vendido: suma(xs, "vendido"), costo: suma(xs, "costo"), gastos: suma(xs, "gastos"), utilidad: suma(xs, "utilidad") }; };
+  const activas = items.filter((i) => i.grupo !== "anuladas");
+  const porCobrar = activas.filter((i) => i.saldo > 0.5);
+  const resumen = {
+    ventas: { cantidad: activas.length, vendido: suma(activas, "vendido"), costo: suma(activas, "costo"), gastos: suma(activas, "gastos"), utilidad: suma(activas, "utilidad") },
+    terminadas: grupo("terminadas"), ejecucion: grupo("ejecucion"),
+    por_cobrar: { cantidad: porCobrar.length, saldo: porCobrar.reduce((a, i) => a + i.saldo, 0), vencido: porCobrar.filter((i) => i.vencida).reduce((a, i) => a + i.saldo, 0) },
+    anuladas: { cantidad: items.length - activas.length },
+  };
+  res.json({ ok: true, data: { desde, hasta, resumen, items } });
+});
+
+module.exports = { fichaFinanzasVenta, resumenPeriodo,
   sobraABodega, libresVenta, conectarLibre, aInventario,
   cambiarFecha,
   internaSimple, buscarPrecio, precioLinea, cambiarProducto,

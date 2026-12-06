@@ -144,6 +144,39 @@ const styles = `
   .empty-row td { text-align: center; padding: 3rem; color: var(--text3); font-family: var(--mono); font-size: 12px; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin-right: 6px; vertical-align: middle; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .plegable { padding-top: 10px; padding-bottom: 10px; }
+  .plegable-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .plegable-titulo { font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .plegable-resumen { font-size: 13px; color: var(--text2, #555); }
+  .ventas-cajas .caja-numeros { line-height: 1.5; } .embudo-caja.estimado { border-style: dashed; }
+  .tarea-mas { margin: 2px 0 6px 44px; }
+  .ff-cabecera { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .ff-estado { font-size: 15px; font-weight: 600; padding: 8px 12px; border-radius: 8px; background: rgba(var(--accent-rgb), .08); border-left: 4px solid var(--accent); }
+  .ff-estado.anulada { border-color: var(--danger); background: rgba(200, 40, 40, .06); }
+  .ff-avisos { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .ff-aviso { font-size: 12.5px; padding: 6px 10px; border-radius: 6px; background: rgba(232,163,61,.10); color: #8a5a00; }
+  .ff-aviso.danger { background: rgba(200,40,40,.08); color: var(--danger); } .ff-aviso.info { background: rgba(var(--accent-rgb), .08); color: var(--accent); }
+  .ff-valores { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 6px; }
+  .ff-valores > div { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface, #fff); }
+  .ff-valores span { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
+  .ff-valores b { font-size: 26px; font-family: var(--mono); }
+  .ff-valores em { font-style: normal; font-size: 11.5px; color: var(--text3); }
+  .ff-valores.estimado > div { border-style: dashed; } .ff-valores .ff-utilidad { border-width: 2px; }
+  .ff-nota-est { margin: 0 0 8px; color: #8a5a00; }
+  .ff-fechas { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin: 8px 0 12px; }
+  .ff-fechas > div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); opacity: .6; }
+  .ff-fechas > div.ok, .ff-fechas .ff-dias { opacity: 1; } .ff-fechas span { font-size: 10.5px; text-transform: uppercase; color: var(--text3); font-family: var(--mono); }
+  .ff-fechas b { font-size: 13px; } .ff-fechas em { font-style: normal; font-size: 10.5px; color: var(--text3); }
+  .ff-dias { background: rgba(var(--accent-rgb), .08); }
+  .ff-cobro { border: 2px solid rgba(var(--accent-rgb), .35); }
+  .ff-solicitud { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
+  .ff-resuelta { padding: 3px 0; color: var(--text3); }
+  .rp-pendiente { background: rgba(232,163,61,.07); }
+  .rp-tipo { display: inline-block; padding: 1px 6px; border-radius: 8px; font-weight: 600; background: rgba(var(--accent-rgb), .1); }
+  .rp-tipo.alza { background: rgba(200,40,40,.1); color: var(--danger); } .rp-tipo.baja, .rp-tipo.precio_dudoso { background: rgba(232,163,61,.15); color: #8a5a00; }
+  .rp-hist { margin: 4px 0 10px; }
+  .que-hacer-txt { font-size: 11.5px; margin-bottom: 4px; } .que-hacer-txt.hacer { color: var(--warn); font-weight: 600; } .que-hacer-txt.esperar { color: var(--text3); }
+  .tarea-acciones.suaves { opacity: .6; } .tarea-acciones.suaves:hover { opacity: 1; }
   .embudo-cajas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 8px; }
   .embudo-caja { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, #fff); cursor: pointer; text-align: left; font: inherit; }
   .embudo-caja:hover, .embudo-caja.activa { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .15); }
@@ -963,7 +996,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
           )}
           {v === "ventas" && (
             <Ventas key={d.id} modo={d.id} notify={showNotif} esAdmin={esGerencia} puedeOperar={puedeOperar} puedeVender={puedeVender} clientes={clientes}
-              abrirVentaId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} irACompra={verOrden} filtroInicial={filtroVentas} />
+              abrirVentaId={ventaAbrir} onAbierta={() => setVentaAbrir(null)} irACompra={verOrden} filtroInicial={filtroVentas} irA={irA} />
           )}
           {v === "clientes" && <Clientes esAdmin={esGerencia} clientes={clientes} loading={loadingClientes} recargar={fetchClientes} notify={showNotif} />}
           {v === "compras" && (

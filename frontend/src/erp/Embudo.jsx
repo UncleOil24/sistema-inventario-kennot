@@ -69,7 +69,7 @@ export default function EmbudoCotizaciones({ notify, irA }) {
         {!grupo && <div className="mini">Toca un recuadro para ver sus cotizaciones y resolverlas aquí (ganada, perdida, revisar en el portal).</div>}
         {grupo && <div className="table-wrap" style={{ marginTop: 8 }}>
           {lista.length === 0 ? <div className="mini">No hay cotizaciones en este grupo.</div> : <table className="table table-compacta">
-            <thead><tr><th>N°</th><th>Cliente / ID</th><th>Enviada</th><th style={{ textAlign: "right" }}>Neto</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Cliente / ID</th><th>Enviada</th><th style={{ textAlign: "right" }}>Neto</th><th>Estado</th><th>¿Qué hacer?</th></tr></thead>
             <tbody>{lista.map((c) => {
               const portal = fichaMP(c.id_solicitud);
               return <tr key={c.id}>
@@ -82,7 +82,16 @@ export default function EmbudoCotizaciones({ notify, irA }) {
                     : c.grupo === "sin_marcar" ? <span style={{ color: "var(--danger)" }}>Vencida sin marcar</span> : <span style={{ color: "var(--warn)" }}>Esperando respuesta</span>}
                   {c.mp && c.grupo !== "ganadas" && <div>{c.mp.cerro ? "⏱ ya cerró en el portal" : c.mp.cierre ? `cierra ${fecha(c.mp.cierre)}` : "Mercado Público"}{c.mp.estado ? ` · ${c.mp.estado}` : ""}</div>}
                 </td>
-                <td><div className="tarea-acciones" style={{ flexWrap: "wrap" }}>
+                <td>{(() => {
+                  const accion = c.grupo === "ganadas" ? null : c.grupo === "perdidas" ? null
+                    : c.mp?.cerro ? { t: "Ya cerró → mira el resultado en el Portal y marca Ganada o Perdida", clase: "hacer" }
+                    : c.grupo === "sin_marcar" ? { t: "Venció sin respuesta → marca qué pasó", clase: "hacer" }
+                    : c.mp?.cierre ? { t: `Esperando al cliente · cierra ${fecha(c.mp.cierre)}`, clase: "esperar" }
+                    : portal ? { t: "Esperando adjudicación: revisa el Portal de vez en cuando", clase: "esperar" }
+                    : { t: "Pregunta al cliente y marca el resultado", clase: "hacer" };
+                  return accion && <div className={`que-hacer-txt ${accion.clase}`}>{accion.clase === "hacer" ? "👉 " : "⏳ "}{accion.t}</div>;
+                })()}
+                <div className={`tarea-acciones ${c.mp && !c.mp.cerro && c.grupo === "pendientes" ? "suaves" : ""}`} style={{ flexWrap: "wrap" }}>
                   {portal && c.grupo !== "ganadas" && <a className="btn btn-ghost btn-sm" href={portal} target="_blank" rel="noreferrer" title="Ver el resultado en Mercado Público">Portal ↗</a>}
                   {["pendientes", "sin_marcar"].includes(c.grupo) && <>
                     <button className="btn btn-success btn-sm" disabled={enviando === c.id} onClick={() => abrirAceptar(c)}>✓ Ganada</button>
