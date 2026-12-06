@@ -717,7 +717,7 @@ async function datosCuadro(venta) {
       })(),
       gastos: extra.gastos,
       ordenes: ordenesFull.map((o) => ({ id: o.id, numero: o.numero, fecha: o.fecha || o.createdAt, proveedor_nombre: o.proveedor_nombre, estado: o.estado, subtotal: Number(o.subtotal), total: Number(o.total), documento: o.documento, lineas: (o.items || []).length,
-        items: (o.items || []).map((it) => ({ producto_id: it.producto_id, nombre: it.nombre, cantidad: Number(it.cantidad) })), no_vinieron: o.no_vinieron || [] })),
+        items: (o.items || []).map((it) => ({ producto_id: it.producto_id, nombre: it.nombre, cantidad: Number(it.cantidad), unidad: it.unidad || null, precio: Number(it.precio) || 0 })), no_vinieron: o.no_vinieron || [] })),
       proveedores: proveedores.map((p) => p.nombre).filter((n) => !esGenerico(n)).sort(),
   };
 }
