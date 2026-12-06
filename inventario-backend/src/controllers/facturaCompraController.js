@@ -37,6 +37,17 @@ const guardarPendiente = (file) => {
 };
 
 // Precio de una factura al catálogo: historial con la fecha de la factura, reglas de siempre y aviso de alza (> 10%)
+// Ficha del proveedor: el mismo nombre, el mismo RUT o el mismo nombre sin espacios/SPA/LTDA
+// ("MERCADO LIBRE" = "MERCADOLIBRE SPA"); solo si no hay ninguno se crea uno nuevo
+const claveProv = (x) => String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(SPA|LTDA|LIMITADA|S\.?A\.?|E\.?I\.?R\.?L\.?|Y CIA|CIA)\b/g, "").replace(/[^A-Z0-9]/g, "");
+async function fichaProveedorFactura(nombre, extra, t) {
+  let f = await Proveedor.findOne({ where: sequelize.where(sequelize.fn("upper", sequelize.col("nombre")), nombre), transaction: t });
+  if (!f && extra.rut) f = await Proveedor.findOne({ where: { rut: extra.rut }, transaction: t });
+  if (!f && claveProv(nombre).length >= 3) f = (await Proveedor.findAll({ attributes: ["id", "nombre"], transaction: t })).find((x) => claveProv(x.nombre) === claveProv(nombre)) || null;
+  if (f && !f.tipo) f = await Proveedor.findByPk(f.id, { transaction: t });
+  return f || Proveedor.create({ nombre, ...extra, tipo: "proveedor" }, { transaction: t });
+}
+
 async function precioDesdeFactura(p, { proveedor, precio, fecha, documento, cantidad, unidad, descripcion, marca, calce, origen, usuario, motivo, confirmado }, t) {
   const antes = Number(p.precio_compra) || 0;
   // Nombre de relleno (OTROS, COTIZAR…): no es un proveedor, su precio no va al catálogo
@@ -279,8 +290,7 @@ const registrarFactura = handler(async (req, res) => {
     regFactura.iniciar(t); // anota lo que se crea y cambia, para poder deshacer el registro
     const fotoRegistro = () => regFactura.guardar(t, { folio: doc.replace(/^(FACT|BOL)\.\s*/, ""), proveedor: ficha?.nombre || proveedor, total: Number(b.total) || null, bandeja_id: b.bandeja_id, usuario });
     // Proveedor
-    let ficha = await Proveedor.findOne({ where: sequelize.where(sequelize.fn("upper", sequelize.col("nombre")), proveedor), transaction: t });
-    if (!ficha) ficha = await Proveedor.create({ nombre: proveedor, razon_social: b.razon_social || null, rut: b.rut || null, tipo: "proveedor" }, { transaction: t });
+    const ficha = await fichaProveedorFactura(proveedor, { razon_social: b.razon_social || null, rut: b.rut || null }, t);
     const origen = await origenDe(ficha.nombre, t);
     const resumen = { precios: 0, productos_nuevos: 0, cambios_precio: [], alzas: [] };
 
@@ -742,8 +752,7 @@ const compraManual = handler(async (req, res) => {
     let iva = boleta ? 0 : gasto ? Math.round(Number(gasto.iva) || 0) : Math.round(total - total / 1.19);
     let neto = total - iva;
     if (Math.abs(neto - netoL) > Math.max(10, items.length * 2)) throw new ErrorNegocio(`Las líneas suman ${pesos(netoL)} neto y el documento ${pesos(neto)}: usa "Repartir el total"`);
-    let ficha = await Proveedor.findOne({ where: sequelize.where(sequelize.fn("upper", sequelize.col("nombre")), proveedor), transaction: t });
-    if (!ficha) ficha = await Proveedor.create({ nombre: proveedor, tipo: "proveedor" }, { transaction: t });
+    const ficha = await fichaProveedorFactura(proveedor, {}, t);
     const empresa = ["kenott", "tactics"].includes(b.empresa) ? b.empresa : gasto?.empresa || venta.empresa || null;
     const doc = folio ? `${boleta ? "BOL." : "FACT."} ${folio}` : null;
     const o = await OrdenCompra.create({ proveedor_id: ficha.id, proveedor_nombre: ficha.nombre, venta_id: venta.id, fecha, empresa,

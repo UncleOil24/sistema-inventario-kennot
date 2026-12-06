@@ -294,3 +294,16 @@ export function nombreCorto(n, max = 24) {
   s = s.replace(/^(I\.?|Ilustre)\s*Municipalidad\s+de\s+/i, "Muni. ").replace(/^Universidad\s+de\s+/i, "U. de ").replace(/^Corp(oraci[oó]n)?\.?\s+/i, "Corp. ");
   return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
 }
+
+// Proveedores: comparación sin tildes, espacios, puntos ni "SPA/LTDA" ("Mercado Libre" = "MERCADOLIBRE SPA")
+const SUFIJOS_PROV = /\b(SPA|S\.?P\.?A|LTDA|LIMITADA|EIRL|E\.?I\.?R\.?L|S\.?A|CIA|Y CIA)\b\.?/g;
+export const claveProveedor = (n) => sinTildes(n).replace(SUFIJOS_PROV, " ").replace(/[^A-Z0-9]/g, "");
+export function buscarProveedores(texto, lista, max = 6) {
+  const q = sinTildes(texto).trim(); const k = claveProveedor(texto);
+  if (k.length < 2) return [];
+  const ini = (n) => sinTildes(n).split(/[^A-Z0-9]+/).filter(Boolean).map((w) => w[0]).join("");
+  return [...new Set(lista.filter(Boolean))].filter((n) => {
+    const N = sinTildes(n); const K = claveProveedor(n);
+    return N !== q && (K.includes(k) || (K.length >= 4 && k.includes(K)) || N.split(/[^A-Z0-9]+/).some((w) => w.startsWith(q)) || ini(n).startsWith(k));
+  }).sort((a, b) => (claveProveedor(a) === k ? -1 : 0) - (claveProveedor(b) === k ? -1 : 0)).slice(0, max);
+}
