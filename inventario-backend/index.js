@@ -58,6 +58,7 @@ const { requiereAuth } = require("./src/middlewares/auth");
 const { crearAdminInicial } = require("./src/controllers/authController");
 
 const app = express();
+const INICIO = new Date().toISOString(); // cuándo arrancó esta versión (para ver si Render ya publicó)
 const PORT = process.env.PORT || 3001;
 
 app.use(helmet());
@@ -73,7 +74,7 @@ app.use(express.json({ limit: "5mb" }));
 app.set("trust proxy", 1);
 
 app.get("/", (req, res) => {
-  res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas" });
+  res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas", commit: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7) || null, desde: INICIO });
 });
 
 // Para saber si el servidor está despierto (público, sin datos)
