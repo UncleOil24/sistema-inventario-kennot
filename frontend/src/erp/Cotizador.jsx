@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { Totales, Estado, confirmar, modoPedido, elegir } from "./ui";
+import { Totales, Estado, confirmar, modoPedido, elegir, Modal } from "./ui";
 import ImportarLista from "./ImportarLista";
 import ControlPresupuesto from "./Presupuesto";
 import { conConfirmacion } from "./Recorrido";
@@ -39,6 +39,49 @@ function deshacerConversion(i) {
 
 // Costo por unidad de una línea: el suyo más el de sus componentes (ej. puerta + 3 bisagras)
 const costoUnit = (i) => Number(i.costo || 0) + (i.componentes || []).reduce((s, c) => s + Number(c.costo || 0) * Number(c.por_unidad || 0), 0);
+
+// Texto de las bases que viene pegado a la descripción del material ("…; COTIZAR ADJUNTANDO ANEXO TÉCNICO…",
+// "…; LAS OFERTAS QUE CUMPLAN… SERÁN EVALUADAS"). Se detectan los trozos después de ";" que se repiten en varias
+// líneas o que son instrucciones (cotizar, adjuntar, ofertas, evaluadas, anexo, adjudicación…). Nunca el primer trozo.
+const INSTRUCCION = /\b(COTIZA|ADJUNT|OFERTA|OFERENTE|EVALUA|ANEXO|ADJUDICA|PROVEEDOR|DESPACH|FICHA T[ÉE]CNICA|SER[ÁA]N?\b|DEBER[ÁA]N?|SE SOLICITA|SOLICITAD|BASES|CONSULTA|FACTURA|GARANT[ÍI]A|PLAZO DE ENTREGA|CUMPLA)/i;
+const normFrase = (t) => String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9]+/g, " ").trim();
+const partesDesc = (d) => String(d || "").split(/\s*;\s*/);
+function frasesSobrantes(items) {
+  const m = new Map();
+  items.forEach((i) => {
+    const vistas = new Set();
+    partesDesc(i.descripcion_cliente).slice(1).forEach((p) => {
+      const k = normFrase(p);
+      if (k.length < 5 || vistas.has(k)) return;
+      vistas.add(k);
+      const e = m.get(k) || { clave: k, texto: p.trim(), n: 0, instruccion: INSTRUCCION.test(p) };
+      e.n += 1; m.set(k, e);
+    });
+  });
+  return [...m.values()].filter((e) => e.instruccion || e.n >= 2).sort((a, b) => b.instruccion - a.instruccion || b.n - a.n);
+}
+const sinFrases = (d, claves) => {
+  const partes = partesDesc(d);
+  return [partes[0], ...partes.slice(1).filter((p) => !claves.has(normFrase(p)))].filter((p) => p !== "").join("; ").replace(/[;\s]+$/, "");
+};
+
+function LimpiarDescripciones({ items, frases, onAplicar, onClose }) {
+  const [marcadas, setMarcadas] = useState(() => new Set(frases.filter((f) => f.instruccion).map((f) => f.clave)));
+  const cambian = items.filter((i) => sinFrases(i.descripcion_cliente, marcadas) !== String(i.descripcion_cliente || "").replace(/[;\s]+$/, ""));
+  return (
+    <Modal titulo="// Limpiar descripciones" onClose={onClose} ancho={760}
+      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
+        <button className="btn btn-primary" disabled={!marcadas.size} onClick={() => onAplicar(marcadas)}>Quitar de {cambian.length} línea(s)</button></>}>
+      <div className="mini" style={{ marginBottom: 8 }}>Textos de las bases pegados a la descripción del material. Marca los que quieres quitar (el nombre del material, lo que va antes del primer ";", nunca se toca).</div>
+      {frases.map((f) => <label key={f.clave} className="compra-decidir" style={{ cursor: "pointer" }}>
+        <span><input type="checkbox" checked={marcadas.has(f.clave)} onChange={(e) => { const n = new Set(marcadas); if (e.target.checked) n.add(f.clave); else n.delete(f.clave); setMarcadas(n); }} /> «{f.texto.length > 120 ? `${f.texto.slice(0, 120)}…` : f.texto}»</span>
+        <span className="mini">en {f.n} línea(s){f.instruccion ? "" : " · se repite"}</span>
+      </label>)}
+      {cambian.length > 0 && <div className="mini" style={{ marginTop: 10 }}><strong>Así quedan (ejemplos):</strong>
+        {cambian.slice(0, 3).map((i, k) => <div key={k} style={{ marginTop: 4 }}>• {sinFrases(i.descripcion_cliente, marcadas)}</div>)}</div>}
+    </Modal>
+  );
+}
 
 export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, notify, onGuardada, irAClientes }) {
   const productos = useProductos();
@@ -183,6 +226,8 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
   };
 
   const [previa, setPrevia] = useState(false);
+  const [verLimpiar, setVerLimpiar] = useState(false);
+  const frases = useMemo(() => frasesSobrantes(items), [items]);
   // Lo que se manda al guardar (también para la vista previa del PDF)
   const cuerpo = (estado) => {
     return {
@@ -263,6 +308,10 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
           <button className="link" onClick={async () => { if (await confirmar(borrador.id ? "Se pierden los cambios no guardados. La cotización guardada no se pierde." : "Se pierden las líneas de esta cotización nueva.", { titulo: borrador.id ? "Salir sin guardar" : "Descartar cotización", boton: borrador.id ? "Salir sin guardar" : "Descartar", peligro: true })) limpiar(); }}>{borrador.id ? "Salir sin guardar" : "Descartar"}</button>
         </div>
       )}
+      {frases.length > 0 && <div className="aviso" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>🧹 {items.filter((i) => partesDesc(i.descripcion_cliente).slice(1).some((p) => frases.some((f) => f.clave === normFrase(p)))).length} línea(s) traen texto que no es del material (ej. «{frases[0].texto.slice(0, 60)}{frases[0].texto.length > 60 ? "…" : ""}»).
+        <button className="btn btn-primary btn-sm" onClick={() => setVerLimpiar(true)}>Revisar y quitar</button></div>}
+      {verLimpiar && <LimpiarDescripciones items={items} frases={frases} onClose={() => setVerLimpiar(false)}
+        onAplicar={(claves) => { setItems((l) => l.map((i) => (i.descripcion_cliente ? { ...i, descripcion_cliente: sinFrases(i.descripcion_cliente, claves) } : i))); setVerLimpiar(false); notify("✓ Descripciones limpias (guarda la cotización para que quede)"); }} />}
       <div className={`panel ${borrador.id || items.length ? "panel-cotizando" : ""}`}>
         <div className="field">
           <label>Cotiza la empresa</label>
