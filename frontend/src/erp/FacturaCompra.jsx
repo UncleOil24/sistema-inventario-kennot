@@ -156,6 +156,15 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
   const set = (i, c) => setLineas((ls) => ls.map((l) => (l.i === i ? { ...l, ...c } : l)));
   // Dividir una línea en dos (ej. 3 potes: 1 para esta venta y 2 para otra): cada parte elige su destino
   const [dividiendo, setDividiendo] = useState(null); // { i, cant }
+  // Quitar una parte de una línea dividida: su cantidad vuelve a la línea de la que salió
+  const quitarParte = (i) => setLineas((ls) => {
+    const parte = ls.find((l) => l.i === i);
+    const origen = parte && ls.find((l) => l.i === parte.dividida_de);
+    if (!parte || !origen) return ls;
+    return ls.filter((l) => l.i !== i).map((l) => (l.i === origen.i ? { ...l, cantidad: Math.round(((Number(l.cantidad) || 0) + (Number(parte.cantidad) || 0)) * 1000) / 1000,
+      total_linea: l.total_linea ? Number(l.total_linea) + (Number(parte.total_linea) || 0) : l.total_linea } : l))
+      .map((l) => (l.dividida_de === i ? { ...l, dividida_de: origen.i } : l));
+  });
   const dividirLinea = (i, n) => setLineas((ls) => {
     const k = ls.findIndex((l) => l.i === i);
     const l = ls[k]; const cant = Number(l?.cantidad) || 0; n = Number(n);
@@ -460,6 +469,7 @@ export default function FacturaCompra({ orden: ordenProp, gasto, bandeja, venta,
                         const n = partes.findIndex((x) => x.i === l.i) + 1;
                         const total = partes.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
                         return <div className="chip-dividida">✂ Parte {n} de {partes.length} · esta: {l.cantidad} de {Math.round(total * 1000) / 1000}
+                          {l.dividida_de != null && lineas.some((x) => x.i === l.dividida_de) && <button className="btn btn-ghost btn-xs" style={{ marginLeft: 6 }} title="Elimina esta parte: su cantidad vuelve a la parte 1" onClick={() => quitarParte(l.i)}>✕ Quitar esta parte</button>}
                           <div className="mini">{partes.map((x, k) => `${k + 1}ª: ${x.cantidad} → ${x.destino?.tipo === "inventario" ? "inventario" : x.destino?.tipo === "gasto" ? "gasto" : x.destino?.tipo === "venta" ? "otra venta" : "esta venta"}`).join(" · ")}</div></div>;
                       })()}
                       {!l.omitir && Number(l.cantidad) > 1 && (dividiendo?.i === l.i
