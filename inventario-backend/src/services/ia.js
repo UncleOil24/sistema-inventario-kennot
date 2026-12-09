@@ -308,7 +308,7 @@ const HERR_LISTA = {
 async function leerListaCliente(file, indice, usuario) {
   const contenido = await contenidoArchivo(file);
   const { datos, uso, truncado } = await llamar({
-    system: "Lees listas de materiales que envían clientes de una ferretería chilena (Excel, PDF, Word o foto). Extrae cada producto pedido con su cantidad. Ignora encabezados, totales, firmas y textos que no son productos. Si una cantidad no se lee, usa 1.",
+    system: "Lees listas de materiales que envían clientes de una ferretería chilena (Excel, PDF, Word o foto). Extrae cada producto pedido con su cantidad. Ignora encabezados, totales, firmas y textos que no son productos. La primera fila de las planillas de Mercado Público suele ser la descripción del proceso o proyecto (ej. «Adquisición de materiales para…», «Contratación de…», «Proyecto…»): NO es un producto, no la incluyas en lineas; ponla en observaciones. Si una cantidad no se lee, usa 1.",
     contenido: [...contenido, { type: "text", text: "Extrae todas las líneas de productos de este documento." }],
     herramienta: HERR_LISTA,
     maxTokens: 16000,
@@ -317,9 +317,19 @@ async function leerListaCliente(file, indice, usuario) {
   const lineas = (datos.lineas || [])
     .filter((l) => l.descripcion && String(l.descripcion).trim())
     .map((l) => ({ descripcion: require("./textos").limpiarTexto(l.descripcion), cantidad: Number(l.cantidad) > 0 ? Number(l.cantidad) : 1, unidad: l.unidad || "" }));
-  if (!lineas.length) throw new ErrorNegocio("No encontré productos en el archivo");
-  const calzadas = await calzarLineas(lineas, indice, { usuario, tipo: "lista_cliente", archivo: file.originalname });
-  return { lineas: calzadas, cliente: datos.cliente || "", observaciones: datos.observaciones || "", truncado };
+  // La descripción del proyecto/proceso (primera fila de las planillas de Mercado Público) no se cotiza: se quita sola
+  const quitadas = [];
+  const esDescripcion = (l, k) => {
+    const t = require("./textos").limpiarTexto(l.descripcion).toLowerCase();
+    const obs = String(datos.observaciones || "").toLowerCase().slice(0, 60);
+    if (obs && t.length > 20 && (t.startsWith(obs.slice(0, 40)) || obs.startsWith(t.slice(0, 40)))) return true;
+    if (k > 1) return false; // solo las primeras filas
+    return /^(adquisici[oó]n|contrataci[oó]n|compra de|suministro de|proyecto|servicio de|licitaci[oó]n|cotizaci[oó]n|solicitud de|requerimiento|reparaci[oó]n|mejoramiento|construcci[oó]n|mantenci[oó]n de|materiales (para|de))\b/.test(t) && (t.split(/\s+/).length >= 5 || t.length > 45);
+  };
+  const filtradas = lineas.filter((l, k) => { if (esDescripcion(l, k)) { quitadas.push(l.descripcion); return false; } return true; });
+  if (!filtradas.length) throw new ErrorNegocio("No encontré productos en el archivo");
+  const calzadas = await calzarLineas(filtradas, indice, { usuario, tipo: "lista_cliente", archivo: file.originalname });
+  return { lineas: calzadas, cliente: datos.cliente || "", observaciones: datos.observaciones || quitadas[0] || "", truncado, quitadas };
 }
 
 // --- Cotización nuestra hecha fuera del sistema (Excel/PDF/foto de Kenott o Tactics) ---------
