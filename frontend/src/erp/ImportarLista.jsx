@@ -45,7 +45,7 @@ export default function ImportarLista({ tipo, notify, onClose, onAgregar, cargar
         return [...ls, ...r.lineas.map((l, k) => ({ ...l, i: base + k, incluir: true }))];
       });
       setRes((x) => ({ ...(x || {}), sin_detalle: false, archivo: [x?.archivo, r.archivo].filter(Boolean).join(" + ") }));
-      notify(`✓ ${r.lineas.length} línea(s) leídas de ${r.archivo}`);
+      notify(`✓ ${r.lineas.length} línea(s) leídas de ${r.archivo}${r.quitadas?.length ? ` · se quitó la descripción del proyecto («${String(r.quitadas[0]).slice(0, 60)}…»): no se cotiza` : ""}`);
       setExtraArchivo(null); setExtraUrl("");
     } catch (e) { notify(e.message, "danger"); }
     finally { setLeyendo(false); }
@@ -58,6 +58,7 @@ export default function ImportarLista({ tipo, notify, onClose, onAgregar, cargar
       const r = await subirArchivo(RUTA, archivo);
       setRes(r);
       setLineas(r.lineas.map((l, i) => ({ ...l, i, incluir: true })));
+      if (r.quitadas?.length) notify(`Se quitó la descripción del proyecto («${String(r.quitadas[0]).slice(0, 60)}…»): no se cotiza`);
     } catch (e) { notify(e.message, "danger"); }
     finally { setLeyendo(false); }
   };
