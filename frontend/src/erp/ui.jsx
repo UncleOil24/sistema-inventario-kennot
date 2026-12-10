@@ -1074,3 +1074,21 @@ export function InputProveedor({ value, onChange, lista, id, placeholder, mayus 
       : !sug.length && <div className="mini muted">Proveedor nuevo: se creará al guardar.</div>)}
   </>);
 }
+
+// Gerencia le pide algo a Comercial (revisar una cotización, evaluar una oportunidad, seguir un pago).
+// Comercial lo ve en su Inicio; al hacerlo, a gerencia le llega el aviso.
+export async function pedirAComercial({ tipo = "libre", refId = null, referencia = "", sugerencias = [], notify }) {
+  const mensaje = await pedirTexto(`¿Qué le pides a Comercial?${referencia ? `\n${referencia}` : ""}`, {
+    titulo: "📌 Pedir a Comercial", boton: "Enviar a Comercial", obligatorio: true, sugerencias, placeholder: "ej. revisa el resultado en el portal y márcala",
+  });
+  if (!mensaje) return false;
+  try {
+    await api("/encargos", { method: "POST", body: { area: "comercial", tipo, ref_id: refId, referencia, mensaje } });
+    notify?.("✓ Enviado a Comercial: lo verá en su Inicio y te avisará cuando lo haga");
+    return true;
+  } catch (e) { notify?.(e.message, "danger"); return false; }
+}
+
+export function BotonComercial({ className = "btn btn-ghost btn-sm", texto = "📌 Pedir a Comercial", ...op }) {
+  return <button className={className} title="Enviar una indicación a Comercial (la verá en su Inicio)" onClick={(e) => { e.stopPropagation(); pedirAComercial(op); }}>{texto}</button>;
+}

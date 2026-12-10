@@ -350,6 +350,21 @@ const getDashboard = handler(async (req, res) => {
     const resp = await Solicitud.findAll({ where: { solicitado_por: firma(req), estado: ["aprobada", "rechazada"], visto: false }, limit: 20 });
     for (const x of resp) tareas.push({ tipo: "respuesta", urgencia: 1, texto: `Gerencia ${x.estado === "aprobada" ? "aprobó" : "rechazó"}: ${require("./solicitudesController").ACCIONES[x.accion]}${x.referencia ? ` · ${x.referencia}` : ""}`, detalle: x.respuesta || x.motivo, vista: x.orden_id && !x.venta_id ? "compras" : "ventas", id: x.orden_id && !x.venta_id ? x.orden_id : x.venta_id, boton: "Ver", solicitud_id: x.id, depto_libre: true });
   }
+  // Encargos de gerencia: el área los ve como tarea; gerencia ve los que ya se hicieron
+  {
+    const Encargo = require("../models/Encargo");
+    const VISTA = { cotizacion: "cotizaciones-buscar", licitacion: "licitaciones", venta: "ventas" };
+    const ID = (e) => (e.tipo === "licitacion" ? e.ref_id : e.tipo === "cotizacion" ? ((e.referencia || "").match(/N° (\d+)/) || [])[1] || null : Number(e.ref_id) || null);
+    const areas = [comercial && "comercial", operativo && "operativo"].filter(Boolean);
+    if (areas.length && !gerente) {
+      for (const e of await Encargo.findAll({ where: { estado: "pendiente", area: areas }, order: [["id", "ASC"]], limit: 30 }))
+        tareas.push({ tipo: "encargo", encargo_id: e.id, encargo_area: e.area, urgencia: 0, texto: `📌 Gerencia pide: ${e.mensaje}`, detalle: `${e.referencia || ""}${e.referencia ? " · " : ""}${e.creado_por || ""} · ${new Date(e.createdAt).toLocaleDateString("es-CL", { timeZone: "America/Santiago" })}`, vista: VISTA[e.tipo] || null, id: ID(e), boton: "Ir" });
+    }
+    if (gerente || admin) {
+      for (const e of await Encargo.findAll({ where: { estado: "hecho", visto: false }, order: [["hecho_en", "DESC"]], limit: 30 }))
+        tareas.push({ tipo: "encargo_hecho", encargo_id: e.id, urgencia: 1, texto: `✓ ${e.area === "operativo" ? "Operativo" : "Comercial"} respondió: ${e.respuesta || "hecho"}`, detalle: `Le pediste: «${e.mensaje}»${e.referencia ? ` · ${e.referencia}` : ""} · ${e.hecho_por || ""}`, vista: VISTA[e.tipo] || null, id: ID(e), boton: "Ver" });
+    }
+  }
   // Llamar a clientes
   // Las llamadas por cotizaciones enviadas ya no van como tarea: las enviadas se revisan en su propio recuadro (Aceptada / Rechazada)
   // Departamento de cada tarea (cada pestaña muestra las suyas)
@@ -357,13 +372,13 @@ const getDashboard = handler(async (req, res) => {
   // "respuesta" va al departamento de quien pidió
   const AREA_ROL = { comercial: "comercial", operativo: "operativo", finanzas: "finanzas" };
   // Las solicitudes a gerencia se ven en el Inicio de cualquier área que esté mirando gerencia
-  tareas.forEach((t) => { t.depto = t.tipo === "respuesta" ? area || AREA_ROL[req.usuario?.rol] || "comercial" : t.tipo === "solicitud" ? area || "finanzas" : DEPTO[t.tipo] || "comercial"; });
+  tareas.forEach((t) => { t.depto = t.tipo === "encargo" ? t.encargo_area : t.tipo === "encargo_hecho" ? "finanzas" : t.tipo === "respuesta" ? area || AREA_ROL[req.usuario?.rol] || "comercial" : t.tipo === "solicitud" ? area || "finanzas" : DEPTO[t.tipo] || "comercial"; });
   // Un solo aviso por venta y área: lo más urgente arriba y el resto en una línea chica (nunca tarjetas repetidas)
   {
     const nroV = (t) => Number((String(t.texto).match(/V-(\d+)/) || [])[1]) || 0;
     const grupos = new Map(); const sueltas = [];
     for (const t of tareas) {
-      if (t.vista === "ventas" && t.id && !["solicitud", "respuesta"].includes(t.tipo)) {
+      if (t.vista === "ventas" && t.id && !["solicitud", "respuesta", "encargo", "encargo_hecho"].includes(t.tipo)) {
         const k = `${t.depto}|${t.id}`;
         if (!grupos.has(k)) grupos.set(k, []);
         grupos.get(k).push(t);

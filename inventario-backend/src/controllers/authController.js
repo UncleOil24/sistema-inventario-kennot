@@ -55,6 +55,7 @@ const login = handler(async (req, res) => {
   }
   fallos.delete(k);
   await usuario.update({ ultimo_acceso: new Date() });
+  await require("../services/encargos").actividad({ usuario }, "Entró al sistema");
   res.json({ ok: true, data: { token: firmarToken(usuario), usuario: publico(usuario) } });
 });
 

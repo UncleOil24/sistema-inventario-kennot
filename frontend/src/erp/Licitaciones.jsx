@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal } from "./ui";
+import { Modal, BotonComercial } from "./ui";
 import ImportarLista from "./ImportarLista";
 import { api, fmt, fecha, sinTildes } from "./lib";
 
@@ -246,7 +246,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
         onCreado={async () => { setNuevoCliente(null); await recargarClientes?.(); }} />}
       {postularL && <MarcarPostulada l={postularL} notify={notify} onClose={() => setPostularL(null)} onHecho={() => { setPostularL(null); cargar(); }} />}
       {fichaL && <FichaPostular l={fichaL} notify={notify} onClose={() => setFichaL(null)} onGuardada={() => { setFichaL(null); cargar(); }} />}
-      {abierta && <DetalleLicitacion codigo={abierta.codigo} ficha={abierta.ficha} tipo={tipoDe(abierta)} notify={notify} onClose={() => { setAbierta(null); cargar(); }} onCotizar={(l) => { setAbierta(null); setCotizar(l); }} />}
+      {abierta && <DetalleLicitacion esAdmin={esAdmin} codigo={abierta.codigo} ficha={abierta.ficha} tipo={tipoDe(abierta)} notify={notify} onClose={() => { setAbierta(null); cargar(); }} onCotizar={(l) => { setAbierta(null); setCotizar(l); }} />}
       {cotizar && (
         <ImportarLista tipo="convenio" esAdmin={esAdmin} notify={notify} titulo={`// Cotizar ${tipoDe(cotizar)} ${cotizar.codigo}`}
           cargar={() => api(`/ia/licitacion/${encodeURIComponent(cotizar.codigo)}`, { method: "POST" })}
@@ -389,7 +389,7 @@ function FichaPostular({ l, notify, onClose, onGuardada }) {
   );
 }
 
-function DetalleLicitacion({ codigo, ficha, tipo, notify, onClose, onCotizar }) {
+function DetalleLicitacion({ codigo, ficha, tipo, notify, onClose, onCotizar, esAdmin }) {
   const [l, setL] = useState(null);
   useEffect(() => {
     api(`/mercado-publico/licitaciones/${encodeURIComponent(codigo)}`).then(setL).catch((e) => { notify(e.message, "danger"); onClose(); });
@@ -399,6 +399,8 @@ function DetalleLicitacion({ codigo, ficha, tipo, notify, onClose, onCotizar }) 
     <Modal titulo={`// ${tipo} ${codigo}`} onClose={onClose} ancho={900}
       footer={<>
         <a className="btn btn-ghost" href={l?.ficha || ficha} target="_blank" rel="noreferrer">Abrir en Mercado Público ↗</a>
+        {l && esAdmin && <BotonComercial className="btn btn-ghost" texto="📌 Que la evalúe Comercial" tipo="licitacion" refId={l.codigo} referencia={`${tipo} ${l.codigo} · ${l.nombre}`}
+          sugerencias={["Evalúa esta oportunidad y cotízala", "Revisa las bases y dime si conviene", "Descártala: no nos conviene"]} notify={notify} />}
         {l && <button className="btn btn-success" onClick={() => onCotizar(l)}>Cotizar</button>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>

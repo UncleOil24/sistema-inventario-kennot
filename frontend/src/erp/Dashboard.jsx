@@ -1,13 +1,14 @@
 import { Fragment, useState, useEffect, useCallback } from "react";
-import { Estado, Cargando, motivoRechazo, ResolverSolicitud } from "./ui";
+import { Estado, Cargando, motivoRechazo, ResolverSolicitud, BotonComercial, pedirTexto } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 import RevisionPrecios from "./RevisionPrecios";
 import { DetalleOrden } from "./Compras";
 import EmbudoCotizaciones from "./Embudo";
+import ActividadComercial from "./ActividadComercial";
 import ResumenVentas, { PERIODOS_INICIO } from "./ResumenVentas";
 
-const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅" };
+const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅", encargo: "📌", encargo_hecho: "📬" };
 const GRUPOS = [["oportunidad", "Oportunidades"], ["llamar", "Llamar a clientes"], ["facturar", "Facturar"], ["aceptar", "Aceptar ventas"], ["comprar", "Comprar"], ["recibir", "Recibir pedidos"], ["confirmar", "Confirmar ventas"], ["despachar", "Despachar"], ["entregar", "Confirmar entregas"], ["avisar_cobro", "Facturas por vencer"], ["recordar_cobro", "Recordar pagos"], ["moroso", "Morosidad crítica"], ["iva", "IVA"], ["margen", "Margen bajo"], ["cobrar", "Cobrar"], ["pagar", "Pagar"], ["respaldo", "Documentos de entrega"], ["factoring", "Apta para factoring"], ["bandeja", "Documentos por procesar"], ["alza", "Precios por revisar"], ["correccion", "Correcciones"], ["oc_pendiente", "OC del cliente pendiente"], ["solicitud", "Solicitudes por aprobar"], ["respuesta", "Respuestas de gerencia"], ["doc_venta", "Documentos de venta por registrar"], ["revisar", "Ventas por revisar (gerencia)"]];
 
 // Lista de lo que hay que hacer, lo urgente primero
@@ -35,8 +36,14 @@ function QueHacer({ tareas, irA, onDescartar, notify, onCambio }) {
       <div className="tarea-acciones">
         {t.descartar && onDescartar && <button className="btn btn-ghost btn-sm" title="No se va a postular: sale de la lista" onClick={() => onDescartar(t)}>Descartar</button>}
         {t.tipo === "solicitud" && t.solicitud_id && t.boton !== "Revisar en la venta" && <ResolverSolicitud s={{ id: t.solicitud_id, accion_texto: t.texto.replace(/^Solicitud: /, ""), motivo: t.detalle, solicitado_por: "" }} notify={notify} onHecho={onCambio} />}
-        {t.precios ? <button className="btn btn-primary btn-sm" onClick={() => setPrecios(true)}>{t.boton || "Revisar lista"} →</button>
-          : <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>}
+        {t.tipo === "encargo" && <button className="btn btn-primary btn-sm" onClick={async () => {
+          const r = await pedirTexto("¿Qué hiciste? (le llega a gerencia)", { titulo: "📌 Listo", boton: "Enviar a gerencia", sugerencias: ["Listo, revisado", "Ya la marqué en el sistema", "Hablé con el cliente"], placeholder: "ej. el cliente paga el viernes" });
+          if (r == null) return;
+          try { await api(`/encargos/${t.encargo_id}/hecho`, { method: "POST", body: { respuesta: r } }); notify("✓ Gerencia recibió tu respuesta"); onCambio?.(); } catch (e) { notify(e.message, "danger"); }
+        }}>✓ Listo</button>}
+        {t.tipo === "encargo_hecho" && <button className="btn btn-ghost btn-sm" title="Ya lo vi: sale de la lista" onClick={async () => { try { await api(`/encargos/${t.encargo_id}/visto`, { method: "POST" }); onCambio?.(); } catch (e) { notify(e.message, "danger"); } }}>✓ Visto</button>}
+        {t.tipo === "encargo" && !t.vista ? null : t.precios ? <button className="btn btn-primary btn-sm" onClick={() => setPrecios(true)}>{t.boton || "Revisar lista"} →</button>
+          : <button className="btn btn-ghost btn-sm" onClick={() => { if (t.tipo === "respuesta" && t.solicitud_id) api(`/solicitudes/${t.solicitud_id}/visto`, { method: "POST" }).catch(() => {}); if (t.tipo === "encargo_hecho") api(`/encargos/${t.encargo_id}/visto`, { method: "POST" }).catch(() => {}); irA(t.vista, t.id); }}>{t.boton || "Ir"} →</button>}
       </div>
     </div>
   );
@@ -282,7 +289,8 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
 
       {esAdmin && data.desvios_costo?.length > 0 && <DesviosCosto lista={data.desvios_costo} irA={irA} />}
 
-      <EmbudoCotizaciones notify={notify} irA={irA} />
+      <EmbudoCotizaciones notify={notify} irA={irA} gerencia={esAdmin} />
+      {esAdmin && <ActividadComercial notify={notify} irA={irA} />}
       {esAdmin && <ResumenVentas notify={notify} irA={irA} />}
 
       {depto !== "finanzas" && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 16px" }}>
@@ -313,7 +321,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
         {lic.nuevas > 0 && (
           <Plegable clave="mp" titulo="Mercado Público: nuevas" resumen={`${lic.nuevas} sin revisar`} ir={() => irA("licitaciones")}>
             <table className="table table-compacta">
-              <thead><tr><th className="col-desc">Proceso</th><th>Organismo</th><th>Cierra</th><th>Monto</th></tr></thead>
+              <thead><tr><th className="col-desc">Proceso</th><th>Organismo</th><th>Cierra</th><th>Monto</th>{esAdmin && <th></th>}</tr></thead>
               <tbody>
                 {lic.detalle.map((l) => (
                   <tr key={l.codigo} className="clickable" onClick={() => irA("licitaciones")}>
@@ -321,6 +329,7 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
                     <td className="mini">{l.organismo || "—"}</td>
                     <td className="mini">{l.cierre ? new Date(l.cierre).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
                     <td className="price-cell">{l.monto ? fmt(l.monto) : "—"}</td>
+                    {esAdmin && <td onClick={(e) => e.stopPropagation()}><BotonComercial texto="📌 Que la evalúe Comercial" tipo="licitacion" refId={l.codigo} referencia={`${l.fuente === "compra_agil" ? "Compra Ágil" : "Licitación"} ${l.codigo} · ${l.nombre}`} sugerencias={["Evalúa esta oportunidad y cotízala", "Revisa las bases y dime si conviene", "Descártala: no nos conviene"]} notify={notify} /></td>}
                   </tr>
                 ))}
               </tbody>

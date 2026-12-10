@@ -3,7 +3,7 @@
 // con sus avisos, las solicitudes de las otras áreas y los documentos pendientes. Sin productos ni pasos de entrega.
 import { useState, useEffect, useCallback } from "react";
 import { api, fmt, fecha, TIPOS_GASTO, subirArchivo } from "./lib";
-import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado, pedirTexto } from "./ui";
+import { Modal, Cargando, PagosPanel, ResolverSolicitud, confirmar, conAvisoDuplicado, pedirTexto, BotonComercial } from "./ui";
 import { DetalleOrden } from "./Compras";
 import { AnularVenta } from "./AnularVenta";
 import { verArchivo } from "./Visor";
@@ -53,6 +53,8 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
     <Modal titulo={`// ${v.numero} · ${v.cliente || "Sin cliente"}`} onClose={onClose} ancho={1000}
       footer={d && <>
         {v.estado !== "anulada" && v.saldo > 0.5 && <button className="btn btn-primary ff-accion" onClick={() => setCobrar(cobrar === "transferencia" ? null : "transferencia")}>💰 Registrar cobro</button>}
+        {v.estado !== "anulada" && v.saldo > 0.5 && <BotonComercial className="btn btn-ghost ff-accion" texto="📌 Seguimiento de pago (Comercial)" tipo="venta" refId={v.id} referencia={`Venta ${v.numero} · ${v.cliente_nombre || ""} · falta cobrar $${Math.round(v.saldo).toLocaleString("es-CL")}`}
+          sugerencias={["Haz seguimiento al pago con el cliente", "Confirma con el cliente la fecha de pago", "Pide el comprobante de pago"]} notify={notify} />}
         {v.estado !== "anulada" && !factorizada && d.cobros.length + (v.saldo > 0.5 ? 1 : 0) > 0 && <button className="btn btn-factoring ff-accion" title="Ceder la factura: la comisión queda como gasto financiero y baja la utilidad"
           onClick={() => setFactoring({ entidad: "", comision: "", monto: String(v.saldo > 0.5 ? v.saldo : ""), fecha: new Date().toLocaleDateString("sv-SE") })}>🏦 Ceder a factoring</button>}
         {d.gerencia && !d.gerencia.cerrada && <button className="btn btn-success ff-accion" disabled={enviando} onClick={async () => {
