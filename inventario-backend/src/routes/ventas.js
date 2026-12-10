@@ -13,6 +13,7 @@ router.post("/agrupar/excel", operativo, c.agruparExcel);
 router.post("/agrupar/ordenes", operativo, c.agruparOrdenes);
 router.get("/revision-documentos", c.revisionDocumentos);
 router.get("/libro-documentos", c.libroDocumentos);
+router.post("/folios-revisados", soloAdmin, c.folioRevisado);
 router.get("/resumen-periodo", soloAdmin, c.resumenPeriodo);
 router.get("/:id", c.getVenta);
 router.post("/", comercial, c.crearVenta);
