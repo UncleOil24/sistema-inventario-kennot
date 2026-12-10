@@ -2,7 +2,7 @@
 // (venta), cuántas se perdieron y cuántas vencieron sin marcar. Cada grupo abre su lista para resolverla ahí mismo.
 import { useState, useEffect, useCallback } from "react";
 import { api, fmt, fecha, fichaMP, hoyISO } from "./lib";
-import { motivoRechazo, pedirTexto } from "./ui";
+import { motivoRechazo, pedirTexto, BotonComercial } from "./ui";
 import { AceptarCotizacion } from "./Cotizaciones";
 
 const lunesDe = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
@@ -21,7 +21,7 @@ const GRUPOS = [
   ["perdidas", "Perdidas", "rechazadas o no adjudicadas", ""],
 ];
 
-export default function EmbudoCotizaciones({ notify, irA }) {
+export default function EmbudoCotizaciones({ notify, irA, gerencia = false }) {
   const [periodo, setPeriodo] = useState(() => { try { return localStorage.getItem("embudo_periodo") || "mes"; } catch { return "mes"; } });
   const [data, setData] = useState(null);
   const [grupo, setGrupo] = useState(null);
@@ -98,6 +98,8 @@ export default function EmbudoCotizaciones({ notify, irA }) {
                     <button className="btn btn-ghost btn-sm" disabled={enviando === c.id} onClick={() => rechazar(c)}>✗ Perdida</button>
                     {c.grupo === "sin_marcar" && <button className="btn btn-ghost btn-sm" disabled={enviando === c.id} onClick={() => reabrir(c)}>Sigue pendiente</button>}
                   </>}
+                  {gerencia && ["pendientes", "sin_marcar"].includes(c.grupo) && <BotonComercial texto="📌 A Comercial" tipo="cotizacion" refId={c.id} referencia={`Cotización N° ${c.numero} · ${c.cliente || ""}${c.id_solicitud ? ` · ID ${c.id_solicitud}` : ""}`}
+                    sugerencias={["Revisa el estado en el portal y márcala Ganada o Perdida", "Llama al cliente y pregunta por la respuesta", "Haz seguimiento a esta cotización"]} notify={notify} />}
                   {c.venta_id ? <button className="btn btn-ghost btn-sm" onClick={() => irA("ventas", c.venta_id)}>Ver venta →</button>
                     : <button className="btn btn-ghost btn-sm" onClick={() => irA("cotizaciones-buscar", c.numero)}>Abrir →</button>}
                 </div></td>

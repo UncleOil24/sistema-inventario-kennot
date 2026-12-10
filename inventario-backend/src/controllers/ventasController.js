@@ -320,6 +320,9 @@ const ventaDesdeCotizacion = handler(async (req, res) => {
     await cot.update({ estado: "aceptada", venta_id: nueva.id, motivo_estado: null }, { transaction: t });
     return nueva;
   });
+  { const txt = `Marcó Ganada: la cotización pasó a la venta ${venta.numero} · ${venta.cliente_nombre || ""}`;
+    await require("../services/encargos").actividad(req, txt, { tipo: "venta", ref: venta.id });
+    if (venta.cotizacion_id) await require("../services/encargos").cerrarEncargos("cotizacion", venta.cotizacion_id, txt, req); }
   res.status(201).json({ ok: true, data: verVenta(req, venta) });
 });
 

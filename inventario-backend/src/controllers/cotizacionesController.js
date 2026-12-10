@@ -307,6 +307,7 @@ const crearCotizacion = handler(async (req, res) => {
     if (unidad) await nueva.reload({ transaction: t });
     return nueva;
   });
+  await require("../services/encargos").actividad(req, `Creó la cotización N° ${cot.numero} · ${cot.cliente || ""}${cot.id_solicitud ? ` · ID ${cot.id_solicitud}` : ""}`, { tipo: "cotizacion", ref: cot.numero });
   res.status(201).json({ ok: true, data: vista(req)(cot) });
 });
 
@@ -376,6 +377,10 @@ const cambiarEstado = handler(async (req, res) => {
   // Reabrir una vencida le da una nueva validez desde hoy
   if (estado === "cotizacion" && cot.estado === "vencida") cambios.fecha_validez = sumarDias(hoyISO(), cot.validez_dias || 30);
   await cot.update(cambios);
+  { const QUE = { rechazada: "Marcó Perdida", vencida: "Marcó vencida", cotizacion: "Reabrió", borrador: "Volvió a borrador" };
+    const txt = `${QUE[estado] || estado} la cotización N° ${cot.numero} · ${cot.cliente || ""}${motivo ? ` · ${motivo}` : ""}`;
+    await require("../services/encargos").actividad(req, txt, { tipo: "cotizacion", ref: cot.numero });
+    await require("../services/encargos").cerrarEncargos("cotizacion", cot.id, txt, req); }
   res.json({ ok: true, data: vista(req)(cot) });
 });
 
@@ -391,6 +396,9 @@ const registrarSeguimiento = handler(async (req, res) => {
     || (req.body?.dias === 0 || req.body?.dias === "0" ? null : sumarDias(hoy, Number(req.body?.dias) || Number(params.dias_seguimiento) || 5));
   const historial = [...(cot.seguimientos || []), { fecha: new Date().toISOString(), nota: req.body?.nota || "", usuario: firma(req), proximo }];
   await cot.update({ seguimientos: historial, ultimo_contacto: hoy, proximo_contacto: proximo });
+  { const txt = `Hizo seguimiento a la cotización N° ${cot.numero} · ${cot.cliente || ""}${req.body?.nota ? `: ${req.body.nota}` : ""}`;
+    await require("../services/encargos").actividad(req, txt, { tipo: "cotizacion", ref: cot.numero });
+    await require("../services/encargos").cerrarEncargos("cotizacion", cot.id, txt, req); }
   res.json({ ok: true, data: vista(req)(cot) });
 });
 

@@ -98,6 +98,9 @@ const postular = handler(async (req, res) => {
     cotizacion_id = c?.id || null;
   }
   await l.update({ estado_interno: "postulada", descarte_auto: false, postulada_en: new Date(), postulada_por: firma(req), postulada_empresa: empresa, postulada_cotizacion_id: cotizacion_id, empresa_postula: empresa });
+  const txt = `Postuló «${l.nombre}» (${l.codigo}) por ${empresa === "ambas" ? "Kenott y Tactics" : empresa === "tactics" ? "Tactics" : "Kenott"}`;
+  await require("../services/encargos").actividad(req, txt, { tipo: "licitacion", ref: l.codigo });
+  await require("../services/encargos").cerrarEncargos("licitacion", l.codigo, txt, req);
   res.json({ ok: true, data: l });
 });
 
@@ -152,7 +155,14 @@ const actualizar = handler(async (req, res) => {
   for (const c of ["lugar_entrega", "criterios"]) if (c in req.body) cambios[c] = String(req.body[c] || "").trim() || null;
   if ("checklist" in req.body) cambios.checklist = (Array.isArray(req.body.checklist) ? req.body.checklist : [])
     .map((x) => ({ doc: String(x.doc || "").trim(), listo: !!x.listo })).filter((x) => x.doc);
+  const antes = l.estado_interno;
   await l.update(cambios);
+  if (cambios.estado_interno && cambios.estado_interno !== antes) {
+    const QUE = { descartada: "Descartó", revisada: "Marcó como revisada", cotizada: "Marcó como cotizada", nueva: "Volvió a nueva" };
+    const txt = `${QUE[cambios.estado_interno] || cambios.estado_interno} la oportunidad «${l.nombre}» (${l.codigo})${cambios.nota ? ` · nota: ${cambios.nota}` : ""}`;
+    await require("../services/encargos").actividad(req, txt, { tipo: "licitacion", ref: l.codigo });
+    await require("../services/encargos").cerrarEncargos("licitacion", l.codigo, txt, req);
+  }
   res.json({ ok: true, data: l });
 });
 
