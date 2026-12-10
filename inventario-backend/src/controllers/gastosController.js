@@ -59,7 +59,7 @@ const getGastos = handler(async (req, res) => {
 const crearGasto = handler(async (req, res) => {
   const d = await datos({ tipo: "general", ...req.body });
   if (!d.monto) throw new ErrorNegocio("Indica el monto");
-  await require("../services/duplicados").revisarDuplicado(req.body, { monto: d.monto, comprobante: d.comprobante, empresa: d.empresa });
+  await require("../services/duplicados").revisarDuplicado(req.body, { monto: d.monto, comprobante: d.comprobante, empresa: d.empresa, venta_id: d.venta_id });
   const v = d.venta_id ? await Venta.findByPk(d.venta_id, { attributes: ["numero"] }) : null;
   const g = await Gasto.create({ ...d, origen: String(req.body?.origen || (v ? `Manual · ${v.numero}` : "Manual")).slice(0, 150), creado_por: firma(req) });
   res.status(201).json({ ok: true, data: g });
@@ -68,7 +68,14 @@ const crearGasto = handler(async (req, res) => {
 const actualizarGasto = handler(async (req, res) => {
   const g = await Gasto.findByPk(req.params.id);
   if (!g) throw new ErrorNegocio("Gasto no encontrado", 404);
-  await g.update(await datos(req.body || {}));
+  const d = await datos(req.body || {});
+  // Si cambia el monto, avisar si queda igual a otro gasto o compra
+  // …o si se carga a otra venta que ya tiene un gasto por el mismo monto
+  const cambiaMonto = d.monto != null && Math.round(Number(d.monto)) !== Math.round(Number(g.monto));
+  const cambiaVenta = d.venta_id && Number(d.venta_id) !== Number(g.venta_id);
+  if (cambiaMonto || cambiaVenta)
+    await require("../services/duplicados").revisarDuplicado(req.body, { monto: d.monto ?? g.monto, comprobante: d.comprobante ?? g.comprobante, empresa: d.empresa ?? g.empresa, venta_id: d.venta_id ?? g.venta_id, excluirGasto: g.id });
+  await g.update(d);
   res.json({ ok: true, data: g });
 });
 
