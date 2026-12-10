@@ -681,7 +681,7 @@ const registrarGasto = handler(async (req, res) => {
   const TIPOS = TIPOS_GASTO;
   const usuario = firma(req);
   const folio = String(b.documento || "").trim();
-  await require("../services/duplicados").revisarDuplicado(b, { monto: total, comprobante: folio, empresa: b.empresa || venta?.empresa });
+  await require("../services/duplicados").revisarDuplicado(b, { monto: total, comprobante: folio, empresa: b.empresa || venta?.empresa, venta_id: venta?.id });
   const g = await sequelize.transaction(async (t) => {
     const gasto = await Gasto.create({
       fecha, tipo: TIPOS.includes(b.tipo) ? b.tipo : "general", monto: total,

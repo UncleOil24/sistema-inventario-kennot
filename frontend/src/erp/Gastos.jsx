@@ -44,7 +44,7 @@ export default function Gastos({ notify }) {
   const guardar = async () => {
     try {
       const body = { ...form, monto: Number(form.monto), venta_id: form.venta_id || null, iva: Number(form.iva) || null };
-      if (form.id) await api(`/gastos/${form.id}`, { method: "PUT", body });
+      if (form.id) { if (!(await conAvisoDuplicado((ok) => api(`/gastos/${form.id}`, { method: "PUT", body: { ...body, confirmar_duplicado: ok } })))) return; }
       else if (!(await conAvisoDuplicado((ok) => api("/gastos", { method: "POST", body: { ...body, confirmar_duplicado: ok } })))) return;
       notify("✓ Gasto guardado");
       setForm(null);
@@ -123,7 +123,7 @@ export default function Gastos({ notify }) {
 
       {asignar && <Modal titulo={`// ${asignar.venta_id ? "Cambiar venta" : "Cargar a una venta"} · ${TIPOS_GASTO[asignar.tipo] || asignar.tipo} ${fmt(asignar.monto)}`} onClose={() => setAsignar(null)} ancho={560}
         footer={<><button className="btn btn-ghost" onClick={() => setAsignar(null)}>Cancelar</button>
-          <button className="btn btn-primary" onClick={async () => { try { await api(`/gastos/${asignar.id}`, { method: "PUT", body: { ...asignar, venta_id: asignar.venta_id || null } }); notify(asignar.venta_id ? "✓ Gasto cargado a la venta (baja su utilidad)" : "✓ Quedó como gasto general"); setAsignar(null); cargar(); } catch (e) { notify(e.message, "danger"); } }}>Guardar</button></>}>
+          <button className="btn btn-primary" onClick={async () => { try { if (!(await conAvisoDuplicado((ok) => api(`/gastos/${asignar.id}`, { method: "PUT", body: { ...asignar, venta_id: asignar.venta_id || null, confirmar_duplicado: ok } })))) return; notify(asignar.venta_id ? "✓ Gasto cargado a la venta (baja su utilidad)" : "✓ Quedó como gasto general"); setAsignar(null); cargar(); } catch (e) { notify(e.message, "danger"); } }}>Guardar</button></>}>
         <div className="mini" style={{ marginBottom: 8 }}>{asignar.descripcion || ""} · {fecha(asignar.fecha)}. El gasto pasa a esa venta y su utilidad baja; se ve igual en Comercial, Operativo y Finanzas.</div>
         <div className="field"><label>Venta</label>
           <select value={asignar.venta_id} onChange={(e) => setAsignar({ ...asignar, venta_id: e.target.value })}>
