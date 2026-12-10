@@ -512,6 +512,9 @@ const anularVenta = handler(async (req, res) => {
     }
     await v.update({ estado: "anulada", motivo_anulacion: motivo.slice(0, 255), anulada_por: firma(req), anulada_fecha: new Date() }, { transaction: t });
     await HistorialVenta.anotar(v, "anulacion", "Anuló la venta", req, t, motivo);
+    // Los gastos ya hechos no se recuperan: pasan a gastos generales como pérdida por la venta anulada
+    const perdidos = await require("../services/ventaAnulada").gastosAPerdida(v, t);
+    if (perdidos.n) await HistorialVenta.anotar(v, "anulacion", `${perdidos.n} gasto(s) por $${Math.round(perdidos.total).toLocaleString("es-CL")} pasaron a gastos generales (pérdida por venta anulada)`, req, t, motivo);
     if (v.cotizacion_id) {
       await Cotizacion.update({ estado: "cotizacion", venta_id: null }, { where: { id: v.cotizacion_id }, transaction: t });
     }
