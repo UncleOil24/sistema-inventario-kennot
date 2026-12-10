@@ -72,7 +72,8 @@ async function fichaFinanzas(ventaId) {
     Pago.findAll({ where: { venta_id: v.id }, order: [["fecha", "ASC"], ["id", "ASC"]] }),
     Factura.findAll({ where: { venta_id: v.id }, order: [["fecha", "ASC"], ["id", "ASC"]] }),
     OrdenCompra.findAll({ where: { venta_id: v.id }, order: [["id", "ASC"]] }),
-    Gasto.findAll({ where: { venta_id: v.id }, order: [["fecha", "ASC"], ["id", "ASC"]] }),
+    // De una venta anulada se muestran los gastos que pasaron a gastos generales como pérdida
+    Gasto.findAll({ where: v.estado === "anulada" ? { [Op.or]: [{ venta_id: v.id }, { origen: require("./ventaAnulada").origenPerdida(v.numero) }] } : { venta_id: v.id }, order: [["fecha", "ASC"], ["id", "ASC"]] }),
     require("./respaldoVenta").respaldos([v]),
   ]);
   const respaldo = respaldoMap.get(v.id) || {};

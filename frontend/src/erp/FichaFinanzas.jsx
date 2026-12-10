@@ -111,9 +111,9 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       {/* Cobro */}
       <div className="panel ff-cobro">
         <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-          <span>💰 Estado de pago: {v.saldo <= 0.5 ? <b style={{ color: "var(--success)" }}>✓ Pagado</b>
+          <span>💰 Estado de pago: {v.estado === "anulada" ? <b style={{ color: "var(--muted)" }}>Venta anulada · no se cobra</b> : v.saldo <= 0.5 ? <b style={{ color: "var(--success)" }}>✓ Pagado</b>
             : <b style={{ color: "var(--danger)" }}>{v.monto_pagado > 0 ? `Pago parcial · faltan ${fmt(v.saldo)}` : `Pendiente · ${fmt(v.saldo)}`}</b>}
-            <span className="mini"> · total {fmt(v.total - v.nc_total)}{f.vence && v.saldo > 0 ? ` · vence ${fecha(f.vence)}${d.dias.vence_en != null ? (d.dias.vence_en < 0 ? ` (vencido hace ${-d.dias.vence_en} días)` : ` (en ${d.dias.vence_en} días)`) : ""}` : ""}</span></span>
+            {v.estado !== "anulada" && <span className="mini"> · total {fmt(v.total - v.nc_total)}{f.vence && v.saldo > 0 ? ` · vence ${fecha(f.vence)}${d.dias.vence_en != null ? (d.dias.vence_en < 0 ? ` (vencido hace ${-d.dias.vence_en} días)` : ` (en ${d.dias.vence_en} días)`) : ""}` : ""}</span>}</span>
 
         </div>
 
@@ -154,6 +154,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       {/* Gastos */}
       <div className="panel">
         <div className="panel-titulo">💸 Gastos de la venta <span className="mini">· {fmt(x.gastos)} neto</span></div>
+        {v.estado === "anulada" && <div className="mini" style={{ marginBottom: 6 }}>⚠ La venta se anuló: estos gastos no se recuperan y pasaron a <b>gastos generales</b> como «Pérdida por venta {v.numero} anulada».</div>}
         {d.gastos.length > 0 && <table className="table table-compacta"><tbody>{d.gastos.map((g) => <tr key={g.id}>
           <td className="mini">{fecha(g.fecha)}</td><td>{TIPOS_GASTO[g.tipo] || g.tipo}</td><td className="mini">{g.descripcion || ""}{g.proveedor ? ` · ${g.proveedor}` : ""}{!g.con_documento && <span style={{ color: "var(--warn)" }}> · sin documento</span>}</td>
           <td className="price-cell">{fmt(g.neto)}</td></tr>)}</tbody></table>}

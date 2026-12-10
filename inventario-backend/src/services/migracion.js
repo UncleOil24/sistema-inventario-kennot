@@ -70,6 +70,7 @@ async function migrar() {
   await guiasSeparadasV1(q);
   await escobillonV0004V1();
   await listasDeshechasV1();
+  await gastosVentasAnuladasV1();
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);
@@ -1014,6 +1015,28 @@ async function listasDeshechasV1() {
     }
   } catch (e) { console.error("listas deshechas", e.message); }
   if (vuelven.length) console.log(`✓ Vuelven a En compra (faltan productos): ${vuelven.join(", ")}`);
+  await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', '${new Date().toISOString()}', NOW(), NOW())`);
+}
+
+// Gastos de ventas ya anuladas: pasan a gastos generales como pérdida (gerencia, 10-dic-2026)
+async function gastosVentasAnuladasV1() {
+  const CLAVE = "migracion_gastos_ventas_anuladas_v1";
+  const [[hecho]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = '${CLAVE}'`);
+  if (hecho) return;
+  const Venta = require("../models/Venta");
+  const { gastosAPerdida } = require("./ventaAnulada");
+  const hechos = [];
+  try {
+    const anuladas = await Venta.findAll({ where: { estado: "anulada" } });
+    for (const v of anuladas) {
+      const r = await sequelize.transaction((t) => gastosAPerdida(v, t));
+      if (r.n) hechos.push(`${v.numero}: ${r.n} gasto(s) $${Math.round(r.total)}`);
+    }
+  } catch (e) { console.error("gastos de ventas anuladas", e.message); return; }
+  if (hechos.length) {
+    console.log(`✓ Gastos de ventas anuladas a gastos generales: ${hechos.join(" · ")}`);
+    await sequelize.query(`INSERT INTO registro_cambios (usuario, tabla, registro_id, campo, antes, despues, motivo, "createdAt") VALUES ('Sistema', 'gastos', 0, 'venta_id', NULL, :d, 'Gastos de ventas anuladas pasan a gastos generales (pérdida)', NOW())`, { replacements: { d: hechos.join(" · ").slice(0, 900) } });
+  }
   await sequelize.query(`INSERT INTO parametros (clave, valor, "createdAt", "updatedAt") VALUES ('${CLAVE}', '${new Date().toISOString()}', NOW(), NOW())`);
 }
 
