@@ -117,10 +117,13 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
 
         </div>
 
-        {cobrar ? <PagosPanel key={cobrar + v.monto_pagado} doc={{ total: v.total - v.nc_total, monto_pagado: v.monto_pagado, pagos: d.cobros }} tipo="cobro" medioInicial={cobrar}
+        {cobrar && <Modal titulo={`💰 Registrar cobro · ${v.numero}`} ancho={640} onClose={() => setCobrar(null)}>
+          <PagosPanel key={cobrar + v.monto_pagado} doc={{ total: v.total - v.nc_total, monto_pagado: v.monto_pagado, pagos: d.cobros }} tipo="cobro" medioInicial={cobrar}
           onRegistrar={(body) => hecho(() => api(`/ventas/${v.id}/cobros`, { method: "POST", body }), body.medio === "factoring" ? "✓ Factoring registrado (comisión como gasto)" : "✓ Cobro registrado").then(() => setCobrar(null))}
           onEliminar={async (p) => (await confirmar("¿Eliminar este cobro?", { titulo: "Eliminar cobro", boton: "Eliminar", peligro: true })) && hecho(() => api(`/pagos/${p.id}`, { method: "DELETE" }), "Cobro eliminado")} />
-          : d.cobros.length > 0 && <table className="table table-compacta"><tbody>{d.cobros.map((p) => <tr key={p.id}><td className="mini">{fecha(p.fecha)}</td><td className="mini">{p.medio}{p.factoring_entidad ? ` ${p.factoring_entidad}` : ""}{Number(p.factoring_comision) > 0 ? ` · comisión ${fmt(p.factoring_comision)}` : ""}</td><td className="price-cell">{fmt(p.monto)}</td><td className="mini">{p.registrado_por || ""}</td></tr>)}</tbody></table>}
+        </Modal>}
+
+        {d.cobros.length > 0 && <table className="table table-compacta"><tbody>{d.cobros.map((p) => <tr key={p.id}><td className="mini">{fecha(p.fecha)}</td><td className="mini">{p.medio}{p.factoring_entidad ? ` ${p.factoring_entidad}` : ""}{Number(p.factoring_comision) > 0 ? ` · comisión ${fmt(p.factoring_comision)}` : ""}</td><td className="price-cell">{fmt(p.monto)}</td><td className="mini">{p.registrado_por || ""}</td></tr>)}</tbody></table>}
       </div>
 
       {/* Solicitudes de Comercial y Operativo */}
