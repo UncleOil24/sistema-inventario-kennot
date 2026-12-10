@@ -666,6 +666,13 @@ function AvisoFolios({ folios, setFolios, abrir, notify }) {
       notify(`✓ ${a.nombre} N° ${n} marcada como revisada: no se vuelve a avisar`);
     } catch (e) { notify(e.message, "danger"); }
   };
+  const agregarGuia = async (a, i) => {
+    try {
+      await api(`/ventas/${i.antes.venta_id}/agregar-guia`, { method: "POST", body: { n: i.n } });
+      setFolios((xs) => xs.map((x) => x === a ? { ...x, items: x.items.filter((y) => y.n !== i.n) } : x));
+      notify(`✓ Guía ${i.n} agregada a ${i.antes.venta}. Sube su foto en la venta (Entrega → ＋ recepción)`);
+    } catch (e) { notify(e.message, "danger"); }
+  };
   if (!saltos.length && !otros.length) return null;
   return <div className="aviso" style={{ marginBottom: 10 }}>
     {otros.map((a, k) => <div key={"o" + k}>⚠ {a.texto}</div>)}
@@ -674,7 +681,10 @@ function AvisoFolios({ folios, setFolios, abrir, notify }) {
       {a.items.map((i) => <div key={i.n} className="mini" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 3, paddingLeft: 14 }}>
         <span>N° {i.n}:</span>
         {i.anulada ? <>está en la venta anulada <Ir r={i.anulada} /></>
-          : <>cae entre <Ir r={i.antes} /> y <Ir r={i.despues} /></>}
+          : i.antes && i.despues && i.antes.venta_id === i.despues.venta_id
+            ? <>seguramente es de <button className="link" onClick={() => abrir(i.antes.venta_id)}>{i.antes.venta} {i.antes.cliente}</button> (esa venta tiene la N° {i.antes.folio} y la N° {i.despues.folio}, pero no la {i.n})
+              {a.doc === "guia" && <button className="btn btn-sm btn-primary" onClick={() => agregarGuia(a, i)}>Es de {i.antes.venta}: agregarla</button>}</>
+            : <>cae entre <Ir r={i.antes} /> y <Ir r={i.despues} /></>}
         <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => revisado(a, i.n)} title="Ya lo revisé (por ejemplo, anulado en el SII): no avisar más">✓ Revisado</button>
       </div>)}
     </div>)}

@@ -1709,6 +1709,21 @@ const folioRevisado = handler(async (req, res) => {
   res.json({ ok: true });
 });
 
+// POST /api/ventas/:id/agregar-guia { n } — la guía que faltaba en la numeración es de esta venta: se suma a sus guías
+const agregarGuia = handler(async (req, res) => {
+  const n = String(req.body?.n || "").replace(/\D/g, "").replace(/^0+/, "");
+  if (!n) throw new ErrorNegocio("N° de guía no válido");
+  const v = await Venta.findByPk(req.params.id);
+  if (!v) throw new ErrorNegocio("Venta no encontrada", 404);
+  const { guiasDe, textoGuias } = require("../services/respaldoVenta");
+  const antes = guiasDe(v.guia_despacho);
+  if (antes.includes(n)) return res.json({ ok: true, data: { guia_despacho: v.guia_despacho } });
+  const nuevo = textoGuias([...antes, n].sort((a, b) => Number(a) - Number(b)));
+  await v.update({ guia_despacho: nuevo });
+  await require("../services/precios").registrar({ usuario: firma(req), tabla: "ventas", registro_id: v.id, campo: "guia_despacho", antes: antes.join(", "), despues: nuevo, motivo: `Guía ${n} que faltaba en la numeración` }).catch(() => {});
+  res.json({ ok: true, data: { guia_despacho: nuevo } });
+});
+
 // GET /api/ventas/revision-documentos  — resultado de la revisión de fotos ya subidas (una vez)
 const revisionDocumentos = handler(async (req, res) => {
   const [[p]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = 'revision_fotos_venta_v1'`);
@@ -1901,5 +1916,5 @@ module.exports = { factoringPago, fichaFinanzasVenta, resumenPeriodo,
   aceptarVenta, confirmarVenta, despacharVenta, entregarVenta, retrocederEtapa, agregarFactura, quitarFactura, listarFacturas, recalcularFacturas, montoConIva, cerrarFacturacion,
   verVenta, SIN_PROVEEDOR,
   getVentas, getVenta, crearVenta, ventaDesdeCotizacion, anularVenta, registrarCobro, actualizarDatos,
-  libroDocumentos, folioRevisado, cierreGerencia, revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
+  libroDocumentos, folioRevisado, agregarGuia, cierreGerencia, revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
 };
