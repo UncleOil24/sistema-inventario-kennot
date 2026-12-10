@@ -3,6 +3,7 @@ import { Estado, Cargando, motivoRechazo, ResolverSolicitud } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 import RevisionPrecios from "./RevisionPrecios";
+import { DetalleOrden } from "./Compras";
 import EmbudoCotizaciones from "./Embudo";
 import ResumenVentas, { PERIODOS_INICIO } from "./ResumenVentas";
 
@@ -252,6 +253,7 @@ export function InicioDepto({ depto, notify, irA }) {
 }
 
 export default function Dashboard({ notify, irA, esAdmin, depto }) {
+  const [mesCompras, setMesCompras] = useState(null);
   const [data, setData] = useState(null);
   const [meses, setMeses] = useState(6);
 
@@ -303,7 +305,8 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
 
       <div className="panel">
         <div className="panel-titulo">{esAdmin ? "Ventas vs. compras por mes (neto, sin IVA)" : "Ventas por mes (neto, sin IVA)"}</div>
-        <GraficoMeses serie={data.serie} conCompras={esAdmin} />
+        <GraficoMeses serie={data.serie} conCompras={esAdmin} onMes={esAdmin ? setMesCompras : undefined} />
+        {esAdmin && <ComprasDelMes serie={data.serie} mes={mesCompras} setMes={setMesCompras} notify={notify} irA={irA} />}
       </div>
 
       <div className="dash-grid">
@@ -468,7 +471,7 @@ function Kpi({ label, valor, sub, acento, alerta, onClick }) {
 }
 
 // Barras agrupadas: ventas (azul) y compras (naranja), un solo eje en CLP.
-function GraficoMeses({ serie, conCompras = true }) {
+function GraficoMeses({ serie, conCompras = true, onMes }) {
   const [hover, setHover] = useState(null);
   const max = Math.max(1, ...serie.flatMap((s) => [s.ventas, conCompras ? s.compras : 0]));
   const sinDatos = serie.every((s) => !s.ventas && !(conCompras && s.compras));
@@ -490,7 +493,7 @@ function GraficoMeses({ serie, conCompras = true }) {
             {[0, 50, 100].map((p) => <div key={p} className={`grid-line ${p === 0 ? "base" : ""}`} style={{ bottom: `${p}%` }} />)}
           </div>
           {serie.map((s, i) => (
-            <div key={s.mes} className="grupo" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)}>
+            <div key={s.mes} className="grupo" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => { setHover(hover === i ? null : i); onMes?.(s.mes); }} style={onMes ? { cursor: "pointer" } : undefined}>
               <div className="barras-par">
                 <div className="barra" style={{ height: `${(s.ventas / max) * 100}%`, background: "var(--serie-1)" }} />
                 {conCompras && <div className="barra" style={{ height: `${(s.compras / max) * 100}%`, background: "var(--serie-2)" }} />}
@@ -529,5 +532,43 @@ function DesviosCosto({ lista, irA }) {
       </tr>)}</tbody>
     </table>}
     {abierto && <div className="mini" style={{ marginTop: 4 }}>Costo real = compras recibidas − notas de crédito + gastos de la venta (neto, sin IVA). Rojo: costó más que lo cotizado.</div>}
+  </div>;
+}
+
+// Compras recibidas del mes (las barras naranjas del gráfico), en orden, con la venta a la que pertenece cada una
+function ComprasDelMes({ serie, mes, setMes, notify, irA }) {
+  const meses = serie.filter((s) => s.compras > 0).map((s) => s.mes);
+  const sel = mes || meses[meses.length - 1] || serie[serie.length - 1]?.mes;
+  const [data, setData] = useState(null);
+  const [abierto, setAbierto] = useState(false);
+  const [orden, setOrden] = useState(null);
+  useEffect(() => { if (!abierto || !sel) return; setData(null); api(`/dashboard/compras-mes?mes=${sel}`).then(setData).catch((e) => notify(e.message, "danger")); }, [abierto, sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mes) setAbierto(true); }, [mes]);
+  const verOrden = async (id) => { try { setOrden(await api(`/ordenes-compra/${id}`)); } catch (e) { notify(e.message, "danger"); } };
+  const nom = (m) => { const [y, mm] = m.split("-"); return `${["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][Number(mm) - 1]} ${y.slice(2)}`; };
+  return <div style={{ marginTop: 10 }}>
+    <button className="btn btn-ghost btn-sm" onClick={() => setAbierto(!abierto)}>{abierto ? "▾" : "▸"} Ver las compras del mes y a qué venta pertenecen</button>
+    {abierto && <div style={{ marginTop: 8 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {serie.map((s) => <button key={s.mes} className={`chip ${s.mes === sel ? "activo" : ""}`} onClick={() => setMes(s.mes)}>{nom(s.mes)}{s.compras > 0 ? ` · ${fmt(s.compras)}` : ""}</button>)}
+      </div>
+      {!data ? <Cargando /> : data.compras.length === 0 ? <div className="mini">Sin compras recibidas en {nom(sel)}.</div> : <div className="table-wrap">
+        <table className="table table-compacta">
+          <thead><tr><th>Recibida</th><th>Compra</th><th>Proveedor · factura</th><th>Pertenece a</th><th style={{ textAlign: "right" }}>Neto<div className="mini" style={{ textTransform: "none" }}>sin IVA</div></th></tr></thead>
+          <tbody>{data.compras.map((c) => <tr key={c.id}>
+            <td className="mini">{fecha(c.fecha)}</td>
+            <td><button className="link" onClick={() => verOrden(c.id)} title="Ver la compra y sus productos">{c.numero}</button><div className="mini">{c.empresa === "tactics" ? "Tactics" : "Kenott"}</div></td>
+            <td>{c.proveedor || "—"}{c.documento && <div className="mini">factura {c.documento}</div>}</td>
+            <td>{c.venta_id ? <button className="link" onClick={() => irA("ventas", c.venta_id)} title="Abrir la venta">{c.venta} · {c.cliente}</button> : <span className="mini">{c.destino === "inventario" ? "📦 Bodega (inventario)" : "Sin venta"}</span>}
+              {c.venta_estado === "anulada" && <div className="mini" style={{ color: "var(--danger)" }}>venta anulada</div>}</td>
+            <td className="price-cell">{fmt(c.neto)}</td>
+          </tr>)}</tbody>
+        </table>
+        <div className="mini" style={{ marginTop: 6 }}>{data.compras.length} compra(s) recibidas en {nom(sel)} · total <b>{fmt(data.neto)}</b> neto. Toca el N° para ver sus productos, o la venta para abrirla.</div>
+      </div>}
+    </div>}
+    {orden && <DetalleOrden orden={orden} esAdmin puedeOperar notify={notify} onClose={() => setOrden(null)}
+      onEditar={() => notify("Para editar los productos ve a Operativo → Compras", "danger")}
+      onCambio={() => verOrden(orden.id)} onEliminada={() => setOrden(null)} />}
   </div>;
 }

@@ -614,4 +614,15 @@ const getPeriodo = async (req, res, next) => {
   } catch (e) { next(e); }
 };
 
-module.exports = { getDashboard, getReportes, getPeriodo };
+// GET /api/dashboard/compras-mes?mes=YYYY-MM — las compras recibidas del mes (las del gráfico), con la venta a la que pertenecen
+const getComprasMes = handler(async (req, res) => {
+  const mes = /^\d{4}-\d{2}$/.test(req.query.mes || "") ? req.query.mes : new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 7);
+  const [filas] = await sequelize.query(`SELECT o.id, o.numero, o.proveedor_nombre AS proveedor, o.documento, to_char(o.fecha_recepcion, 'YYYY-MM-DD') AS fecha, o.subtotal::float AS neto, o.total::float AS total,
+      o.empresa, o.destino, o.venta_id, v.numero AS venta, v.cliente_nombre AS cliente, v.estado AS venta_estado
+    FROM ordenes_compra o LEFT JOIN ventas v ON v.id = o.venta_id
+    WHERE o.estado = 'recibida' AND to_char(o.fecha_recepcion, 'YYYY-MM') = :mes
+    ORDER BY o.fecha_recepcion DESC, o.id DESC`, { replacements: { mes } });
+  res.json({ ok: true, data: { mes, compras: filas, neto: filas.reduce((a, f) => a + f.neto, 0) } });
+});
+
+module.exports = { getDashboard, getReportes, getPeriodo, getComprasMes };
