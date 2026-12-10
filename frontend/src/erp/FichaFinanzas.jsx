@@ -90,7 +90,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
       {/* Tiempos y documentos: cada paso con su fecha, sus documentos (ver) y adjuntar; lo mismo que ven Comercial y Operativo */}
       {(() => {
         const docs = d.documentos || [];
-        const NOM = { oc: "OC cliente", factura: "Factura", cedible: "Cedible", guia: "Guía", guia_recepcion: "Guía recepcionada", recepcion: "Acta recepción", nota_credito: "NC", otro: "Otro", otro_respaldo: "Respaldo" };
+        const NOM = { oc: "OC cliente", factura: "Factura", cedible: "Factura cedible", guia: "Guía", guia_recepcion: "Guía recepcionada", recepcion: "Acta recepción", nota_credito: "NC", otro: "Otro", otro_respaldo: "Respaldo" };
         const ver = (lista, k) => verArchivo(lista.map((x) => ({ path: `/ventas/${v.id}/documentos/${x.id}`, nombre: x.nombre_archivo, titulo: `${NOM[x.tipo] || x.tipo}${x.folio ? ` N° ${x.folio}` : ""} · ${v.numero}` })), k);
         const linksDe = (tipos) => { const xs = docs.filter((x) => tipos.includes(x.tipo)); return xs.map((x, k) => <button key={x.id} className="link mini ff-doc" onClick={() => ver(xs, k)}>📄 {NOM[x.tipo] || x.tipo}{x.folio ? ` ${x.folio}` : ""}</button>); };
         const adjuntarOC = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "application/pdf,image/*"; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await subirArchivo(`/ventas/${v.id}/oc`, f); notify("✓ OC del cliente adjuntada"); cargar(); onCambio?.(); } catch (e) { notify(e.message, "danger"); } }; i.click(); };
@@ -99,7 +99,7 @@ export default function FichaFinanzas({ ventaId, notify, onClose, onCambio, verC
             {!docs.some((x) => x.tipo === "oc") && <button className="link mini ff-add" onClick={adjuntarOC}>＋ adjuntar OC</button>}</>],
           ["Factura", f.factura, <>{linksDe(["factura", "cedible", "nota_credito"])}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "factura" })}>＋ adjuntar</button></>],
           ["Salida", f.salida, <>{linksDe(["guia"])}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia" })}>＋ guía</button></>],
-          ["Entrega", f.entrega, <>{linksDe(["guia_recepcion", "recepcion"])}{docs.filter((x) => x.tipo === "cedible" && x.recepcionada).length ? <span className="mini" style={{ color: "var(--success)" }}>✓ cedible firmada</span> : null}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia", recepcionada: true })}>＋ recepción</button></>],
+          ["Entrega", f.entrega, <>{linksDe(["guia_recepcion", "recepcion"])}{docs.filter((x) => x.tipo === "cedible" && x.recepcionada).length ? <span className="mini" style={{ color: "var(--success)" }}>✓ factura cedible firmada</span> : null}<button className="link mini ff-add" onClick={() => setSubir({ tipo: "guia", recepcionada: true })}>＋ recepción</button></>],
           ["Pago", f.pago, <>{linksDe(["otro_respaldo", "otro"])}</>],
         ];
         return <div className="ff-fechas">
