@@ -45,13 +45,13 @@ export default function ResumenVentas({ notify, irA }) {
           {caja("ejecucion", <><span className="embudo-n">{r.ejecucion.cantidad}</span><span className="embudo-t">En ejecución · <i>estimado</i></span></>,
             <span className="mini caja-numeros">venta {fmt(r.ejecucion.vendido)}<br />costo est. {fmt(r.ejecucion.costo)} · gastos {fmt(r.ejecucion.gastos)}<br /><b>utilidad est. {fmt(r.ejecucion.utilidad)} ({pct(r.ejecucion.utilidad, r.ejecucion.vendido)})</b></span>, "warn estimado")}
           {caja("por_cobrar", <><span className="embudo-n">{r.por_cobrar.cantidad}</span><span className="embudo-t">Por cobrar</span></>,
-            <span className="mini">{fmt(r.por_cobrar.saldo)}{r.por_cobrar.vencido > 0 ? <b style={{ color: "var(--danger)" }}> · vencido {fmt(r.por_cobrar.vencido)}</b> : ""}</span>, r.por_cobrar.vencido > 0 ? "danger" : "")}
+            <span className="mini">{fmt(r.por_cobrar.saldo)} con IVA{r.por_cobrar.vencido > 0 ? <b style={{ color: "var(--danger)" }}> · vencido {fmt(r.por_cobrar.vencido)}</b> : ""}</span>, r.por_cobrar.vencido > 0 ? "danger" : "")}
           {caja("anuladas", <><span className="embudo-n">{r.anuladas.cantidad}</span><span className="embudo-t">Anuladas</span></>, <span className="mini">no suman</span>)}
         </div>
-        {!grupo && <div className="mini">Todos los montos son <b>netos, sin IVA</b> (el IVA no es ganancia: se paga al SII cada mes; ver pestaña IVA). Toca un recuadro para ver sus ventas; «Ejecutar y revisar» abre la ficha con cobro, factoring, gastos y compras. Lo <i>estimado</i> se calcula con lo comprado + pedido + lo que falta según lo cotizado.</div>}
+        {!grupo && <div className="mini">Venta, costo, gastos y utilidad son <b>netos, sin IVA</b>; lo <b>por cobrar</b> es el total <b>con IVA</b> que paga el cliente (el IVA no es ganancia: se paga al SII cada mes; ver pestaña IVA). Toca un recuadro para ver sus ventas; «Ejecutar y revisar» abre la ficha con cobro, factoring, gastos y compras. Lo <i>estimado</i> se calcula con lo comprado + pedido + lo que falta según lo cotizado.</div>}
         {grupo && <div className="table-wrap" style={{ marginTop: 8 }}>
           {lista.length === 0 ? <div className="mini">No hay ventas en este grupo.</div> : <table className="table table-compacta">
-            <thead><tr><th>Venta</th><th>Cliente</th><th>Fecha</th><th>Etapa</th><th style={{ textAlign: "right" }}>Venta neta</th><th style={{ textAlign: "right" }}>Costo</th><th style={{ textAlign: "right" }}>Gastos</th><th style={{ textAlign: "right" }}>Utilidad</th><th style={{ textAlign: "right" }}>Saldo</th><th></th></tr></thead>
+            <thead><tr><th>Venta</th><th>Cliente</th><th>Fecha</th><th>Etapa</th><th style={{ textAlign: "right" }}>Venta<div className="mini" style={{ textTransform: "none" }}>neto, sin IVA</div></th><th style={{ textAlign: "right" }}>Costo<div className="mini" style={{ textTransform: "none" }}>neto, sin IVA</div></th><th style={{ textAlign: "right" }}>Gastos<div className="mini" style={{ textTransform: "none" }}>neto, sin IVA</div></th><th style={{ textAlign: "right" }}>Utilidad<div className="mini" style={{ textTransform: "none" }}>neto, sin IVA</div></th><th style={{ textAlign: "right" }}>Saldo por cobrar<div className="mini" style={{ textTransform: "none" }}>total con IVA</div></th><th></th></tr></thead>
             <tbody>{lista.map((x) => { const v = x.valores; return <tr key={x.id} className={x.grupo === "anuladas" ? "fila-anulada" : ""}>
               <td className="id-cell">{x.numero}<div className="mini">{x.empresa === "tactics" ? "Tactics" : "Kenott"}</div></td><td>{x.cliente || "—"}</td>
               <td className="mini">{fecha(x.fecha)}<div>{x.dias} día(s)</div></td><td className="mini">{x.grupo === "anuladas" ? "Anulada" : ETAPA[x.etapa] || x.etapa}{x.estado_factura !== "facturada" && x.grupo !== "anuladas" ? <div>sin facturar</div> : null}</td>
@@ -62,6 +62,7 @@ export default function ResumenVentas({ notify, irA }) {
               <td>{x.grupo !== "anuladas" && <button className="btn btn-ghost btn-sm" onClick={() => irA("ventas", x.id)}>Ejecutar y revisar →</button>}</td>
             </tr>; })}</tbody>
           </table>}
+          {lista.length > 0 && <div className="mini" style={{ marginTop: 6 }}>Venta, costo, gastos y utilidad: <b>neto, sin IVA</b>. Saldo por cobrar: <b>total con IVA</b> (lo que el cliente debe pagar).</div>}
         </div>}
       </>}
     </div>
