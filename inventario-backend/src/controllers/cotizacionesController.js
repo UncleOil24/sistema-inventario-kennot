@@ -332,6 +332,12 @@ const actualizarCotizacion = handler(async (req, res) => {
     if (b.items) {
       const items = await armarItems(b.items, cambios.tipo_precio || c.tipo_precio, b.actualizar_costos ? null : c.items, t);
       Object.assign(cambios, { items, ...calcularTotales(items), costo_total: costoCotizacion(items) });
+      // Cotización ya enviada: si cambia el producto enlazado de una línea, queda anotado (y gerencia recibe un aviso)
+      if (c.estado === "cotizacion") {
+        const desc = (i) => String(i.descripcion_cliente || i.nombre || "").trim().toLowerCase();
+        const previas = new Map((c.items || []).map((i) => [desc(i), i]));
+        req._cambiosProducto = items.map((i) => { const a = previas.get(desc(i)); return a && Number(a.producto_id || 0) !== Number(i.producto_id || 0) ? `«${a.nombre || "sin producto"}» → «${i.nombre}»` : null; }).filter(Boolean);
+      }
     }
     if (b.nombre_cotizacion !== undefined) cambios.nombre_cotizacion = sinIdEnNombre(b.nombre_cotizacion, b.id_solicitud !== undefined ? b.id_solicitud : c.id_solicitud);
     if (b.notas !== undefined) cambios.notas = b.notas;
@@ -362,6 +368,12 @@ const actualizarCotizacion = handler(async (req, res) => {
     if (solAnterior && solAnterior !== c.id_solicitud) await anotarPostulacion(solAnterior, t);
     return c;
   });
+  if (req._cambiosProducto?.length) {
+    const txt = `Cambió ${req._cambiosProducto.length} producto(s) en la cotización N° ${cot.numero} (${cot.cliente || ""}): ${req._cambiosProducto.slice(0, 5).join("; ")}`;
+    const enc = require("../services/encargos");
+    await enc.actividad(req, txt, { tipo: "cotizacion", ref: cot.numero });
+    await enc.avisarGerencia(req, { tipo: "cotizacion", ref: cot.id, referencia: `Cotización N° ${cot.numero} · ${cot.cliente || ""}`, texto: txt });
+  }
   res.json({ ok: true, data: vista(req)(cot) });
 });
 
@@ -756,7 +768,40 @@ const embudo = handler(async (req, res) => {
   res.json({ ok: true, data: { desde, hasta, resumen, items } });
 });
 
-module.exports = { embudo,
+// POST /api/cotizaciones/:id/cambiar-producto  { linea, producto_id }
+// Corrige el producto del catálogo enlazado a una línea (ej. un candado que calzó mal). El precio al cliente no cambia;
+// el costo pasa a ser el del producto correcto. Queda en el historial; si lo cambia Comercial, gerencia recibe un aviso.
+const cambiarProducto = handler(async (req, res) => {
+  const k = Number(req.body?.linea);
+  const pid = Number(req.body?.producto_id);
+  const r = await sequelize.transaction(async (t) => {
+    const c = await Cotizacion.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!c) throw new ErrorNegocio("Cotización no encontrada", 404);
+    if (c.estado === "aceptada" || c.venta_id) throw new ErrorNegocio("Esta cotización ya es una venta: corrige el producto en la venta (Operativo)");
+    const items = [...(c.items || [])];
+    if (!(k >= 0 && k < items.length)) throw new ErrorNegocio("Línea no encontrada");
+    const p = await Producto.findByPk(pid, { transaction: t });
+    if (!p) throw new ErrorNegocio("Producto no encontrado", 404);
+    const antes = items[k];
+    if (Number(antes.producto_id) === p.id) return { c, antes, p, igual: true };
+    items[k] = { ...antes, producto_id: p.id, codigo: p.codigo, nombre: p.nombre, unidad: p.unidad || antes.unidad, costo: Number(p.precio_compra) || 0,
+      proveedor: p.proveedor ?? null, fecha_precio: p.fecha_precio ?? null, caso: "mismo", clave: antes.clave,
+      nota_interna: `Producto corregido: antes ${antes.codigo ? `[${antes.codigo}] ` : ""}${antes.nombre || "sin producto"}` };
+    await c.update({ items, costo_total: costoCotizacion(items) }, { transaction: t });
+    await require("../services/precios").registrar({ usuario: firma(req), tabla: "cotizaciones", registro_id: c.id, campo: `linea ${k + 1} producto`,
+      antes: `${antes.codigo || "—"} ${antes.nombre || ""}`.trim(), despues: `${p.codigo || "—"} ${p.nombre}`, motivo: `Cotización N° ${c.numero}: producto enlazado corregido` }, t);
+    return { c, antes, p };
+  });
+  if (!r.igual) {
+    const txt = `Cambió el producto de la línea ${k + 1} en la cotización N° ${r.c.numero} (${r.c.cliente || ""}): «${r.antes.nombre || "sin producto"}» → «${r.p.nombre}»`;
+    const enc = require("../services/encargos");
+    await enc.actividad(req, txt, { tipo: "cotizacion", ref: r.c.numero });
+    await enc.avisarGerencia(req, { tipo: "cotizacion", ref: r.c.id, referencia: `Cotización N° ${r.c.numero} · ${r.c.cliente || ""}`, texto: txt });
+  }
+  res.json({ ok: true, data: vista(req)(r.c) });
+});
+
+module.exports = { embudo, cambiarProducto,
   vistaPrevia, revisarId,
   getCostos, corregirCostos, costoLineaUnit, costoCotizacion,
   postularCotizacion,

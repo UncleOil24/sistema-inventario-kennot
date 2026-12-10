@@ -1,11 +1,10 @@
 import { Fragment, useState, useEffect, useCallback } from "react";
-import { Estado, Cargando, motivoRechazo, ResolverSolicitud, BotonComercial, pedirTexto } from "./ui";
+import { Estado, Cargando, motivoRechazo, ResolverSolicitud, BotonComercial, pedirTexto, pedirAComercial } from "./ui";
 import { api, fmt, fecha, nombreCot } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 import RevisionPrecios from "./RevisionPrecios";
 import { DetalleOrden } from "./Compras";
 import EmbudoCotizaciones from "./Embudo";
-import ActividadComercial from "./ActividadComercial";
 import ResumenVentas, { PERIODOS_INICIO } from "./ResumenVentas";
 
 const ICONOS = { avisar_cobro: "📅", recordar_cobro: "📞", moroso: "⛔", iva: "🏛", margen: "📉", oportunidad: "📋", cobrar: "💰", comprar: "🛒", recibir: "📦", pagar: "💳", llamar: "📞", aceptar: "✋", confirmar: "✅", facturar: "🧾", despachar: "🚚", entregar: "🏁", respaldo: "📎", factoring: "🏦", bandeja: "📥", alza: "📈", correccion: "✎", oc_pendiente: "📝", doc_venta: "🧾", solicitud: "⏳", respuesta: "💬", revisar: "✅", encargo: "📌", encargo_hecho: "📬" };
@@ -259,7 +258,7 @@ export function InicioDepto({ depto, notify, irA }) {
   );
 }
 
-export default function Dashboard({ notify, irA, esAdmin, depto }) {
+export default function Dashboard({ notify, irA, esAdmin, depto, modo = "resumen" }) {
   const [mesCompras, setMesCompras] = useState(null);
   const [data, setData] = useState(null);
   const [meses, setMeses] = useState(6);
@@ -276,28 +275,29 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
   if (!data) return <Cargando />;
   const { mes_actual: m, cuentas_por_cobrar: cxc, cuentas_por_pagar: cxp, catalogo, cotizaciones, por_comprar: porComprar, licitaciones: lic } = data;
 
+  const datos = modo === "datos"; // Producción: todos los números y gráficos
   return (
     <>
-      <QueHacer tareas={(data.tareas || []).filter((t) => !depto || t.depto === depto)} irA={irA} notify={notify} onCambio={cargar} />
+      {!datos && <QueHacer tareas={(data.tareas || []).filter((t) => !depto || t.depto === depto)} irA={irA} notify={notify} onCambio={cargar} />}
 
-      <div className="kpis">
+      {!datos && <div className="kpis">
         <Kpi label={`Ventas de ${mesLargo(m.mes)} (neto)`} valor={fmt(m.ventas)} sub={`${m.cantidad} venta(s)`} acento onClick={() => irA("ventas")} />
         {esAdmin && <Kpi label={`Ganancia de ${mesLargo(m.mes)}`} valor={fmt(m.utilidad)} sub={`margen ${fmt(m.margen)} (${m.margen_pct}%) − gastos ${fmt(m.gastos)} netos${m.estimadas ? ` · ${m.estimadas} venta(s) con costo estimado (aún sin compra completa)` : " · costo real de compras"}`} alerta={m.utilidad < 0} />}
         <Kpi label="Nos deben (por cobrar)" valor={fmt(cxc.total)} sub={cxc.vencido > 0 ? `⚠ ${fmt(cxc.vencido)} ya vencido` : `${cxc.documentos} venta(s) por cobrar`} alerta={cxc.vencido > 0} onClick={() => irA("ventas")} />
         {esAdmin && <Kpi label="Debemos (por pagar)" valor={fmt(cxp.total)} sub={cxp.vencido > 0 ? `⚠ ${fmt(cxp.vencido)} ya vencido` : `${cxp.documentos} compra(s) por pagar`} alerta={cxp.vencido > 0} onClick={() => irA("por-pagar")} />}
-      </div>
+      </div>}
 
-      {esAdmin && data.desvios_costo?.length > 0 && <DesviosCosto lista={data.desvios_costo} irA={irA} />}
+      {!datos && depto === "finanzas" && <ResumenAreas data={data} irA={irA} />}
+      {!datos && depto === "finanzas" && esAdmin && <PorRevisarProduccion data={data} irA={irA} notify={notify} />}
 
-      <EmbudoCotizaciones notify={notify} irA={irA} gerencia={esAdmin} />
-      {esAdmin && <ActividadComercial notify={notify} irA={irA} />}
-      {esAdmin && <ResumenVentas notify={notify} irA={irA} />}
+      {datos && esAdmin && data.desvios_costo?.length > 0 && <DesviosCosto lista={data.desvios_costo} irA={irA} />}
+      {datos && esAdmin && <ResumenVentas notify={notify} irA={irA} />}
 
-      {depto !== "finanzas" && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 16px" }}>
+      {depto !== "finanzas" && !datos && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 16px" }}>
         <button className="btn btn-ghost" onClick={cambiarVerMas}>{verMas ? "▲ Ocultar números y gráficos" : "▼ Ver todos los números y gráficos"}</button>
       </div>}
 
-      {verMas && <>
+      {((datos) || (verMas && depto !== "finanzas")) && <>
       <div className="toolbar" style={{ justifyContent: "space-between" }}>
         <div className="dash-titulo">Gráfico · ventas y compras por mes</div>
         <div style={{ display: "flex", gap: 8 }}>
@@ -318,25 +318,6 @@ export default function Dashboard({ notify, irA, esAdmin, depto }) {
       </div>
 
       <div className="dash-grid">
-        {lic.nuevas > 0 && (
-          <Plegable clave="mp" titulo="Mercado Público: nuevas" resumen={`${lic.nuevas} sin revisar`} ir={() => irA("licitaciones")}>
-            <table className="table table-compacta">
-              <thead><tr><th className="col-desc">Proceso</th><th>Organismo</th><th>Cierra</th><th>Monto</th>{esAdmin && <th></th>}</tr></thead>
-              <tbody>
-                {lic.detalle.map((l) => (
-                  <tr key={l.codigo} className="clickable" onClick={() => irA("licitaciones")}>
-                    <td>{l.prioridad && <span title="Organismo prioritario">★ </span>}{l.nombre}<div className="mini">{l.fuente === "compra_agil" ? "Compra Ágil" : "Licitación"} · {l.codigo}{l.productos ? ` · ${l.productos} productos` : ""}{l.relevancia != null ? ` · calce ${l.relevancia}%` : ""}</div></td>
-                    <td className="mini">{l.organismo || "—"}</td>
-                    <td className="mini">{l.cierre ? new Date(l.cierre).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
-                    <td className="price-cell">{l.monto ? fmt(l.monto) : "—"}</td>
-                    {esAdmin && <td onClick={(e) => e.stopPropagation()}><BotonComercial texto="📌 Que la evalúe Comercial" tipo="licitacion" refId={l.codigo} referencia={`${l.fuente === "compra_agil" ? "Compra Ágil" : "Licitación"} ${l.codigo} · ${l.nombre}`} sugerencias={["Evalúa esta oportunidad y cotízala", "Revisa las bases y dime si conviene", "Descártala: no nos conviene"]} notify={notify} /></td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Plegable>
-        )}
-
         {esAdmin && (
           <Plegable clave="por_comprar" titulo="Ventas por comprar" resumen={porComprar.cantidad ? `${porComprar.cantidad} sin órdenes de compra` : "✓ 0"} vacio={!porComprar.cantidad}>
             {porComprar.detalle.length === 0 ? <div className="mini">✓ Todas las ventas tienen sus órdenes de compra</div> : (
@@ -579,5 +560,52 @@ function ComprasDelMes({ serie, mes, setMes, notify, irA }) {
     {orden && <DetalleOrden orden={orden} esAdmin puedeOperar notify={notify} onClose={() => setOrden(null)}
       onEditar={() => notify("Para editar los productos ve a Operativo → Compras", "danger")}
       onCambio={() => verOrden(orden.id)} onEliminada={() => setOrden(null)} />}
+  </div>;
+}
+
+// Resumen de gerencia: lo básico de cada área, para ir directo a lo que hay que hacer
+function ResumenAreas({ data, irA }) {
+  const { cuentas_por_cobrar: cxc, cuentas_por_pagar: cxp, mes_actual: m, iva } = data;
+  const Caja = ({ titulo, valor, sub, alerta, ir }) => <div className={`stat-card clickable ${alerta ? "alerta" : ""}`} onClick={ir} style={{ cursor: "pointer" }}>
+    <div className="stat-label">{titulo}</div><div className="stat-value" style={{ fontSize: 20, color: alerta ? "var(--danger)" : undefined }}>{valor}</div><div className="mini">{sub}</div><div className="mini" style={{ color: "var(--accent)", marginTop: 4 }}>Ir →</div></div>;
+  const ivaTot = (iva?.empresas || []).filter((e) => !e.pagado).reduce((a, e) => a + Math.max(0, e.a_pagar), 0);
+  return <>
+    <div className="dash-titulo" style={{ margin: "6px 0 8px" }}>Las áreas en un vistazo</div>
+    <div className="stats">
+      <Caja titulo="Ventas y cobranza" valor={fmt(cxc.total)} sub={cxc.vencido > 0 ? `⚠ ${fmt(cxc.vencido)} vencido · ${cxc.documentos} venta(s) por cobrar` : `${cxc.documentos} venta(s) por cobrar · nada vencido`} alerta={cxc.vencido > 0} ir={() => irA("cobranza")} />
+      <Caja titulo="Por pagar a proveedores" valor={fmt(cxp.total)} sub={cxp.vencido > 0 ? `⚠ ${fmt(cxp.vencido)} vencido` : `${cxp.documentos} compra(s) por pagar`} alerta={cxp.vencido > 0} ir={() => irA("por-pagar")} />
+      <Caja titulo="IVA" valor={iva ? (ivaTot > 0 ? fmt(ivaTot) : "Sin pago") : "—"} sub={iva ? `${(iva.empresas || []).map((e) => `${e.empresa === "tactics" ? "Tactics" : "Kenott"} ${e.pagado ? "✓ pagado" : fmt(e.a_pagar)}`).join(" · ")} · vence ${iva.dias === 0 ? "hoy" : iva.dias === 1 ? "mañana" : `en ${iva.dias} días`}` : "ver el mes en la pestaña IVA"} alerta={iva && iva.dias <= 3 && ivaTot > 0} ir={() => irA("iva")} />
+      <Caja titulo={`Gastos de ${mesLargo(m.mes)}`} valor={fmt(m.gastos)} sub="netos, sin IVA · fletes, mano de obra, generales" ir={() => irA("gastos")} />
+    </div>
+  </>;
+}
+
+// Lo de Producción que hay que revisar: un resumen con acceso directo (el detalle y el trabajo se hacen en Producción)
+function PorRevisarProduccion({ data, irA, notify }) {
+  const [enc, setEnc] = useState(null);
+  useEffect(() => { api("/encargos").then(setEnc).catch(() => setEnc([])); }, []);
+  const c = data.cotizaciones || {};
+  const lic = data.licitaciones || {};
+  const pend = (enc || []).filter((e) => e.estado === "pendiente" && !e.aviso).length;
+  const resp = (enc || []).filter((e) => e.estado === "hecho" && !e.visto).length;
+  const filas = [
+    c.abiertas > 0 && ["📨", `${c.abiertas} cotización(es) esperando respuesta`, `${fmt(c.monto_abierto)} · revisa el estado y pide a Comercial que las marque`],
+    lic.nuevas > 0 && ["📋", `${lic.nuevas} oportunidad(es) de Mercado Público sin revisar`, "ábrelas, evalúa si conviene y envíale la indicación a Comercial"],
+    data.por_comprar?.cantidad > 0 && ["🛒", `${data.por_comprar.cantidad} venta(s) sin órdenes de compra`, "Operativo debe comprar"],
+    data.desvios_costo?.length > 0 && ["📉", `${data.desvios_costo.length} venta(s) con costo distinto al cotizado`, "cotizado vs real"],
+    pend > 0 && ["📌", `${pend} encargo(s) a Comercial sin hacer`, "los ves y retiras en Producción"],
+    resp > 0 && ["📬", `${resp} respuesta(s) o aviso(s) de Comercial sin ver`, "también salen en Pendientes de hoy"],
+  ].filter(Boolean);
+  return <div className="panel">
+    <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+      <span>🏭 Producción: por revisar</span>
+      <span style={{ display: "flex", gap: 6 }}>
+        <button className="btn btn-ghost btn-sm" onClick={() => pedirAComercial({ notify })}>✉ Mensaje a Comercial</button>
+        <button className="btn btn-primary btn-sm" onClick={() => irA("produccion")}>Ir a Producción →</button>
+      </span>
+    </div>
+    {!filas.length ? <div className="mini">✓ Nada pendiente en Producción.</div> : filas.map(([ic, t, d], k) => <div key={k} className="tarea clickable" style={{ cursor: "pointer" }} onClick={() => irA("produccion")}>
+      <span className="tarea-icono">{ic}</span><div className="tarea-texto"><div>{t}</div><div className="mini">{d}</div></div>
+      <div className="tarea-acciones"><button className="btn btn-ghost btn-sm">Ver →</button></div></div>)}
   </div>;
 }

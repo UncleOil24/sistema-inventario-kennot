@@ -22,4 +22,14 @@ async function cerrarEncargos(tipo, ref, respuesta, req) {
   } catch (e) { console.error("encargos", e.message); }
 }
 
-module.exports = { actividad, cerrarEncargos };
+// Aviso informativo de un área a gerencia (no es un encargo): "Comercial cambió un producto en la cotización N°…"
+async function avisarGerencia(req, { tipo, ref, referencia, texto }) {
+  try {
+    if (!req?.usuario || ["admin", "gerencia"].includes(req.usuario.rol)) return;
+    await require("../models/Encargo").create({ area: req.usuario.rol === "operativo" ? "operativo" : "comercial", tipo, ref_id: ref != null ? String(ref) : null,
+      referencia: String(referencia || "").slice(0, 250) || null, mensaje: "Aviso", estado: "hecho", respuesta: String(texto).slice(0, 2000),
+      creado_por: firma(req), hecho_por: firma(req), hecho_en: new Date(), visto: false, aviso: true });
+  } catch (e) { console.error("aviso gerencia", e.message); }
+}
+
+module.exports = { actividad, cerrarEncargos, avisarGerencia };
