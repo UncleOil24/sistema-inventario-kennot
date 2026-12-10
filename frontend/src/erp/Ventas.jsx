@@ -107,7 +107,9 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
   const conFaltantes = activas.filter((v) => v.respaldo?.faltan?.length).length;
   // Orden fijo por N° de venta, la más nueva arriba (la lista no se reordena al avanzar una venta)
   const nroV = (v) => Number(String(v.numero || "").replace(/\D/g, "")) || 0;
-  const listadas = ventas.filter(FILTROS[filtro][1]).filter((v) => !soloFaltan || v.respaldo?.faltan?.length).sort((a, b) => nroV(b) - nroV(a));
+  const listadas = ventas.filter(FILTROS[filtro][1]).sort((a, b) => nroV(b) - nroV(a));
+  // Ventas a las que les falta cedible o guía firmada: se despliegan bajo el botón rojo (no filtran la lista ni los totales)
+  const faltantes = activas.filter((v) => v.respaldo?.faltan?.length).sort((a, b) => nroV(b) - nroV(a));
   const listActivas = listadas.filter((v) => v.estado !== "anulada");
 
   return (
@@ -156,17 +158,27 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
             <option value="pagada">Pagadas</option>
           </select>
         )}
-        {(conFaltantes > 0 || soloFaltan) && <button className={`chip chip-falta ${soloFaltan ? "activo" : ""}`} title="Ventas despachadas o facturadas sin la cedible o la guía firmada por el cliente"
+        {conFaltantes > 0 && <button className={`chip chip-falta ${soloFaltan ? "activo" : ""}`} title="Ventas despachadas o facturadas sin la cedible o la guía firmada por el cliente"
           onClick={() => setSoloFaltan(!soloFaltan)}>⚠ Faltan doc. cedibles / guías ({conFaltantes})</button>}
         {puedeVender && modo === "comercial" && <button className="btn btn-primary" onClick={() => setNueva(true)}>+ Nueva venta</button>}
       </div>
+      {soloFaltan && faltantes.length > 0 && <div className="aviso" style={{ marginTop: -4, marginBottom: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><strong>⚠ Ventas sin cedible o guía firmada ({faltantes.length})</strong>
+          <button className="btn btn-sm" onClick={() => setSoloFaltan(false)}>Cerrar</button></div>
+        {faltantes.map((v) => <div key={v.id} className="mini" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 4 }}>
+          <button className="link" onClick={() => abrir(v.id)} title="Abrir la venta">{v.numero} · {v.cliente_nombre}</button>
+          <span>falta: <strong>{v.respaldo.faltan.join(", ")}</strong></span>
+          {v.fecha && <span>({fecha(v.fecha)})</span>}
+          <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => abrir(v.id)}>Ir a la venta →</button>
+        </div>)}
+        <div className="mini" style={{ marginTop: 6 }}>Abre la venta y sube la cedible o la guía firmada por el cliente en sus documentos.</div>
+      </div>}
       <div className="mini" style={{ marginTop: -8, marginBottom: 10 }}>{modo === "operativo"
         ? "Cada venta muestra su avance y el siguiente paso: aceptar → comprar (cuadro de compra; ahí se confirma cuando llega todo) → hacer salir (cómo sale y quién la lleva) → cliente recibió, con los documentos de entrega en el mismo lugar."
         : modo === "finanzas" ? "Al entregarse, la venta pasa a cobranza; con la cedible firmada queda apta para factoring; al pagarse queda completada."
         : "Registra la venta, factúrala (filtro «Por facturar») y sigue su avance. La salida y la entrega las confirma Operativo; los documentos de entrega se suben en la misma venta."}</div>
       {esAdmin && revision?.cambios?.length > 0 && <RevisionDocumentos revision={revision} />}
-      {modo === "finanzas" && folios.length > 0 && <div className="aviso" style={{ marginBottom: 10 }}>{folios.map((a, k) => <div key={k}>⚠ {a.texto}</div>)}
-        <div className="mini">Revisa si están anulados, son de otra venta o falta registrarlos (se suben en la venta, en «Ejecutar y revisar» → Factura).</div></div>}
+      {modo === "finanzas" && folios.length > 0 && <AvisoFolios folios={folios} setFolios={setFolios} abrir={abrir} notify={notify} />}
 
       <div className="table-wrap">
         <table className="table">
@@ -639,5 +651,33 @@ function EstadoVenta({ v }) {
       : <span className="estado estado-warn">Gerencia: pendiente</span>)}
     {/* Lo que falta para completar: el pago en rojo (entrega y factura ya se ven en sus propios avisos) */}
     {(r.para_completar || []).filter((x) => x.startsWith("pago")).map((x) => <span key={x} className="estado estado-danger" title="Falta que el cliente pague">{x.includes("saldo") ? `Pago pendiente ${x.slice(x.indexOf("("))}` : "Pago pendiente"}</span>)}
+  </div>;
+}
+
+// Folios que faltan en la numeración: cada uno dice entre qué ventas cae (o en qué venta anulada está) y se abre con un clic
+function AvisoFolios({ folios, setFolios, abrir, notify }) {
+  const saltos = folios.filter((a) => a.tipo === "salto" && a.items?.length);
+  const otros = folios.filter((a) => !(a.tipo === "salto" && a.items?.length));
+  const Ir = ({ r }) => r ? <button className="link" onClick={() => abrir(r.venta_id)} title="Abrir esta venta">{r.folio ? `N° ${r.folio} · ` : ""}{r.venta} {r.cliente}{r.fecha ? ` (${fecha(r.fecha)})` : ""}</button> : <span className="mini">—</span>;
+  const revisado = async (a, n) => {
+    try {
+      await api("/ventas/folios-revisados", { method: "POST", body: { empresa: a.empresa, doc: a.doc, n } });
+      setFolios((xs) => xs.map((x) => x === a ? { ...x, items: x.items.filter((i) => i.n !== n) } : x));
+      notify(`✓ ${a.nombre} N° ${n} marcada como revisada: no se vuelve a avisar`);
+    } catch (e) { notify(e.message, "danger"); }
+  };
+  if (!saltos.length && !otros.length) return null;
+  return <div className="aviso" style={{ marginBottom: 10 }}>
+    {otros.map((a, k) => <div key={"o" + k}>⚠ {a.texto}</div>)}
+    {saltos.map((a, k) => <div key={"s" + k} style={{ marginTop: k || otros.length ? 8 : 0 }}>
+      <strong>⚠ {a.quien}: faltan en el sistema {a.items.length === 1 ? "el número" : "los números"} {a.items.map((i) => i.n).join(", ")}</strong>
+      {a.items.map((i) => <div key={i.n} className="mini" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 3, paddingLeft: 14 }}>
+        <span>N° {i.n}:</span>
+        {i.anulada ? <>está en la venta anulada <Ir r={i.anulada} /></>
+          : <>cae entre <Ir r={i.antes} /> y <Ir r={i.despues} /></>}
+        <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => revisado(a, i.n)} title="Ya lo revisé (por ejemplo, anulado en el SII): no avisar más">✓ Revisado</button>
+      </div>)}
+    </div>)}
+    <div className="mini" style={{ marginTop: 8 }}>Toca una venta para abrirla y revisar. Si el documento es de esa venta, súbelo ahí («Ejecutar y revisar» → Factura / Guía). Si se anuló en el SII, marca «✓ Revisado».</div>
   </div>;
 }

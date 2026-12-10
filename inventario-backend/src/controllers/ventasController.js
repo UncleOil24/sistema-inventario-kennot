@@ -1622,8 +1622,11 @@ const cierreGerencia = handler(async (req, res) => {
 
 // GET /api/ventas/libro-documentos?empresa=kenott|tactics — facturas, guías y notas de crédito emitidas, con avisos de folios
 const libroDocumentos = handler(async (req, res) => {
-  const ventas = await Venta.findAll({ where: { estado: { [Op.ne]: "anulada" } }, attributes: ["id", "numero", "cliente_nombre", "empresa", "total", "nc_total", "monto_pagado", "estado_pago", "guia_despacho", "forma_entrega", "despacho_fecha", "fecha", "etapa"], raw: true });
+  const todas = await Venta.findAll({ attributes: ["id", "numero", "cliente_nombre", "empresa", "total", "nc_total", "monto_pagado", "estado_pago", "guia_despacho", "forma_entrega", "despacho_fecha", "fecha", "etapa", "estado"], raw: true });
+  const ventas = todas.filter((v) => v.estado !== "anulada");
+  const anuladas = todas.filter((v) => v.estado === "anulada");
   const vmap = new Map(ventas.map((v) => [v.id, v]));
+  const amap = new Map(anuladas.map((v) => [v.id, v]));
   const [facturas, docs] = await Promise.all([
     require("../models/Factura").findAll({ attributes: ["id", "venta_id", "numero", "fecha", "monto", "tipo", "referencia", "notas"], raw: true }),
     require("../models/DocumentoVenta").findAll({ attributes: ["venta_id", "tipo", "folio", "recepcionada"], raw: true }),
@@ -1656,6 +1659,9 @@ const libroDocumentos = handler(async (req, res) => {
   const lista = filas.filter((x) => !empresa || x.empresa === empresa).sort((a, b) => (a.tipo + a.empresa).localeCompare(b.tipo + b.empresa) || Number(nf(b.folio)) - Number(nf(a.folio)));
   // Avisos: folios repetidos y saltos de numeración (por empresa y tipo)
   const avisos = [];
+  // Folios que gerencia ya revisó (anulados en el SII, etc.): no se vuelven a avisar
+  const ignorados = new Map();
+  try { const [[p]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = 'folios_revisados'`); for (const k of (p ? JSON.parse(p.valor) : [])) { const [e, t, n] = String(k).split("|"); const kk = `${e}|${t}`; ignorados.set(kk, (ignorados.get(kk) || new Set()).add(n)); } } catch { /* sin revisados */ }
   const grupos = new Map();
   for (const x of lista) { const k = `${x.empresa}|${x.tipo}`; grupos.set(k, [...(grupos.get(k) || []), x]); }
   const NOMBRE = { factura: "Factura", guia: "Guía", nota_credito: "Nota de crédito" };
@@ -1669,10 +1675,38 @@ const libroDocumentos = handler(async (req, res) => {
     const orden = [...new Set(nums)].sort((a, b) => a - b);
     const faltan = [];
     for (let i = 1; i < orden.length; i++) if (orden[i] - orden[i - 1] > 1 && orden[i] - orden[i - 1] <= 30) for (let n = orden[i - 1] + 1; n < orden[i]; n++) faltan.push(n);
-    if (faltan.length) avisos.push({ tipo: "salto", texto: `${quien}: no están en el sistema los N° ${faltan.slice(0, 15).join(", ")}${faltan.length > 15 ? "…" : ""} (¿anulados, de otra venta o falta registrarlos?)` });
+    // Cada folio que falta, con lo que sabemos: si está en una venta anulada, o entre qué ventas cae
+    const ign = ignorados.has(`${emp}|${tipo}`) ? ignorados.get(`${emp}|${tipo}`) : new Set();
+    const porNum = new Map(xs.map((x) => [Number(nf(x.folio)), x]));
+    const enAnulada = (n) => {
+      if (tipo === "guia") { const { guiasDe } = require("../services/respaldoVenta"); return anuladas.find((v) => (v.empresa || "kenott") === emp && guiasDe(v.guia_despacho).some((g) => Number(nf(g)) === n)); }
+      const f = facturas.find((f) => amap.has(f.venta_id) && (f.tipo === "nota_credito") === (tipo === "nota_credito") && Number(nf(f.numero)) === n && (amap.get(f.venta_id).empresa || "kenott") === emp);
+      return f ? amap.get(f.venta_id) : null;
+    };
+    const ref = (x) => x && { venta_id: x.venta_id, venta: x.venta, cliente: x.cliente, folio: x.folio, fecha: x.fecha };
+    const items = faltan.filter((n) => !ign.has(String(n))).slice(0, 15).map((n) => {
+      const a = enAnulada(n);
+      if (a) return { n, anulada: { venta_id: a.id, venta: a.numero, cliente: a.cliente_nombre } };
+      let m = n - 1; while (m > 0 && !porNum.has(m)) m--;
+      let M = n + 1; while (M < n + 40 && !porNum.has(M)) M++;
+      return { n, antes: ref(porNum.get(m)), despues: ref(porNum.get(M)) };
+    });
+    if (items.length) avisos.push({ tipo: "salto", empresa: emp, doc: tipo, nombre: NOMBRE[tipo], quien, items,
+      texto: `${quien}: no están en el sistema los N° ${items.map((i) => i.n).join(", ")}` });
   }
   for (const x of lista.filter((x) => x.tipo === "guia" && x.estado === "sin factura (atrasada)")) avisos.push({ tipo: "guia", texto: `Guía ${x.folio} (${x.venta}) sin factura: debía facturarse hasta el ${x.factura_limite}` });
   res.json({ ok: true, data: { documentos: lista, avisos } });
+});
+
+// POST /api/ventas/folios-revisados { empresa, doc, n } — gerencia marca un folio faltante como revisado (anulado en el SII, etc.)
+const folioRevisado = handler(async (req, res) => {
+  const { empresa, doc, n } = req.body || {};
+  if (!["kenott", "tactics"].includes(empresa) || !["factura", "guia", "nota_credito"].includes(doc) || !/^\d+$/.test(String(n))) throw new ErrorNegocio("Folio no válido");
+  const [[p]] = await sequelize.query(`SELECT valor FROM parametros WHERE clave = 'folios_revisados'`);
+  let xs = []; try { xs = p ? JSON.parse(p.valor) : []; } catch { xs = []; }
+  const k = `${empresa}|${doc}|${Number(n)}`; if (!xs.includes(k)) xs.push(k);
+  await require("../models/Parametro").upsert({ clave: "folios_revisados", valor: JSON.stringify(xs) });
+  res.json({ ok: true });
 });
 
 // GET /api/ventas/revision-documentos  — resultado de la revisión de fotos ya subidas (una vez)
@@ -1867,5 +1901,5 @@ module.exports = { factoringPago, fichaFinanzasVenta, resumenPeriodo,
   aceptarVenta, confirmarVenta, despacharVenta, entregarVenta, retrocederEtapa, agregarFactura, quitarFactura, listarFacturas, recalcularFacturas, montoConIva, cerrarFacturacion,
   verVenta, SIN_PROVEEDOR,
   getVentas, getVenta, crearVenta, ventaDesdeCotizacion, anularVenta, registrarCobro, actualizarDatos,
-  libroDocumentos, cierreGerencia, revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
+  libroDocumentos, folioRevisado, cierreGerencia, revisionDocumentos, editarDocumento, salidaVenta, cambiarFormaEntrega, avisoVenta, FORMAS, getCuadroCompra, marcarStock, lineaComprada, subirRespaldo, solicitudCotizacion, cuadroExcel, agruparDatos, agruparExcel, agruparOrdenes, cambiarProveedorLinea, generarOrdenes, asignarProveedores, crearOrdenVenta, descartarBorradores, pedidoExcel,
 };
