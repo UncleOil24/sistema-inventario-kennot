@@ -16,6 +16,7 @@ const Encargo = sequelize.define("Encargo", {
   hecho_por: { type: DataTypes.STRING(150), allowNull: true },
   hecho_en: { type: DataTypes.DATE, allowNull: true },
   visto: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // gerencia ya vio que se hizo
+  aviso: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // aviso informativo del área a gerencia (ej. cambió un producto)
 }, { tableName: "encargos", indexes: [{ fields: ["estado"] }, { fields: ["tipo", "ref_id"] }] });
 
 module.exports = Encargo;

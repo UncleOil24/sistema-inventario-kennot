@@ -2,7 +2,7 @@
 // descartó, marcó ganadas/perdidas, siguió clientes) y los encargos que gerencia le dio, con su respuesta.
 import { useState, useEffect, useCallback } from "react";
 import { api } from "./lib";
-import { Cargando, confirmar } from "./ui";
+import { Cargando, confirmar, pedirAComercial } from "./ui";
 
 const CLASES = [
   ["entro", "Entradas", /^Entró/],
@@ -19,9 +19,11 @@ const claseDe = (t) => (CLASES.find(([, , re]) => re.test(t || "")) || ["otro"])
 const PER = [["1", "Hoy"], ["7", "7 días"], ["30", "30 días"], ["90", "90 días"]];
 const hora = (f) => new Date(f).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export default function ActividadComercial({ notify, irA }) {
-  const [abierto, setAbierto] = useState(false);
-  const [dias, setDias] = useState("7");
+export default function ActividadComercial({ notify, irA, inicial = true, dias: diasExt, onAbrir }) {
+  const [abierto, setAbierto] = useState(inicial);
+  const [verActividad, setVerActividad] = useState(false);
+  const [dias, setDias] = useState(diasExt || "7");
+  useEffect(() => { if (diasExt) setDias(diasExt); }, [diasExt]);
   const [filas, setFilas] = useState(null);
   const [encargos, setEncargos] = useState([]);
   const [filtro, setFiltro] = useState(null);
@@ -37,15 +39,29 @@ export default function ActividadComercial({ notify, irA }) {
   const cuenta = (k) => (filas || []).filter((x) => claseDe(x.texto) === k).length;
   const lista = (filas || []).filter((x) => !filtro || claseDe(x.texto) === filtro);
   const pendientes = encargos.filter((x) => x.estado === "pendiente");
-  const ir = (x) => { if (x.tipo === "cotizacion" && x.ref) irA("cotizaciones-buscar", x.ref); else if (x.tipo === "venta" && x.ref) irA("ventas", Number(x.ref)); else if (x.tipo === "licitacion" && x.ref) irA("licitaciones", x.ref); };
+  const ir = (x) => { if (onAbrir) { onAbrir(x); return; } if (x.tipo === "cotizacion" && x.ref) irA("cotizaciones-buscar", x.ref); else if (x.tipo === "venta" && x.ref) irA("ventas", Number(x.ref)); else if (x.tipo === "licitacion" && x.ref) irA("licitaciones", x.ref); };
   const retirar = async (e) => { if (!(await confirmar("¿Retirar este encargo? Comercial deja de verlo.", { boton: "Retirar", peligro: true }))) return; try { await api(`/encargos/${e.id}`, { method: "DELETE" }); cargar(); } catch (err) { notify(err.message, "danger"); } };
 
   return <div className="panel">
     <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <span>👥 Producción de Comercial {pendientes.length > 0 && <span className="mini" style={{ color: "var(--warn)" }}>· {pendientes.length} encargo(s) sin hacer</span>}</span>
-      <button className="btn btn-ghost btn-sm" onClick={() => setAbierto(!abierto)}>{abierto ? "Ocultar" : "Ver"}</button>
+      <span>💬 Mensajes con Comercial {pendientes.length > 0 && <span className="mini" style={{ color: "var(--warn)" }}>· {pendientes.length} sin hacer</span>}</span>
+      <span style={{ display: "flex", gap: 6 }}>
+        <button className="btn btn-primary btn-sm" onClick={async () => { if (await pedirAComercial({ notify })) cargar(); }}>✉ Nuevo mensaje a Comercial</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => setAbierto(!abierto)}>{abierto ? "Ocultar" : "Ver"}</button>
+      </span>
     </div>
     {abierto && <>
+      
+      {encargos.length === 0 ? <div className="mini">Sin mensajes aún. Escribe con «✉ Nuevo mensaje a Comercial», o con 📌 en una cotización, oportunidad o venta.</div>
+        : <table className="table table-compacta"><tbody>{encargos.slice(0, 40).map((e) => <tr key={e.id}>
+          <td className="mini" style={{ whiteSpace: "nowrap" }}>{hora(e.createdAt)}</td>
+          <td>{e.aviso ? <span>📝 <b>Aviso de Comercial</b></span> : e.mensaje}{e.referencia && <div className="mini">{e.referencia}</div>}</td>
+          <td className="mini">{e.estado === "hecho" ? <span style={{ color: e.aviso ? "var(--text)" : "var(--success)" }}>{e.aviso ? "" : "✓ "}{e.respuesta}<div>{String(e.hecho_por || "").replace(/ \(.*\)$/, "")} · {hora(e.hecho_en)}</div></span> : <span style={{ color: "var(--warn)" }}>⏳ pendiente</span>}</td>
+          <td style={{ whiteSpace: "nowrap" }}>{e.ref_id && <button className="link mini" onClick={() => ir({ tipo: e.tipo, ref: e.tipo === "cotizacion" ? ((e.referencia || "").match(/N° (\d+)/) || [])[1] : e.ref_id })}>abrir →</button>}
+            {e.estado === "pendiente" && <button className="btn btn-ghost btn-sm" onClick={() => retirar(e)}>Retirar</button>}</td>
+        </tr>)}</tbody></table>}
+      <div style={{ marginTop: 12 }}><button className="btn btn-ghost btn-sm" onClick={() => setVerActividad(!verActividad)}>{verActividad ? "▾" : "▸"} Lo que hizo Comercial (entradas, cotizaciones, postulaciones, marcas)</button></div>
+      {verActividad && <div style={{ marginTop: 8 }}>
       <div className="chips" style={{ marginBottom: 8 }}>{PER.map(([k, t]) => <button key={k} className={`chip ${dias === k ? "activo" : ""}`} onClick={() => setDias(k)}>{t}</button>)}</div>
       {!filas ? <Cargando /> : <>
         <div className="chips" style={{ marginBottom: 10 }}>
@@ -61,15 +77,7 @@ export default function ActividadComercial({ notify, irA }) {
           </tr>)}</tbody></table>
         </div>}
       </>}
-      <div className="panel-titulo" style={{ marginTop: 14 }}>📌 Encargos a Comercial</div>
-      {encargos.length === 0 ? <div className="mini">Aún no le has pedido nada. Usa «📌 Pedir a Comercial» en una cotización, una oportunidad o una venta.</div>
-        : <table className="table table-compacta"><tbody>{encargos.slice(0, 40).map((e) => <tr key={e.id}>
-          <td className="mini" style={{ whiteSpace: "nowrap" }}>{hora(e.createdAt)}</td>
-          <td>{e.mensaje}{e.referencia && <div className="mini">{e.referencia}</div>}</td>
-          <td className="mini">{e.estado === "hecho" ? <span style={{ color: "var(--success)" }}>✓ {e.respuesta}<div>{String(e.hecho_por || "").replace(/ \(.*\)$/, "")} · {hora(e.hecho_en)}</div></span> : <span style={{ color: "var(--warn)" }}>⏳ pendiente</span>}</td>
-          <td style={{ whiteSpace: "nowrap" }}>{e.ref_id && <button className="link mini" onClick={() => ir({ tipo: e.tipo, ref: e.tipo === "cotizacion" ? ((e.referencia || "").match(/N° (\d+)/) || [])[1] : e.ref_id })}>abrir →</button>}
-            {e.estado === "pendiente" && <button className="btn btn-ghost btn-sm" onClick={() => retirar(e)}>Retirar</button>}</td>
-        </tr>)}</tbody></table>}
+      </div>}
       <div className="mini" style={{ marginTop: 6 }}>Solo cuenta lo que hacen los usuarios de Comercial (lo que haces tú desde gerencia no aparece).</div>
     </>}
   </div>;

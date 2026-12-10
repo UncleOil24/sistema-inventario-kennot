@@ -389,7 +389,7 @@ function FichaPostular({ l, notify, onClose, onGuardada }) {
   );
 }
 
-function DetalleLicitacion({ codigo, ficha, tipo, notify, onClose, onCotizar, esAdmin }) {
+export function DetalleLicitacion({ codigo, ficha, tipo, notify, onClose, onCotizar, esAdmin }) {
   const [l, setL] = useState(null);
   useEffect(() => {
     api(`/mercado-publico/licitaciones/${encodeURIComponent(codigo)}`).then(setL).catch((e) => { notify(e.message, "danger"); onClose(); });

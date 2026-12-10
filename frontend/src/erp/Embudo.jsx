@@ -21,7 +21,7 @@ const GRUPOS = [
   ["perdidas", "Perdidas", "rechazadas o no adjudicadas", ""],
 ];
 
-export default function EmbudoCotizaciones({ notify, irA, gerencia = false }) {
+export default function EmbudoCotizaciones({ notify, irA, gerencia = false, onVer }) {
   const [periodo, setPeriodo] = useState(() => { try { return localStorage.getItem("embudo_periodo") || "mes"; } catch { return "mes"; } });
   const [data, setData] = useState(null);
   const [grupo, setGrupo] = useState(null);
@@ -101,7 +101,7 @@ export default function EmbudoCotizaciones({ notify, irA, gerencia = false }) {
                   {gerencia && ["pendientes", "sin_marcar"].includes(c.grupo) && <BotonComercial texto="📌 A Comercial" tipo="cotizacion" refId={c.id} referencia={`Cotización N° ${c.numero} · ${c.cliente || ""}${c.id_solicitud ? ` · ID ${c.id_solicitud}` : ""}`}
                     sugerencias={["Revisa el estado en el portal y márcala Ganada o Perdida", "Llama al cliente y pregunta por la respuesta", "Haz seguimiento a esta cotización"]} notify={notify} />}
                   {c.venta_id ? <button className="btn btn-ghost btn-sm" onClick={() => irA("ventas", c.venta_id)}>Ver venta →</button>
-                    : <button className="btn btn-ghost btn-sm" onClick={() => irA("cotizaciones-buscar", c.numero)}>Abrir →</button>}
+                    : <button className="btn btn-ghost btn-sm" onClick={() => (onVer ? onVer(c.id) : irA("cotizaciones-buscar", c.numero))}>{onVer ? "Ver productos" : "Abrir →"}</button>}
                 </div></td>
               </tr>;
             })}</tbody>

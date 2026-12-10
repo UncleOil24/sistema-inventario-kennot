@@ -207,6 +207,7 @@ const getDashboard = handler(async (req, res) => {
   const dias = (d) => (d ? Math.round((new Date(`${String(d).slice(0, 10)}T12:00:00`) - new Date(`${hoyStr}T12:00:00`)) / 864e5) : null);
   const cuando = (dd) => (dd === 0 ? "hoy" : dd === 1 ? "mañana" : dd < 0 ? `hace ${-dd} día(s)` : `en ${dd} días`);
   const tareas = [];
+  let ivaResumen = null;
   const [ocBorrador, cotPorVencer] = await Promise.all([
     operativo ? OrdenCompra.findAll({ where: { estado: "borrador" }, attributes: ["id", "numero", "proveedor_nombre", "fecha", "subtotal", "venta_id"], order: [["fecha", "ASC"]], limit: 200 }) : [],
     Cotizacion.findAll({ where: { estado: "cotizacion", fecha_validez: { [Op.between]: [hoyStr, ymd(new Date(Date.now() + 3 * 864e5))] } }, attributes: ["id", "numero", "cliente", "fecha_validez", "empresa"], order: [["fecha_validez", "ASC"]], limit: 10 }),
@@ -245,6 +246,11 @@ const getDashboard = handler(async (req, res) => {
       for (const c of cob.clientes.filter((x) => ["critica", "incobrable"].includes(x.peor_tramo)).slice(0, 8)) {
         tareas.push({ tipo: "moroso", urgencia: 0, texto: `${c.cliente}: ${pesosTxt(c.vencido)} vencido hace ${c.max_dias} días`, detalle: c.peor_tramo === "incobrable" ? "Más de 90 días: decidir cobranza externa o castigo" : `Morosidad crítica · crédito ${c.estado_credito === "suspendido" ? "suspendido" : "activo"}`, vista: "cobranza", boton: "Ver cobranza" });
       }
+      // Resumen de IVA para el Inicio de gerencia: cuándo vence y cuánto (por empresa)
+      try {
+        const iv = await calcularIva();
+        ivaResumen = { fecha: cob.iva.fecha, dias: cob.iva.dias, empresas: ["kenott", "tactics"].map((e) => { const m = iv.empresas[e]?.meses.find((x) => x.vence === cob.iva.fecha); return m ? { empresa: e, mes: m.nombre, a_pagar: Math.round(m.a_pagar || 0), pagado: !!m.pagado } : null; }).filter(Boolean) };
+      } catch { /* sin resumen */ }
       // IVA: aviso 5 días antes y el día anterior, por empresa y con el monto calculado (lo confirma el contador)
       if (cob.iva.dias <= 5) {
         const iva = await calcularIva();
@@ -362,7 +368,7 @@ const getDashboard = handler(async (req, res) => {
     }
     if (gerente || admin) {
       for (const e of await Encargo.findAll({ where: { estado: "hecho", visto: false }, order: [["hecho_en", "DESC"]], limit: 30 }))
-        tareas.push({ tipo: "encargo_hecho", encargo_id: e.id, urgencia: 1, texto: `✓ ${e.area === "operativo" ? "Operativo" : "Comercial"} respondió: ${e.respuesta || "hecho"}`, detalle: `Le pediste: «${e.mensaje}»${e.referencia ? ` · ${e.referencia}` : ""} · ${e.hecho_por || ""}`, vista: VISTA[e.tipo] || null, id: ID(e), boton: "Ver" });
+        tareas.push({ tipo: "encargo_hecho", encargo_id: e.id, urgencia: 1, texto: e.aviso ? `📝 ${e.area === "operativo" ? "Operativo" : "Comercial"} modificó: ${e.respuesta}` : `✓ ${e.area === "operativo" ? "Operativo" : "Comercial"} respondió: ${e.respuesta || "hecho"}`, detalle: e.aviso ? `${e.referencia || ""} · ${e.hecho_por || ""} · aviso informativo` : `Le pediste: «${e.mensaje}»${e.referencia ? ` · ${e.referencia}` : ""} · ${e.hecho_por || ""}`, vista: "produccion", id: null, boton: "Ver en Producción" });
     }
   }
   // Llamar a clientes
@@ -475,6 +481,7 @@ const getDashboard = handler(async (req, res) => {
     por_comprar: { cantidad: porComprar.length, detalle: porComprar.slice(0, 10).map((v) => ({ id: v.id, numero: v.numero, cliente: v.cliente_nombre, fecha: v.fecha, neto: n(v.subtotal) })) },
     cuentas_por_cobrar: cxc,
     cuentas_por_pagar: cxp,
+    iva: ivaResumen,
     caja,
     cotizaciones: cotizacionesKpi,
     ultimas_ventas: ventasPeriodo.slice(0, 5).map((v) => ({

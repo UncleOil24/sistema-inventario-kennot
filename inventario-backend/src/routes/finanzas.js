@@ -89,6 +89,39 @@ router.get("/produccion", handler(async (req, res) => {
     FROM historial_venta WHERE tipo IN ('retroceso', 'factura_quitada') AND ${enRango('"createdAt"')} GROUP BY 1 ORDER BY 1`);
   r.correcciones_detalle = await q(`SELECT h."createdAt" AS fecha, h.por, h.tipo, h.texto, h.motivo, v.id AS venta_id, v.numero FROM historial_venta h
     JOIN ventas v ON v.id = h.venta_id WHERE h.tipo IN ('retroceso', 'factura_quitada') AND ${enRango('h."createdAt"')} ORDER BY h."createdAt" DESC LIMIT 100`);
+  // --- Detalle para trabajar desde Producción (listas con acceso a cada documento) ---
+  const cotCampos = `c.id, c.numero, c.empresa, c.cliente, c.id_solicitud, c.nombre_cotizacion AS nombre, c.creado_por AS por, c.fecha, c."createdAt" AS creada,
+    c.subtotal::float AS neto, c.total::float AS total, c.estado, c.venta_id, c.motivo_estado AS motivo, jsonb_array_length(c.items) AS lineas,
+    (SELECT COUNT(*) FROM jsonb_array_elements(c.items) x WHERE (x->>'producto_id') IS NULL)::int AS sin_producto,
+    (SELECT COUNT(*) FROM jsonb_array_elements(c.items) x WHERE x->>'caso' = 'similar')::int AS similares`;
+  const ENVIADA = `NOT c.anterior AND c.estado NOT IN ('borrador', 'espera_proveedor')`;
+  r.cot_hoy = await q(`SELECT ${cotCampos} FROM cotizaciones c WHERE ${ENVIADA} AND c.fecha = '${hoy}' ORDER BY c."createdAt" DESC`);
+  r.cot_lista = await q(`SELECT ${cotCampos} FROM cotizaciones c WHERE ${ENVIADA} AND c.fecha BETWEEN :desde AND :hasta ORDER BY c.fecha DESC, c."createdAt" DESC LIMIT 300`);
+  r.postuladas = await q(`SELECT l.codigo, l.nombre, l.organismo, l.fuente, l.postulada_en AS fecha, l.postulada_por AS por, l.postulada_empresa AS empresa,
+      l.monto_estimado::float AS monto, l.postulada_cotizacion_id AS cotizacion_id, c.numero AS cotizacion, c.total::float AS total, c.estado AS cot_estado
+    FROM licitaciones l LEFT JOIN cotizaciones c ON c.id = l.postulada_cotizacion_id
+    WHERE l.estado_interno = 'postulada' AND ${enRango("l.postulada_en")} ORDER BY l.postulada_en DESC LIMIT 200`);
+  r.ganadas = await q(`SELECT v.id, v.numero, v.cliente_nombre AS cliente, v.empresa, v.fecha, v.total::float AS total, v.subtotal::float AS neto, v.creado_por AS por,
+      c.numero AS cotizacion, c.id AS cotizacion_id FROM ventas v LEFT JOIN cotizaciones c ON c.id = v.cotizacion_id
+    WHERE v.estado <> 'anulada' AND v.fecha BETWEEN :desde AND :hasta ORDER BY v.fecha DESC, v.id DESC LIMIT 200`);
+  // Mercado Público de los últimos 2 días: los que cerraron sin postular y los que nadie abrió (siguen "nuevas")
+  r.mp_2dias = (await sequelize.query(`SELECT codigo, nombre, organismo, fuente, fecha_cierre, monto_estimado::float AS monto, estado_interno, relevancia, prioridad
+    FROM licitaciones WHERE fecha_cierre < NOW() AND fecha_cierre >= NOW() - INTERVAL '2 days' AND estado_interno NOT IN ('descartada', 'postulada')
+    ORDER BY (estado_interno = 'nueva') DESC, relevancia DESC NULLS LAST, fecha_cierre DESC LIMIT 100`))[0];
+  // Detalle por persona (al tocar una cifra se ve la lista)
+  r.detalle = {
+    facturas: await q(`SELECT f.numero, f.fecha, f.monto::float AS monto, f.creado_por AS por, f.tipo, v.id AS venta_id, v.numero AS venta, v.cliente_nombre AS cliente
+      FROM facturas f JOIN ventas v ON v.id = f.venta_id WHERE f.fecha BETWEEN :desde AND :hasta ORDER BY f.fecha DESC LIMIT 300`),
+    ordenes_compra: await q(`SELECT o.id, o.numero, o.proveedor_nombre AS proveedor, o.total::float AS monto, o.creado_por AS por, o.estado, o."createdAt" AS fecha, v.id AS venta_id, v.numero AS venta
+      FROM ordenes_compra o LEFT JOIN ventas v ON v.id = o.venta_id WHERE o.estado <> 'anulada' AND ${enRango('o."createdAt"')} ORDER BY o."createdAt" DESC LIMIT 300`),
+    aceptadas: await q(`SELECT id AS venta_id, numero AS venta, cliente_nombre AS cliente, aceptada_por AS por, aceptada_fecha AS fecha, total::float AS monto FROM ventas
+      WHERE aceptada_por IS NOT NULL AND aceptada_fecha IS NOT NULL AND ${enRango("aceptada_fecha")} ORDER BY aceptada_fecha DESC LIMIT 300`),
+    confirmadas: await q(`SELECT id AS venta_id, numero AS venta, cliente_nombre AS cliente, lista_por AS por, lista_fecha AS fecha, total::float AS monto FROM ventas
+      WHERE lista_por IS NOT NULL AND lista_fecha IS NOT NULL AND ${enRango("lista_fecha")} ORDER BY lista_fecha DESC LIMIT 300`),
+    despachadas: await q(`SELECT id AS venta_id, numero AS venta, cliente_nombre AS cliente, despacho_por AS por, despacho_fecha AS fecha, total::float AS monto FROM ventas
+      WHERE despacho_por IS NOT NULL AND despacho_fecha BETWEEN :desde AND :hasta ORDER BY despacho_fecha DESC LIMIT 300`),
+  };
+  r.hoy = hoy;
   res.json({ ok: true, data: r });
 }));
 
