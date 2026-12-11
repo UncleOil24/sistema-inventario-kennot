@@ -70,6 +70,8 @@ app.use(cors({
   exposedHeaders: ["X-Token-Nuevo", "Content-Disposition"],
 }));
 app.use(morgan("dev"));
+// La API no se guarda en la caché del navegador (evita respuestas 304 con cabeceras viejas, como un token vencido)
+app.use("/api", (req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
 app.use(express.json({ limit: "5mb" }));
 // Render está detrás de un proxy: así req.ip es la IP real del cliente
 app.set("trust proxy", 1);

@@ -32,6 +32,15 @@ if (typeof window !== "undefined") {
   ["pointerdown", "keydown", "touchstart", "wheel"].forEach((ev) => window.addEventListener(ev, registrar, { passive: true, capture: true }));
 }
 
+// Lee la fecha de emisión (iat) y de vencimiento (exp) de un token, sin verificarlo (eso lo hace el servidor)
+const datosToken = (t) => { try { return JSON.parse(atob(String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return null; } };
+const esMasNuevo = (nuevo, actual) => {
+  const n = datosToken(nuevo), a = datosToken(actual);
+  if (!n || !n.iat) return false;
+  if (n.exp && n.exp * 1000 < Date.now()) return false;
+  return !a || !a.iat || n.iat > a.iat;
+};
+
 // fetch con el token de sesión. Si el backend responde 401, avisa a la app para volver al login.
 export async function authFetch(url, opciones = {}) {
   const token = getToken();
@@ -39,11 +48,14 @@ export async function authFetch(url, opciones = {}) {
   // Si el servidor tarda (estaba dormido o la red está lenta) se avisa "Conectando con el servidor…"
   const lento = setTimeout(() => window.dispatchEvent(new CustomEvent("conexion-lenta", { detail: true })), 5000);
   let res;
-  try { res = await fetch(url, { ...opciones, headers }); }
+  // cache "no-store": las respuestas de la API no se guardan en el navegador. Una respuesta guardada (304)
+  // traía cabeceras viejas, entre ellas un X-Token-Nuevo vencido que cerraba la sesión al cambiar de área.
+  try { res = await fetch(url, { cache: "no-store", ...opciones, headers }); }
   catch { throw new Error("No hay conexión con el servidor. Revisa internet y reintenta en unos segundos."); }
   finally { clearTimeout(lento); window.dispatchEvent(new CustomEvent("conexion-lenta", { detail: false })); }
   const nuevo = res.headers.get("X-Token-Nuevo");
-  if (nuevo && getToken()) setToken(nuevo);
+  // Solo se acepta un token renovado que sea MÁS NUEVO que el actual y que no esté vencido
+  if (nuevo && getToken() && esMasNuevo(nuevo, getToken())) setToken(nuevo);
   // Solo se cierra la sesión si el 401 es de la sesión ACTUAL: una respuesta atrasada de antes de entrar
   // (o con un token viejo) no debe sacar a quien acaba de iniciar sesión
   if (res.status === 401 && !url.includes("/api/auth/login") && token && token === getToken()) {
