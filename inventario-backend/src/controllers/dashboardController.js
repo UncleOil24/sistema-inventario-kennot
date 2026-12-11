@@ -356,6 +356,19 @@ const getDashboard = handler(async (req, res) => {
     const resp = await Solicitud.findAll({ where: { solicitado_por: firma(req), estado: ["aprobada", "rechazada"], visto: false }, limit: 20 });
     for (const x of resp) tareas.push({ tipo: "respuesta", urgencia: 1, texto: `Gerencia ${x.estado === "aprobada" ? "aprobó" : "rechazó"}: ${require("./solicitudesController").ACCIONES[x.accion]}${x.referencia ? ` · ${x.referencia}` : ""}`, detalle: x.respuesta || x.motivo, vista: x.orden_id && !x.venta_id ? "compras" : "ventas", id: x.orden_id && !x.venta_id ? x.orden_id : x.venta_id, boton: "Ver", solicitud_id: x.id, depto_libre: true });
   }
+  // Ficha de licitación incompleta que cierra en menos de 24 horas
+  if (comercial || gerente) {
+    const pronto = await Licitacion.findAll({ where: { trabajo_etapa: { [Op.ne]: null }, estado_interno: { [Op.notIn]: ["postulada", "descartada"] },
+      fecha_cierre: { [Op.between]: [new Date(), new Date(Date.now() + 24 * 3600e3)] } }, attributes: ["codigo", "nombre", "fecha_cierre", "documentos", "empresa_postula"] });
+    for (const l of pronto) {
+      const falta = (l.documentos || []).filter((d) => d.obligatorio && d.origen !== "registro" && !d.listo);
+      if (!falta.length && l.empresa_postula) continue;
+      const h = Math.max(1, Math.round((new Date(l.fecha_cierre) - Date.now()) / 3600e3));
+      tareas.push({ tipo: "licitacion", urgencia: 0, depto: "comercial", texto: `La licitación «${l.nombre}» cierra en ${h} hora(s) y la ficha está incompleta`,
+        detalle: `${l.codigo}${!l.empresa_postula ? " · falta elegir la empresa" : ""}${falta.length ? ` · faltan ${falta.length} documento(s): ${falta.slice(0, 3).map((d) => d.doc).join(", ")}${falta.length > 3 ? "…" : ""}` : ""}`,
+        vista: "licitaciones", id: l.codigo, boton: "Abrir ficha", cierre: l.fecha_cierre });
+    }
+  }
   // Encargos de gerencia: el área los ve como tarea; gerencia ve los que ya se hicieron
   {
     const Encargo = require("../models/Encargo");

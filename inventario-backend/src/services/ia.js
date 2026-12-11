@@ -639,7 +639,62 @@ async function clasificarProcesos(procesos, resumenCatalogo, { usuario = "sistem
   return salida;
 }
 
+
+// --- Bases de licitación: lee bases, anexos y el foro de preguntas para la Ficha de licitación ---------------
+const HERRAMIENTA_BASES = {
+  name: "registrar_bases",
+  description: "Registra lo clave de las bases de una licitación pública chilena (Mercado Público, Ley 19.886)",
+  input_schema: {
+    type: "object",
+    properties: {
+      resumen: { type: "string", description: "Qué se compra, en 2 o 3 frases simples" },
+      presupuesto: { type: ["number", "null"], description: "Presupuesto disponible TOTAL con IVA en pesos, si las bases lo informan" },
+      presupuesto_neto: { type: ["boolean", "null"], description: "true si el monto informado es NETO (sin IVA)" },
+      lugar_entrega: { type: ["string", "null"] },
+      plazo_entrega: { type: ["string", "null"], description: "Plazo de entrega exigido o máximo, ej. '10 días hábiles'" },
+      vigencia_oferta: { type: ["string", "null"] },
+      forma_pago: { type: ["string", "null"], description: "Ej. 30 días desde la factura" },
+      adjudicacion: { type: ["string", "null"], description: "Total, por línea o por grupo" },
+      criterios: { type: "array", description: "Cuadro de evaluación", items: { type: "object", properties: { criterio: { type: "string" }, peso: { type: ["number", "null"], description: "Porcentaje" }, detalle: { type: ["string", "null"], description: "Cómo se calcula el puntaje, breve" } }, required: ["criterio"] } },
+      grupos: { type: "array", items: { type: "object", properties: { nombre: { type: "string" }, monto: { type: ["number", "null"], description: "Con IVA" } }, required: ["nombre"] } },
+      garantias: { type: "array", items: { type: "object", properties: { tipo: { type: "string", description: "Seriedad de la oferta, fiel cumplimiento…" }, monto: { type: ["string", "null"] }, detalle: { type: ["string", "null"] } }, required: ["tipo"] } },
+      fechas: { type: "array", description: "Hitos: preguntas, respuestas, cierre, apertura, adjudicación, visita a terreno", items: { type: "object", properties: { hito: { type: "string" }, fecha: { type: "string" } }, required: ["hito", "fecha"] } },
+      documentos: { type: "array", description: "TODOS los documentos o anexos que se deben adjuntar a la oferta", items: { type: "object", properties: {
+        doc: { type: "string", description: "Nombre corto, ej. 'Anexo N°1 Identificación del oferente'" },
+        tipo: { type: "string", enum: ["administrativo", "tecnico", "economico"] },
+        obligatorio: { type: "boolean" },
+        inadmisible: { type: "boolean", description: "true si las bases dicen que no presentarlo deja la oferta fuera de bases / inadmisible" },
+        desde_registro: { type: "boolean", description: "true SOLO si las bases dicen expresamente que se toma del Registro de Proveedores y no hay que adjuntarlo" },
+        anexo_para_rellenar: { type: "boolean", description: "true si es un formulario o anexo que entrega el organismo para completar" },
+        detalle: { type: ["string", "null"] } }, required: ["doc", "tipo", "obligatorio"] } },
+      preguntas: { type: "array", description: "Foro de preguntas y respuestas, si el archivo las trae", items: { type: "object", properties: { pregunta: { type: "string" }, respuesta: { type: ["string", "null"] }, fecha: { type: ["string", "null"] } }, required: ["pregunta"] } },
+      alertas: { type: "array", items: { type: "string" }, description: "Lo que puede dejar la oferta fuera o costar caro: visita obligatoria, muestras, garantías altas, multas, plazos muy cortos, requisitos de experiencia" },
+    },
+    required: ["resumen", "criterios", "documentos", "alertas"],
+  },
+};
+
+async function analizarBases(archivos, { usuario = "sistema", codigo = "" } = {}) {
+  const contenido = [];
+  for (const f of archivos.slice(0, 6)) {
+    contenido.push({ type: "text", text: `Archivo: ${f.originalname}` });
+    contenido.push(...(await contenidoArchivo(f)));
+  }
+  contenido.push({ type: "text", text: "Lee estos archivos de la licitación y registra lo clave con la herramienta." });
+  const system = `Eres analista de licitaciones públicas en Chile (Ley 19.886 de Compras Públicas y su reglamento). Lees las bases administrativas y técnicas, sus anexos y el foro de preguntas de un proceso de Mercado Público para una ferretería que oferta (Inversiones Kenott SpA o Tactics Inversiones SpA).
+Reglas:
+- Lista TODOS los documentos que hay que adjuntar a la oferta (administrativos, técnicos y económicos). Marca inadmisible=true cuando las bases digan que su falta deja la oferta fuera de bases, inadmisible o no evaluada.
+- desde_registro=true SOLO si las bases dicen expresamente que ese documento se obtiene del Registro de Proveedores y no se debe adjuntar. Si piden adjuntarlo, aunque esté en el Registro, es false.
+- Los montos en pesos chilenos como número entero. Si el presupuesto se informa neto, indícalo con presupuesto_neto=true.
+- No inventes: si algo no está, déjalo en null o fuera de la lista.
+- Las alertas, cortas y concretas.`;
+  const { datos, uso } = await llamar({ system, contenido, herramienta: HERRAMIENTA_BASES, maxTokens: 12000 });
+  await auditar({ tipo: "bases_licitacion", archivo: `${codigo} · ${archivos.map((f) => f.originalname).join(", ")}`.slice(0, 250), usuario, modelo: MODELO(), entrada_tokens: uso.input_tokens, salida_tokens: uso.output_tokens, respuesta: datos });
+  return datos || {};
+}
+
 module.exports = {
+  analizarBases,
   extraerDocumento,
   clasificarProcesos,
   calzarLineas,

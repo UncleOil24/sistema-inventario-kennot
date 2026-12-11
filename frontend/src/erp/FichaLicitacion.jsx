@@ -1,0 +1,359 @@
+// Ficha de licitación: la matriz para trabajar una licitación (no Compra Ágil), en tres etapas para no gastar
+// esfuerzo en todas: 1 Ver (lo clave para decidir) → 2 Trabajar (bases, cuadro de evaluación, comparación con la
+// cotización) → 3 Participar (documentos por empresa, anexos, datos para rellenar y freno antes de postular).
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api, fmt, fecha, authFetch, API_URL } from "./lib";
+import { Modal, Cargando, confirmar } from "./ui";
+
+const EMPRESAS = [["kenott", "Kenott"], ["tactics", "Tactics"], ["ambas", "Ambas"]];
+const NOMBRE_EMP = { kenott: "Kenott", tactics: "Tactics" };
+const TIPO_DOC = { administrativo: "Administrativo", tecnico: "Técnico", economico: "Económico" };
+const SUGERENCIAS_DOC = ["Patente comercial", "Reglamento Ley Karin", "Programa de integridad", "Certificado de vigencia de la sociedad", "Datos bancarios", "Declaración jurada de no inhabilidad", "Certificado de antecedentes laborales (F30)", "Escritura de constitución"];
+const DATOS = [["razon_social", "Razón social"], ["rut", "RUT empresa"], ["giro", "Giro"], ["direccion", "Dirección"], ["comuna", "Comuna"], ["telefono", "Teléfono"], ["email", "Correo"], ["representante", "Representante legal"], ["rut_representante", "RUT representante"], ["banco", "Banco"], ["tipo_cuenta", "Tipo de cuenta"], ["numero_cuenta", "N° de cuenta"]];
+const hora = (d) => new Date(d).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+async function subirVarios(path, archivos, extra = {}) {
+  const fd = new FormData();
+  [...archivos].forEach((a) => fd.append("archivos", a));
+  Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
+  const res = await authFetch(`${API_URL}/api${path}`, { method: "POST", body: fd });
+  let data; try { data = await res.json(); } catch { throw new Error(`Error ${res.status} del servidor`); }
+  if (!res.ok || !data.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data.data;
+}
+async function subirUno(path, archivo, extra = {}) {
+  const fd = new FormData(); fd.append("archivo", archivo);
+  Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
+  const res = await authFetch(`${API_URL}/api${path}`, { method: "POST", body: fd });
+  let data; try { data = await res.json(); } catch { throw new Error(`Error ${res.status} del servidor`); }
+  if (!res.ok || !data.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data.data;
+}
+const ver = (path, nombre) => import("./Visor").then((m) => m.verArchivo(path, nombre));
+
+export default function FichaLicitacion({ codigo, notify, onClose, onCambio }) {
+  const [l, setL] = useState(null);
+  const [archivos, setArchivos] = useState([]);
+  const [tab, setTab] = useState("ver");
+  const [leyendo, setLeyendo] = useState(false);
+  const cargar = useCallback(async () => {
+    try {
+      const [d, a] = await Promise.all([api(`/mercado-publico/licitaciones/${encodeURIComponent(codigo)}`), api(`/mercado-publico/licitaciones/${encodeURIComponent(codigo)}/archivos`)]);
+      setL(d); setArchivos(a);
+      return d;
+    } catch (e) { notify(e.message, "danger"); return null; }
+  }, [codigo]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { cargar().then((d) => { if (d?.trabajo_etapa) setTab(d.trabajo_etapa); }); }, [cargar]);
+  const guardar = async (cambios, aviso) => {
+    try { const d = await api(`/mercado-publico/licitaciones/${encodeURIComponent(codigo)}`, { method: "PUT", body: cambios }); setL((x) => ({ ...x, ...d })); if (aviso) notify(aviso); onCambio?.(); return d; }
+    catch (e) { notify(e.message, "danger"); return null; }
+  };
+  const etapa = async (e) => { await guardar({ trabajo_etapa: e }); setTab(e); };
+
+  if (!l) return <Modal titulo={`// Ficha de licitación ${codigo}`} onClose={onClose} ancho={980}><Cargando /></Modal>;
+  const horas = l.fecha_cierre ? (new Date(l.fecha_cierre) - Date.now()) / 3600e3 : null;
+  const cierreTxt = horas == null ? "sin fecha de cierre" : horas < 0 ? `cerró el ${hora(l.fecha_cierre)}` : horas < 48 ? `cierra en ${Math.round(horas)} hora(s)` : `cierra en ${Math.floor(horas / 24)} días · ${hora(l.fecha_cierre)}`;
+  const docs = l.documentos || [];
+  const pendientes = docs.filter((d) => d.obligatorio && d.origen !== "registro" && !d.listo);
+  const PASOS = [["ver", "1 · Ver", "lo clave para decidir"], ["trabajar", "2 · Trabajar", "bases y análisis"], ["participar", "3 · Participar", "documentos y anexos"]];
+
+  return (
+    <Modal titulo={`// Ficha de licitación ${l.codigo}`} onClose={onClose} ancho={1000}
+      footer={<>
+        <a className="btn btn-ghost" href={l.ficha} target="_blank" rel="noreferrer">Ver en Mercado Público ↗</a>
+        <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
+      </>}>
+      <div className="fl-cab">
+        <div className="calido-nom" style={{ fontSize: 15 }}>{l.nombre}</div>
+        <div className="calido-meta"><span>{l.organismo}</span><span className={horas != null && horas >= 0 && horas < 24 ? "estado estado-danger" : horas != null && horas >= 0 && horas < 72 ? "estado estado-warn" : ""}>{cierreTxt}</span>
+          {l.empresa_postula && <span className={`estado ${l.empresa_postula === "tactics" ? "estado-info" : "estado-ok"}`}>Postula {l.empresa_postula === "ambas" ? "Kenott y Tactics" : NOMBRE_EMP[l.empresa_postula]}</span>}
+          {docs.length > 0 && <span className={`estado ${pendientes.length ? "estado-warn" : "estado-ok"}`}>docs {docs.filter((d) => d.listo || d.origen === "registro").length}/{docs.length}</span>}</div>
+      </div>
+      <div className="fl-pasos">
+        {PASOS.map(([k, t, s], i) => {
+          const habil = k === "ver" || l.trabajo_etapa === "participar" || (k === "trabajar" && l.trabajo_etapa);
+          return <button key={k} className={`fl-paso ${tab === k ? "activo" : ""} ${habil ? "" : "apagado"}`} onClick={() => (habil ? setTab(k) : notify(i === 1 ? "Primero decide si conviene: «Trabajar esta licitación» en la etapa 1" : "Pasa a esta etapa desde «Trabajar»", "info"))}>
+            <b>{t}</b><span>{s}</span></button>;
+        })}
+      </div>
+      {tab === "ver" && <EtapaVer l={l} guardar={guardar} onTrabajar={() => etapa("trabajar")} />}
+      {tab === "trabajar" && <EtapaTrabajar l={l} archivos={archivos} notify={notify} guardar={guardar} leyendo={leyendo} setLeyendo={setLeyendo}
+        recargar={cargar} onParticipar={() => etapa("participar")} />}
+      {tab === "participar" && <EtapaParticipar l={l} archivos={archivos} notify={notify} guardar={guardar} recargar={cargar} pendientes={pendientes} />}
+    </Modal>
+  );
+}
+
+// --- 1 · Ver: lo clave para decidir si vale la pena trabajarla ---
+function EtapaVer({ l, guardar, onTrabajar }) {
+  const [todos, setTodos] = useState(false);
+  const items = l.items || [];
+  const a = l.analisis;
+  const inadm = (l.documentos || []).filter((d) => d.inadmisible);
+  return <>
+    <div className="stats" style={{ marginBottom: 10 }}>
+      <div className="stat-card"><div className="stat-label">💰 Presupuesto (con IVA)</div><div className="stat-value" style={{ fontSize: 20 }}>{l.presupuesto ? fmt(l.presupuesto) : l.monto_estimado ? fmt(l.monto_estimado) : "—"}</div><div className="mini">{l.presupuesto ? "según las bases" : l.monto_estimado ? "monto informado en el portal" : "no informado"}</div></div>
+      <div className="stat-card"><div className="stat-label">📦 Productos</div><div className="stat-value" style={{ fontSize: 20 }}>{items.length}</div><div className="mini">{l.lugar_entrega ? `entrega: ${l.lugar_entrega}` : "lugar de entrega por revisar"}</div></div>
+      <div className="stat-card"><div className="stat-label">❓ Preguntas del foro</div><div className="stat-value" style={{ fontSize: 20 }}>{(l.preguntas || []).length}</div><div className="mini">{(l.preguntas || []).length ? `${l.preguntas.filter((p) => p.respuesta).length} respondidas` : "sin cargar"}</div></div>
+      <div className="stat-card"><div className="stat-label">⏱ Reclamos por pago</div>
+        <input type="number" min="0" defaultValue={l.reclamos_pago ?? ""} placeholder="ver en el portal" onBlur={(e) => { const v = e.target.value; if (String(v) !== String(l.reclamos_pago ?? "")) guardar({ reclamos_pago: v }); }} style={{ fontSize: 18, padding: "4px 8px", maxWidth: 140 }} />
+        <div className="mini">{l.reclamos_pago > 20 ? "⚠ el organismo suele pagar tarde" : "reclamos del último año (portal)"}</div></div>
+    </div>
+    {a?.resumen && <div className="aviso info" style={{ marginBottom: 10 }}>📝 {a.resumen}</div>}
+    <div className="fl-seccion"><h4>📦 Qué piden</h4>
+      {!items.length ? <div className="mini">El portal no trae el detalle de productos: revisa las bases.</div> : <table className="table table-compacta"><tbody>
+        {(todos ? items : items.slice(0, 8)).map((i, k) => <tr key={k}><td>{i.producto || i.descripcion}{i.descripcion && i.producto && <div className="mini">{i.descripcion}</div>}</td><td className="price-cell">{i.cantidad} {String(i.unidad || "").toLowerCase()}</td></tr>)}
+      </tbody></table>}
+      {items.length > 8 && <button className="calido-mas" onClick={() => setTodos(!todos)}>{todos ? "▴ ver menos" : `▾ ver ${items.length - 8} más`}</button>}
+    </div>
+    <div className="fl-seccion"><h4>📋 Requisitos principales</h4>
+      {!a ? <div className="mini">Aún no se leen las bases. Si la licitación conviene, pasa a «Trabajar» y súbelas: el sistema saca los requisitos, el cuadro de evaluación y los documentos.</div> : <>
+        {(a.alertas || []).length > 0 && <ul className="fl-alertas">{a.alertas.map((x, k) => <li key={k}>⚠ {x}</li>)}</ul>}
+        <div className="mini">{(l.documentos || []).length} documento(s) exigido(s){inadm.length ? ` · ${inadm.length} dejan la oferta inadmisible si faltan` : ""}{a.plazo_entrega ? ` · plazo de entrega: ${a.plazo_entrega}` : ""}</div>
+      </>}
+    </div>
+    <div className="fl-seccion"><h4>❓ Preguntas y respuestas</h4>
+      {!(l.preguntas || []).length ? <div className="mini">Sin preguntas cargadas. En el portal: «Preguntas licitación» → «Descargar preguntas», y súbelas en «Trabajar» como «Preguntas del foro».</div>
+        : <Preguntas lista={l.preguntas} />}
+    </div>
+    {!l.trabajo_etapa ? <div className="que-hacer-ahora" style={{ borderColor: "rgba(47,158,140,.6)", background: "rgba(47,158,140,.08)" }}>
+      <span className="qha-ico">🧭</span>
+      <div className="qha-txt"><h4 style={{ color: "#1f6b5f" }}>¿Conviene trabajarla?</h4><div className="mini">Si los productos son del rubro, el presupuesto alcanza y el organismo paga, pásala a trabajo: ahí subes las bases y se analiza completa.</div></div>
+      <button className="btn btn-primary" onClick={onTrabajar}>Trabajar esta licitación →</button>
+    </div> : <div className="mini" style={{ color: "var(--success)" }}>✓ En trabajo: sigue en la etapa {l.trabajo_etapa === "participar" ? "3 · Participar" : "2 · Trabajar"}.</div>}
+  </>;
+}
+
+function Preguntas({ lista }) {
+  const [todas, setTodas] = useState(false);
+  return <>
+    {(todas ? lista : lista.slice(0, 3)).map((p, k) => <div key={k} className="fl-pregunta"><div><b>P{k + 1}.</b> {p.pregunta}</div><div className={p.respuesta ? "" : "mini"}>↳ {p.respuesta || "sin respuesta aún"}</div></div>)}
+    {lista.length > 3 && <button className="calido-mas" onClick={() => setTodas(!todas)}>{todas ? "▴ ver menos" : `▾ ver ${lista.length - 3} más`}</button>}
+  </>;
+}
+
+// --- 2 · Trabajar: subir bases y anexos, análisis, cuadro de evaluación y comparación con la cotización ---
+function EtapaTrabajar({ l, archivos, notify, guardar, leyendo, setLeyendo, recargar, onParticipar }) {
+  const [tipo, setTipo] = useState("bases");
+  const input = useRef(null);
+  const [pres, setPres] = useState(l.presupuesto ? Math.round(l.presupuesto) : "");
+  const [grupos, setGrupos] = useState(l.grupos || []);
+  useEffect(() => { setPres(l.presupuesto ? Math.round(l.presupuesto) : ""); setGrupos(l.grupos || []); }, [l.presupuesto, l.grupos]);
+  const a = l.analisis || {};
+  const subir = async (files) => {
+    if (!files?.length) return;
+    setLeyendo(true);
+    try {
+      const r = await subirVarios(`/mercado-publico/licitaciones/${encodeURIComponent(l.codigo)}/archivos`, files, { tipo });
+      notify(r.leido ? "✓ Leído: la ficha se completó con lo de las bases (revísalo)" : "✓ Archivo guardado");
+      await recargar();
+    } catch (e) { notify(e.message, "danger"); } finally { setLeyendo(false); if (input.current) input.current.value = ""; }
+  };
+  const releer = async () => { setLeyendo(true); try { await api(`/mercado-publico/licitaciones/${encodeURIComponent(l.codigo)}/analizar`, { method: "POST" }); notify("✓ Bases leídas de nuevo"); await recargar(); } catch (e) { notify(e.message, "danger"); } finally { setLeyendo(false); } };
+  const borrar = async (x) => { if (!(await confirmar(`¿Quitar «${x.nombre_archivo}» de la ficha?`, { boton: "Quitar", peligro: true }))) return; try { await api(`/mercado-publico/archivos/${x.id}`, { method: "DELETE" }); await recargar(); } catch (e) { notify(e.message, "danger"); } };
+  const cots = l.cotizaciones || [];
+  const presN = Number(pres) || 0;
+  const TIPOS = [["bases", "📘 Bases"], ["anexo", "📎 Anexos"], ["preguntas", "❓ Preguntas del foro"]];
+  return <>
+    <div className="fl-seccion"><h4>📥 Bases, anexos y preguntas</h4>
+      <div className="chips" style={{ marginBottom: 6 }}>{TIPOS.map(([k, t]) => <button key={k} className={`chip ${tipo === k ? "activo" : ""}`} onClick={() => setTipo(k)}>{t}</button>)}</div>
+      <label className={`fl-subir ${leyendo ? "ocupado" : ""}`}>
+        <input ref={input} type="file" multiple accept=".pdf,.docx,.xlsx,.xlsm,.png,.jpg,.jpeg,.txt,.csv" disabled={leyendo} onChange={(e) => subir(e.target.files)} style={{ display: "none" }} />
+        {leyendo ? <><span className="spinner"></span> Leyendo los archivos… puede tardar 1 a 2 minutos</> : <>⬆ Toca para subir {tipo === "bases" ? "las bases (PDF o Word)" : tipo === "anexo" ? "los anexos" : "el archivo de preguntas del foro"} · el sistema los lee y completa la ficha</>}
+      </label>
+      {archivos.filter((x) => x.tipo !== "oferta").length > 0 && <div className="fl-archivos">
+        {archivos.filter((x) => x.tipo !== "oferta").map((x) => <div key={x.id} className="fl-archivo">
+          <span>{x.tipo === "bases" ? "📘" : x.tipo === "anexo" ? "📎" : "❓"} {x.nombre_archivo}</span>
+          <span><button className="link mini" onClick={() => ver(`/mercado-publico/archivos/${x.id}?ver=1`, x.nombre_archivo)}>ver</button> · <button className="link mini" onClick={() => borrar(x)}>quitar</button></span>
+        </div>)}
+        <button className="btn btn-ghost btn-sm" disabled={leyendo} onClick={releer}>↻ Volver a leer todo</button>
+      </div>}
+    </div>
+
+    {a.resumen && <div className="aviso info" style={{ marginBottom: 10 }}>📝 {a.resumen}{a.leido_en && <div className="mini">Leído {hora(a.leido_en)} de: {(a.archivos || []).join(", ")}</div>}</div>}
+    {(a.alertas || []).length > 0 && <div className="fl-seccion alerta"><h4>⚠ Ojo con esto</h4><ul className="fl-alertas">{a.alertas.map((x, k) => <li key={k}>{x}</li>)}</ul></div>}
+
+    <div className="fl-seccion"><h4>💰 Presupuesto y nuestra oferta</h4>
+      <div className="fields-row">
+        <div className="field"><label>Presupuesto disponible (con IVA)</label><input type="number" value={pres} onChange={(e) => setPres(e.target.value)} onBlur={() => guardar({ presupuesto: pres })} /></div>
+        <div className="field"><label>Lugar de entrega</label><input defaultValue={l.lugar_entrega || ""} onBlur={(e) => e.target.value !== (l.lugar_entrega || "") && guardar({ lugar_entrega: e.target.value })} placeholder="Ej: Bodega municipal, Linares" /></div>
+      </div>
+      {!cots.length ? <div className="mini">Aún no hay cotización con este ID. Cuando la hagas, aquí se compara con el presupuesto.</div>
+        : cots.map((c) => { const t = Number(c.total) || 0; const dif = presN ? Math.round(((t - presN) / presN) * 100) : null; const sobre = dif != null && dif > 0;
+          return <div key={c.id} className={`fl-compara ${dif == null ? "" : sobre ? "mal" : "bien"}`}>
+            <b>{c.empresa === "tactics" ? "Tactics" : "Kenott"} N{c.numero}</b> · {fmt(t)} con IVA
+            {dif == null ? <span> · ingresa el presupuesto para comparar</span> : sobre ? <span> · <b>{dif}% sobre el presupuesto</b> ({fmt(t - presN)} de más): revisa precios o la oferta puede quedar fuera</span> : <span> · ✓ {Math.abs(dif)}% bajo el presupuesto ({fmt(presN - t)} de margen)</span>}
+          </div>; })}
+      <div className="field" style={{ marginTop: 8 }}>
+        <label>Por grupo (si las bases separan montos)</label>
+        {grupos.map((g, k) => { const of = Number(g.oferta) || 0, mo = Number(g.monto) || 0; const dif = mo && of ? Math.round(((of - mo) / mo) * 100) : null;
+          return <div key={k} className="fl-grupo">
+            <input value={g.nombre} placeholder="Grupo" onChange={(e) => setGrupos(grupos.map((x, j) => (j === k ? { ...x, nombre: e.target.value } : x)))} />
+            <input type="number" value={g.monto || ""} placeholder="Presupuesto con IVA" onChange={(e) => setGrupos(grupos.map((x, j) => (j === k ? { ...x, monto: e.target.value } : x)))} />
+            <input type="number" value={g.oferta || ""} placeholder="Nuestra oferta con IVA" onChange={(e) => setGrupos(grupos.map((x, j) => (j === k ? { ...x, oferta: e.target.value } : x)))} />
+            <span className={`mini ${dif != null && dif > 0 ? "stock-low" : ""}`}>{dif == null ? "" : dif > 0 ? `⚠ ${dif}% sobre` : `✓ ${Math.abs(dif)}% bajo`}</span>
+            <button className="btn btn-ghost btn-sm" onClick={() => setGrupos(grupos.filter((_, j) => j !== k))}>✕</button>
+          </div>; })}
+        <span><button className="link" onClick={() => setGrupos([...grupos, { nombre: "", monto: "", oferta: "" }])}>+ Agregar grupo</button>{" "}
+          {JSON.stringify(grupos) !== JSON.stringify(l.grupos || []) && <button className="btn btn-primary btn-sm" onClick={() => guardar({ grupos }, "✓ Grupos guardados")}>Guardar grupos</button>}</span>
+      </div>
+    </div>
+
+    {(a.criterios || []).length > 0 && <div className="fl-seccion"><h4>🏁 Cuadro de evaluación</h4>
+      {a.criterios.map((c, k) => <div key={k} className="fl-criterio">
+        <div className="fl-crit-nom"><b>{c.criterio}</b>{c.detalle && <div className="mini">{c.detalle}</div>}</div>
+        <div className="fl-crit-barra"><div style={{ width: `${Math.min(100, Number(c.peso) || 0)}%` }} /></div>
+        <b className="fl-crit-peso">{c.peso != null ? `${c.peso}%` : "—"}</b>
+      </div>)}
+    </div>}
+
+    {(a.plazo_entrega || a.vigencia_oferta || a.forma_pago || a.adjudicacion || (a.garantias || []).length > 0) && <div className="fl-seccion"><h4>📄 Condiciones</h4>
+      <div className="fl-condiciones">
+        {a.plazo_entrega && <div><span>Plazo de entrega</span><b>{a.plazo_entrega}</b></div>}
+        {a.vigencia_oferta && <div><span>Vigencia de la oferta</span><b>{a.vigencia_oferta}</b></div>}
+        {a.forma_pago && <div><span>Forma de pago</span><b>{a.forma_pago}</b></div>}
+        {a.adjudicacion && <div><span>Adjudicación</span><b>{a.adjudicacion}</b></div>}
+        {(a.garantias || []).map((g, k) => <div key={k}><span>Garantía · {g.tipo}</span><b>{g.monto || "—"}</b>{g.detalle && <em>{g.detalle}</em>}</div>)}
+      </div></div>}
+
+    {(a.fechas || []).length > 0 && <div className="fl-seccion"><h4>📅 Fechas</h4><div className="fl-condiciones">{a.fechas.map((f, k) => <div key={k}><span>{f.hito}</span><b>{f.fecha}</b></div>)}</div></div>}
+    {(l.preguntas || []).length > 0 && <div className="fl-seccion"><h4>❓ Preguntas y respuestas ({l.preguntas.length})</h4><Preguntas lista={l.preguntas} /></div>}
+
+    <div className="que-hacer-ahora" style={{ borderColor: "rgba(47,158,140,.6)", background: "rgba(47,158,140,.08)" }}>
+      <span className="qha-ico">🧾</span>
+      <div className="qha-txt"><h4 style={{ color: "#1f6b5f" }}>¿Vamos a participar?</h4><div className="mini">Pasa a preparar la oferta: empresa, documentos, anexos y lo que falta antes de postular.</div></div>
+      <button className="btn btn-primary" onClick={onParticipar}>Preparar la oferta →</button>
+    </div>
+  </>;
+}
+
+// --- 3 · Participar: empresa, documentos (completos y pendientes), documentos de la empresa, anexos y datos ---
+function EtapaParticipar({ l, archivos, notify, guardar, recargar, pendientes }) {
+  const docs = l.documentos || [];
+  const [nuevo, setNuevo] = useState("");
+  const subirPara = useRef(null);
+  const [subiendo, setSubiendo] = useState(null);
+  const setDocs = (xs, aviso) => guardar({ documentos: xs }, aviso);
+  const cambiar = (k, cambios) => setDocs(docs.map((d, j) => (j === k ? { ...d, ...cambios } : d)));
+  const subirDoc = async (k, file) => {
+    if (!file) return;
+    setSubiendo(k);
+    try {
+      const r = await subirVarios(`/mercado-publico/licitaciones/${encodeURIComponent(l.codigo)}/archivos`, [file], { tipo: "oferta", leer: "0" });
+      const a = r.archivos[0];
+      await setDocs(docs.map((d, j) => (j === k ? { ...d, listo: true, archivo: { tipo: "ficha", id: a.id, nombre: a.nombre_archivo } } : d)), `✓ «${docs[k].doc}» listo`);
+      await recargar();
+    } catch (e) { notify(e.message, "danger"); } finally { setSubiendo(null); }
+  };
+  const completos = docs.filter((d) => d.listo || d.origen === "registro");
+  const inadm = pendientes.filter((d) => d.inadmisible);
+  const anexos = archivos.filter((x) => x.tipo === "anexo");
+  return <>
+    <div className="fl-seccion"><h4>🏢 Empresa que postula</h4>
+      <div className="chips">{EMPRESAS.map(([v, t]) => <button key={v} className={`chip ${l.empresa_postula === v ? "activo" : ""}`} onClick={() => guardar({ empresa_postula: v }, `✓ Postula ${t}: se marcaron los documentos que la empresa ya tiene`)}>{t}</button>)}</div>
+      {l.empresa_postula === "ambas" && <div className="mini">Postulan las dos empresas: cada una necesita sus propios documentos.</div>}
+    </div>
+
+    <div className="fl-seccion"><h4>📑 Documentos de la oferta <span className="mini">· {completos.length} de {docs.length} listos</span></h4>
+      <div className="calido-chips" style={{ marginBottom: 8 }}>
+        <span className="estado estado-ok">✓ {completos.length} completo(s)</span>
+        <span className={`estado ${pendientes.length ? "estado-warn" : "estado-ok"}`}>⏳ {pendientes.length} pendiente(s)</span>
+        {inadm.length > 0 && <span className="estado estado-danger">⚠ {inadm.length} dejan la oferta inadmisible si faltan</span>}
+      </div>
+      {!docs.length && <div className="mini">Sube las bases en «Trabajar» para traer la lista de documentos, o agrégalos a mano.</div>}
+      <input ref={subirPara} type="file" style={{ display: "none" }} onChange={(e) => { const k = Number(subirPara.current.dataset.k); subirDoc(k, e.target.files[0]); e.target.value = ""; }} />
+      {docs.map((d, k) => <div key={k} className={`fl-doc ${d.listo || d.origen === "registro" ? "listo" : d.obligatorio ? "falta" : ""}`}>
+        <label className="fl-doc-check"><input type="checkbox" checked={!!d.listo} onChange={(e) => cambiar(k, { listo: e.target.checked })} /></label>
+        <div className="fl-doc-txt">
+          <div className="calido-nom">{d.doc}</div>
+          <div className="calido-meta">
+            <span className="estado estado-neutral">{TIPO_DOC[d.tipo] || d.tipo}</span>
+            {d.obligatorio ? <span className="estado estado-info">Obligatorio</span> : <span className="estado estado-neutral">Opcional</span>}
+            {d.inadmisible && <span className="estado estado-danger">Inadmisible si falta</span>}
+            {d.anexo && <span className="estado estado-warn">Anexo para rellenar</span>}
+            {d.archivo && <button className="link mini" onClick={() => d.archivo.tipo === "empresa" ? ver(`/empresa/documentos/${d.archivo.ids[0]}/archivo?ver=1`, d.archivo.nombre) : ver(`/mercado-publico/archivos/${d.archivo.id}?ver=1`, d.archivo.nombre)}>📄 {d.archivo.tipo === "empresa" ? `de la empresa: ${d.archivo.nombre}` : d.archivo.nombre}</button>}
+          </div>
+          {d.detalle && <div className="mini">{d.detalle}</div>}
+          <div className="fl-doc-origen">
+            <button className={`chip ${d.origen !== "registro" ? "activo" : ""}`} onClick={() => cambiar(k, { origen: "subir" })}>Subir con la oferta</button>
+            <button className={`chip ${d.origen === "registro" ? "activo" : ""}`} title="Solo si las bases dicen que lo toman del Registro de Proveedores" onClick={() => cambiar(k, { origen: "registro" })}>Lo toma del Registro</button>
+            {d.origen === "registro" && <span className="mini">· revisa que esté vigente en el Registro</span>}
+          </div>
+        </div>
+        <div className="fl-doc-acc">
+          <button className="btn btn-ghost btn-sm" disabled={subiendo === k} onClick={() => { subirPara.current.dataset.k = k; subirPara.current.click(); }}>{subiendo === k ? "Subiendo…" : d.archivo ? "Cambiar archivo" : "⬆ Subir"}</button>
+          <button className="link mini" onClick={async () => { if (await confirmar(`¿Quitar «${d.doc}» de la lista?`, { boton: "Quitar" })) setDocs(docs.filter((_, j) => j !== k)); }}>quitar</button>
+        </div>
+      </div>)}
+      <div className="pago-form" style={{ marginTop: 6 }}>
+        <input value={nuevo} placeholder="Otro documento que piden las bases" onChange={(e) => setNuevo(e.target.value)} />
+        <button className="btn btn-ghost btn-sm" disabled={!nuevo.trim()} onClick={() => { setDocs([...docs, { doc: nuevo.trim(), tipo: "administrativo", obligatorio: true, inadmisible: false, origen: "subir", listo: false }]); setNuevo(""); }}>+ Agregar</button>
+      </div>
+      <div className="mini" style={{ marginTop: 6 }}>Ante la duda, <b>súbelo con la oferta</b> aunque esté en el escritorio de la empresa: si las bases lo piden adjunto y no va, la oferta puede quedar inadmisible.</div>
+    </div>
+
+    {anexos.length > 0 && <div className="fl-seccion"><h4>📎 Anexos para rellenar</h4>
+      {anexos.map((x) => <div key={x.id} className="fl-archivo"><span>📎 {x.nombre_archivo}</span><span><button className="link mini" onClick={() => ver(`/mercado-publico/archivos/${x.id}?ver=1`, x.nombre_archivo)}>ver / descargar</button></span></div>)}
+      <div className="mini">Descárgalo, complétalo con los datos de abajo y súbelo en su documento de la lista.</div>
+    </div>}
+
+    {l.empresa_postula && <DocumentosEmpresa empresas={l.empresa_postula === "ambas" ? ["kenott", "tactics"] : [l.empresa_postula]} notify={notify} onCambio={() => guardar({ documentos: docs })} />}
+    {l.empresa_postula && (l.empresa_postula === "ambas" ? ["kenott", "tactics"] : [l.empresa_postula]).map((e) => <DatosEmpresa key={e} empresa={e} notify={notify} />)}
+  </>;
+}
+
+// Documentos guardados de la empresa (se suben una vez y se usan en todas las licitaciones)
+function DocumentosEmpresa({ empresas, notify, onCambio }) {
+  const [lista, setLista] = useState(null);
+  const [form, setForm] = useState({ empresa: empresas[0], nombre: "", vence: "" });
+  const archivo = useRef(null);
+  const [subiendo, setSubiendo] = useState(false);
+  const cargar = useCallback(() => api("/empresa/documentos").then(setLista).catch((e) => notify(e.message, "danger")), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => { setForm((f) => ({ ...f, empresa: empresas.includes(f.empresa) ? f.empresa : empresas[0] })); }, [empresas.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hoy = new Date().toISOString().slice(0, 10);
+  const subir = async () => {
+    const f = archivo.current?.files?.[0];
+    if (!form.nombre.trim() || !f) return notify("Escribe qué documento es y elige el archivo", "danger");
+    setSubiendo(true);
+    try { await subirUno("/empresa/documentos", f, form); notify(`✓ ${form.nombre} de ${NOMBRE_EMP[form.empresa]} guardado: sirve para todas las licitaciones`); setForm({ ...form, nombre: "", vence: "" }); archivo.current.value = ""; await cargar(); onCambio?.(); }
+    catch (e) { notify(e.message, "danger"); } finally { setSubiendo(false); }
+  };
+  const borrar = async (d) => { if (!(await confirmar(`¿Borrar «${d.nombre}» de ${NOMBRE_EMP[d.empresa]}?`, { boton: "Borrar", peligro: true }))) return; try { await api(`/empresa/documentos/${d.id}`, { method: "DELETE" }); cargar(); } catch (e) { notify(e.message, "danger"); } };
+  return <div className="fl-seccion"><h4>🗂 Documentos guardados de la empresa</h4>
+    {!lista ? <Cargando /> : empresas.map((e) => { const xs = lista.filter((d) => d.empresa === e); return <div key={e} style={{ marginBottom: 8 }}>
+      <div className="mini" style={{ fontWeight: 700, marginBottom: 4 }}>{NOMBRE_EMP[e]} · {xs.length} documento(s)</div>
+      {!xs.length ? <div className="mini">Aún no tiene documentos guardados.</div> : xs.map((d) => <div key={d.id} className="fl-archivo">
+        <span>📄 {d.nombre} {d.vence && <span className={`estado ${d.vence < hoy ? "estado-danger" : "estado-neutral"}`}>{d.vence < hoy ? "vencido" : "vence"} {fecha(d.vence)}</span>}</span>
+        <span><button className="link mini" onClick={() => ver(`/empresa/documentos/${d.id}/archivo?ver=1`, d.nombre_archivo)}>ver</button> · <button className="link mini" onClick={() => borrar(d)}>borrar</button></span>
+      </div>)}
+    </div>; })}
+    <div className="fl-grupo" style={{ gridTemplateColumns: empresas.length > 1 ? "auto 2fr 1fr 2fr auto" : "2fr 1fr 2fr auto" }}>
+      {empresas.length > 1 && <select value={form.empresa} onChange={(e) => setForm({ ...form, empresa: e.target.value })}>{empresas.map((e) => <option key={e} value={e}>{NOMBRE_EMP[e]}</option>)}</select>}
+      <input list="docs-empresa-sug" value={form.nombre} placeholder="Qué documento es (ej. Patente comercial)" onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
+      <input type="date" value={form.vence} title="Vence (opcional)" onChange={(e) => setForm({ ...form, vence: e.target.value })} />
+      <input ref={archivo} type="file" />
+      <button className="btn btn-primary btn-sm" disabled={subiendo} onClick={subir}>{subiendo ? "Subiendo…" : "Guardar"}</button>
+    </div>
+    <datalist id="docs-empresa-sug">{SUGERENCIAS_DOC.map((s) => <option key={s} value={s} />)}</datalist>
+    <div className="mini">Ejemplos: patente comercial (solo Kenott), reglamento Ley Karin y programa de integridad (las dos), certificado de vigencia. Al elegir la empresa, se marcan solos en la lista de documentos.</div>
+  </div>;
+}
+
+// Datos de la empresa para rellenar anexos (con botón copiar)
+function DatosEmpresa({ empresa, notify }) {
+  const [d, setD] = useState(null);
+  const [editar, setEditar] = useState(false);
+  useEffect(() => { api(`/empresa/datos/${empresa}`).then((x) => { setD(x); if (!Object.values(x || {}).some(Boolean)) setEditar(true); }).catch((e) => notify(e.message, "danger")); }, [empresa]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return null;
+  const copiar = (v) => { try { navigator.clipboard.writeText(v); notify("✓ Copiado"); } catch { notify("No se pudo copiar", "danger"); } };
+  const guardar = async () => { try { setD(await api(`/empresa/datos/${empresa}`, { method: "PUT", body: d })); setEditar(false); notify(`✓ Datos de ${NOMBRE_EMP[empresa]} guardados`); } catch (e) { notify(e.message, "danger"); } };
+  return <div className="fl-seccion"><h4>🪪 Datos de {NOMBRE_EMP[empresa]} para los anexos
+    <button className="link mini" style={{ marginLeft: 8 }} onClick={() => (editar ? guardar() : setEditar(true))}>{editar ? "Guardar" : "editar"}</button></h4>
+    <div className="fl-datos">{DATOS.map(([k, t]) => <div key={k}>
+      <span>{t}</span>
+      {editar ? <input value={d[k] || ""} onChange={(e) => setD({ ...d, [k]: e.target.value })} />
+        : <b>{d[k] || <em className="mini">—</em>}{d[k] && <button className="link mini" onClick={() => copiar(d[k])} title="Copiar"> ⧉</button>}</b>}
+    </div>)}</div>
+  </div>;
+}

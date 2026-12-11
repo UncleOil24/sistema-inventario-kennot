@@ -331,6 +331,8 @@ function desdeDetalleCA(p) {
     nombre: p.nombre, descripcion: p.descripcion || null, fuente: "compra_agil", tipo: "COT",
     organismo: inst.organismo_comprador || null, unidad: inst.unidad_compra || null, rut_unidad: inst.rut || null,
     region: inst.nombre_region || null, comuna: p.entrega?.direccion_entrega ? String(p.entrega.direccion_entrega).slice(0, 100) : null,
+    // Compra Ágil: el lugar de despacho viene siempre en la ficha del portal (sin ficha de licitación)
+    lugar_entrega: p.entrega?.direccion_entrega ? [p.entrega.direccion_entrega, p.entrega.comuna || p.entrega.nombre_comuna].filter(Boolean).join(", ").slice(0, 255) : null,
     estado: p.estado?.glosa || null,
     fecha_publicacion: fechaCA(p.fechas?.fecha_publicacion), fecha_cierre: fechaCA(p.fechas?.fecha_cierre),
     monto_estimado: montoCA(p.presupuesto),
