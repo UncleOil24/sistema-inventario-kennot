@@ -8,6 +8,7 @@ import ActividadComercial from "./ActividadComercial";
 import EmbudoCotizaciones from "./Embudo";
 import Dashboard from "./Dashboard";
 import { DetalleLicitacion } from "./Licitaciones";
+import { NuevoDesdeLinea } from "./ImportarLista";
 
 const PERIODOS = [["hoy", "Hoy"], ["semana", "Esta semana"], ["mes", "Este mes"], ["mes_pasado", "Mes pasado"]];
 function rango(p) {
@@ -32,6 +33,7 @@ export function CotizacionProductos({ id, notify, onClose, onCambio }) {
   const [catalogo, setCatalogo] = useState(null);
   const [editando, setEditando] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [crear, setCrear] = useState(null); // línea para la que se crea un producto nuevo en el catálogo
   const cargar = useCallback(() => api(`/cotizaciones/${id}`).then(setC).catch((e) => { notify(e.message, "danger"); onClose(); }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { cargar(); }, [cargar]);
   const abrirEdicion = (k) => { setEditando(k); if (!catalogo) api("/productos").then(setCatalogo).catch((e) => notify(e.message, "danger")); };
@@ -69,20 +71,24 @@ export function CotizacionProductos({ id, notify, onClose, onCambio }) {
           <tbody>{(c.items || []).map((i, k) => <tr key={k} style={{ background: !i.producto_id ? "rgba(200,60,60,.06)" : i.caso === "similar" ? "rgba(230,160,40,.08)" : undefined }}>
             <td className="mini">{k + 1}</td>
             <td style={{ maxWidth: 280 }}>{i.descripcion_cliente || <span className="mini">—</span>}</td>
-            <td style={{ minWidth: 280 }}>{editando === k ? <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <td style={{ minWidth: 280 }}>{editando === k ? <><div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <SelectorProducto valor={i.producto_id ? { id: i.producto_id, codigo: i.codigo, nombre: i.nombre } : null} productos={catalogo || []} permitirNinguno={false} onChange={(p) => cambiar(k, p)} />
                 <button className="btn btn-ghost btn-sm" disabled={guardando} onClick={() => setEditando(null)}>✕</button></div>
+              <button className="link mini" style={{ marginTop: 4 }} onClick={() => setCrear(k)}>+ No está en el catálogo: crear producto nuevo</button></>
               : i.producto_id ? <><span className="mini">{i.codigo}</span> {i.nombre}{i.caso === "similar" && <span className="estado estado-warn" style={{ marginLeft: 6 }}>similar</span>}</>
               : <span style={{ color: "var(--danger)" }}>Sin producto del catálogo</span>}
               {i.nota_interna && editando !== k && <div className="mini">{i.nota_interna}</div>}</td>
             <td className="price-cell">{i.cantidad} {String(i.unidad || "").toLowerCase()}</td>
             <td className="price-cell">{fmt(i.precio)}</td>
             {c.costo_total != null && <td className="price-cell compra">{i.costo != null ? fmt(i.costo) : "—"}</td>}
-            <td>{editable && editando !== k && <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicion(k)} title="Enlazar esta línea a otro producto del catálogo">Cambiar producto</button>}</td>
+            <td>{editable && editando !== k && <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicion(k)} title="Enlazar esta línea a otro producto del catálogo, o crear uno nuevo">Cambiar</button>}</td>
           </tr>)}</tbody>
         </table></div>
         <div className="mini" style={{ marginTop: 6 }}>Al cambiar el producto, el precio al cliente no cambia; el costo pasa a ser el del producto correcto, para que las compras y las alzas de precio calcen. Queda en el historial.</div>
       </>}
+      {crear != null && c && <NuevoDesdeLinea esAdmin notify={notify} productos={catalogo || []}
+        linea={{ descripcion: c.items[crear].descripcion_cliente || c.items[crear].nombre || "", unidad: c.items[crear].unidad || "UN" }}
+        onClose={() => setCrear(null)} onCreado={(p) => { const k = crear; setCrear(null); cambiar(k, p); }} />}
     </Modal>
   );
 }
