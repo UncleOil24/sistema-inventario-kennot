@@ -75,7 +75,7 @@ app.use(express.json({ limit: "5mb" }));
 app.set("trust proxy", 1);
 
 app.get("/", (req, res) => {
-  res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas", commit: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7) || null, desde: INICIO });
+  res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas", commit: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7) || null, desde: INICIO, sesiones: require("./src/middlewares/auth").ESTADO_SESION, duracion: require("./src/middlewares/auth").DURACION_SESION });
 });
 
 // Para saber si el servidor está despierto (público, sin datos)
