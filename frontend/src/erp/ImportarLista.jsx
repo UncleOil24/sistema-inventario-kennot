@@ -240,7 +240,7 @@ export default function ImportarLista({ tipo, notify, onClose, onAgregar, cargar
 }
 
 // Crear en el catálogo el producto que pidió el cliente (con precio de compra opcional)
-function NuevoDesdeLinea({ linea, esAdmin, notify, productos, onClose, onCreado }) {
+export function NuevoDesdeLinea({ linea, esAdmin, notify, productos, onClose, onCreado }) {
   const [categorias, setCategorias] = useState([]);
   const [form, setForm] = useState({ nombre: nombreSugerido(linea.descripcion), unidad: unidadCatalogo(linea.unidad), categoria: categoriaSugerida(linea), precio_compra: "", proveedor: "", documento: "" });
   const [guardando, setGuardando] = useState(false);
