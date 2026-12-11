@@ -18,7 +18,7 @@ import Iva from "./erp/Iva";
 import LibroDocumentos from "./erp/LibroDocumentos";
 import VisorGlobal from "./erp/Visor";
 import Produccion from "./erp/Produccion";
-import { setRolSesion, api, getToken, setToken, invalidarProductos, lineaDesdeProducto, API_URL } from "./erp/lib";
+import { setRolSesion, api, getToken, setToken, invalidarProductos, lineaDesdeProducto, API_URL, ultimaActividad, marcarActividad, LIMITE_INACTIVO } from "./erp/lib";
 import Login from "./erp/Login";
 import { Avisos, useDock, setSeccionDock } from "./erp/ui";
 import Usuarios from "./erp/Usuarios";
@@ -795,6 +795,24 @@ export default function Root() {
     probar();
     return () => { vivo = false; clearTimeout(espera); };
   }, []);
+
+  // Sin uso por 2 horas (en ninguna pestaña) la sesión se cierra sola
+  useEffect(() => {
+    if (!usuario) return undefined;
+    const revisar = () => {
+      if (!getToken()) { setUsuario(null); return; } // otra pestaña cerró la sesión
+      const u = ultimaActividad();
+      if (!u) { marcarActividad(); return; } // primera vez con esta versión: se empieza a contar desde ahora
+      if (Date.now() - u > LIMITE_INACTIVO) { setToken(null); setUsuario(null); setAviso("Se cerró la sesión por 2 horas sin uso. Vuelve a entrar."); }
+    };
+    const alCambiar = (e) => { if (e.key === "kennot_token" && !e.newValue) revisar(); };
+    window.addEventListener("storage", alCambiar);
+    const id = setInterval(revisar, 60e3);
+    document.addEventListener("visibilitychange", revisar);
+    window.addEventListener("focus", revisar);
+    revisar();
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", revisar); window.removeEventListener("focus", revisar); window.removeEventListener("storage", alCambiar); };
+  }, [usuario]);
 
   // Cualquier 401 (token vencido, contraseña cambiada, usuario desactivado) vuelve al login
   useEffect(() => {

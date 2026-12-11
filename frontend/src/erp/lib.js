@@ -17,7 +17,20 @@ const CLAVE_TOKEN = "kennot_token";
 export const getToken = () => { try { return localStorage.getItem(CLAVE_TOKEN); } catch { return null; } };
 export const setToken = (t) => {
   try { if (t) localStorage.setItem(CLAVE_TOKEN, t); else localStorage.removeItem(CLAVE_TOKEN); } catch { /* sin storage */ }
+  if (t) marcarActividad();
 };
+
+// Inactividad: la sesión se cierra sola si nadie usa el sistema (clic, tecla, toque) en LIMITE_INACTIVO.
+// La última actividad se guarda en localStorage para que cuente cualquier pestaña abierta.
+export const LIMITE_INACTIVO = 2 * 60 * 60 * 1000; // 2 horas
+const CLAVE_ACTIVIDAD = "kennot_actividad";
+export const marcarActividad = () => { try { localStorage.setItem(CLAVE_ACTIVIDAD, String(Date.now())); } catch { /* sin storage */ } };
+export const ultimaActividad = () => { try { return Number(localStorage.getItem(CLAVE_ACTIVIDAD)) || 0; } catch { return 0; } };
+if (typeof window !== "undefined") {
+  let ultima = 0;
+  const registrar = () => { const ahora = Date.now(); if (ahora - ultima > 30e3) { ultima = ahora; marcarActividad(); } };
+  ["pointerdown", "keydown", "touchstart", "wheel"].forEach((ev) => window.addEventListener(ev, registrar, { passive: true, capture: true }));
+}
 
 // fetch con el token de sesión. Si el backend responde 401, avisa a la app para volver al login.
 export async function authFetch(url, opciones = {}) {
