@@ -783,11 +783,13 @@ export default function Root() {
     // Si el servidor se está reiniciando (recién publicado) o no hay red, se reintenta: la sesión NO se cierra.
     // Solo un 401 (sesión vencida o contraseña cambiada) vuelve al login.
     let vivo = true; let espera = null;
+    const tokenInicial = getToken();
     const probar = () => api("/auth/me")
       .then((u) => { if (vivo) { setUsuario(u); setVerificando(false); } })
       .catch((e) => {
         if (!vivo) return;
-        if (e.status === 401) { setToken(null); setVerificando(false); return; }
+        // Solo se borra si sigue siendo el mismo token: si ya entró con otro mientras esto respondía, no se toca
+        if (e.status === 401) { if (getToken() === tokenInicial) setToken(null); setVerificando(false); return; }
         setReintentando(true); espera = setTimeout(probar, 4000);
       });
     probar();
