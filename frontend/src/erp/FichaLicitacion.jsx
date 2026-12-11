@@ -95,9 +95,10 @@ function EtapaVer({ l, guardar, onTrabajar }) {
       <div className="stat-card"><div className="stat-label">💰 Presupuesto (con IVA)</div><div className="stat-value" style={{ fontSize: 20 }}>{l.presupuesto ? fmt(l.presupuesto) : l.monto_estimado ? fmt(l.monto_estimado) : "—"}</div><div className="mini">{l.presupuesto ? "según las bases" : l.monto_estimado ? "monto informado en el portal" : "no informado"}</div></div>
       <div className="stat-card"><div className="stat-label">📦 Productos</div><div className="stat-value" style={{ fontSize: 20 }}>{items.length}</div><div className="mini">{l.lugar_entrega ? `entrega: ${l.lugar_entrega}` : "lugar de entrega por revisar"}</div></div>
       <div className="stat-card"><div className="stat-label">❓ Preguntas del foro</div><div className="stat-value" style={{ fontSize: 20 }}>{(l.preguntas || []).length}</div><div className="mini">{(l.preguntas || []).length ? `${l.preguntas.filter((p) => p.respuesta).length} respondidas` : "sin cargar"}</div></div>
-      <div className="stat-card"><div className="stat-label">⏱ Reclamos por pago</div>
-        <input type="number" min="0" defaultValue={l.reclamos_pago ?? ""} placeholder="ver en el portal" onBlur={(e) => { const v = e.target.value; if (String(v) !== String(l.reclamos_pago ?? "")) guardar({ reclamos_pago: v }); }} style={{ fontSize: 18, padding: "4px 8px", maxWidth: 140 }} />
-        <div className="mini">{l.reclamos_pago > 20 ? "⚠ el organismo suele pagar tarde" : "reclamos del último año (portal)"}</div></div>
+      <div className="stat-card"><div className="stat-label">🏁 Criterios de evaluación</div>
+        {(a?.criterios || []).length ? <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>{a.criterios.slice(0, 4).map((c, k) => <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}><span>{c.criterio}</span><b className="fl-crit-peso" style={{ fontSize: 13, minWidth: 0 }}>{c.peso != null ? `${c.peso}%` : "—"}</b></div>)}
+          {a.criterios.length > 4 && <span className="mini">y {a.criterios.length - 4} más</span>}</div>
+          : <><div className="stat-value" style={{ fontSize: 16 }}>Sin criterios en bases</div><div className="mini">se llenan al subir las bases en «Trabajar»</div></>}</div>
     </div>
     {a?.resumen && <div className="aviso info" style={{ marginBottom: 10 }}>📝 {a.resumen}</div>}
     <div className="fl-seccion"><h4>📦 Qué piden</h4>
