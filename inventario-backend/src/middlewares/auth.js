@@ -2,13 +2,16 @@ const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const Usuario = require("../models/Usuario");
 
-// El secreto debe venir de Render (JWT_SECRET). Si falta, se genera uno temporal:
-// funciona, pero las sesiones se cierran cada vez que el servidor reinicia.
+// El secreto debe venir de Render (JWT_SECRET). Si falta, se deriva uno FIJO de la conexión a la base
+// (que ya es secreta y no cambia): así las sesiones no se cierran cada vez que el servidor reinicia.
 const SECRETO = process.env.JWT_SECRET || (() => {
-  console.warn("⚠ JWT_SECRET no está definido: se usa uno temporal (las sesiones se perderán al reiniciar)");
-  return crypto.randomBytes(48).toString("hex");
+  console.warn("⚠ JWT_SECRET no está definido: se usa uno derivado de la base de datos (estable entre reinicios)");
+  const base = process.env.DATABASE_URL || process.env.DB_PASSWORD || "";
+  return base ? crypto.createHash("sha256").update(`kentacs-jwt:${base}`).digest("hex") : crypto.randomBytes(48).toString("hex");
 })();
-const DURACION = process.env.JWT_DURACION || "12h";
+// Duración de la sesión: "12h", "1d"… Un número solo (ej. "12") se toma como horas, no como milisegundos
+const DURACION = (() => { const d = String(process.env.JWT_DURACION || "12h").trim(); return /^\d+$/.test(d) ? `${d}h` : d; })();
+const ESTADO_SESION = process.env.JWT_SECRET ? "fijas (JWT_SECRET)" : "fijas (derivadas de la base; conviene definir JWT_SECRET en Render)";
 
 const firmarToken = (usuario) => jwt.sign({ sub: usuario.id, v: usuario.token_version }, SECRETO, { expiresIn: DURACION });
 
@@ -59,4 +62,4 @@ const permite = (...roles) => (req, res, next) => {
 const soloAdmin = permite(); // solo gerencia
 const soloGerencia = soloAdmin;
 
-module.exports = { firma, AREA, firmarToken, requiereAuth, soloAdmin, soloGerencia, esAdmin, esGerencia, tieneRol, veCostos, permite };
+module.exports = { ESTADO_SESION, DURACION_SESION: DURACION, firma, AREA, firmarToken, requiereAuth, soloAdmin, soloGerencia, esAdmin, esGerencia, tieneRol, veCostos, permite };

@@ -70,12 +70,14 @@ app.use(cors({
   exposedHeaders: ["X-Token-Nuevo", "Content-Disposition"],
 }));
 app.use(morgan("dev"));
+// La API no se guarda en la caché del navegador (evita respuestas 304 con cabeceras viejas, como un token vencido)
+app.use("/api", (req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
 app.use(express.json({ limit: "5mb" }));
 // Render está detrás de un proxy: así req.ip es la IP real del cliente
 app.set("trust proxy", 1);
 
 app.get("/", (req, res) => {
-  res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas", commit: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7) || null, desde: INICIO });
+  res.json({ ok: true, message: "InventarioSys API corriendo", version: "3.0.0-ventas", commit: (process.env.RENDER_GIT_COMMIT || "").slice(0, 7) || null, desde: INICIO, sesiones: require("./src/middlewares/auth").ESTADO_SESION, duracion: require("./src/middlewares/auth").DURACION_SESION });
 });
 
 // Para saber si el servidor está despierto (público, sin datos)
