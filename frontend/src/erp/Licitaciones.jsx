@@ -1,3 +1,4 @@
+import FichaLicitacion from "./FichaLicitacion";
 import { useState, useEffect, useCallback } from "react";
 import { Modal, BotonComercial } from "./ui";
 import ImportarLista from "./ImportarLista";
@@ -206,7 +207,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                           catch (e) { notify(e.message, "danger"); }
                         }}>↻ ¿Sigue abierta?</button></>
                       : <span className="estado estado-warn" title="Se cotizó, pero falta confirmar que se envió en Mercado Público">Cotizada, falta postular</span>)}
-                    {l.checklist?.length > 0 && <span className={l.checklist.every((x) => x.listo) ? "estado estado-ok" : ""}>docs {l.checklist.filter((x) => x.listo).length}/{l.checklist.length}</span>}
+                    {l.documentos?.length > 0 && <span className={`estado ${l.documentos.every((x) => x.listo || x.origen === "registro" || !x.obligatorio) ? "estado-ok" : "estado-warn"}`}>docs {l.documentos.filter((x) => x.listo || x.origen === "registro").length}/{l.documentos.length}</span>}
                     {l.cotizaciones?.length > 0 && <span className="id-solicitud">Cotizada: {l.cotizaciones.map((c) => `${c.empresa === "tactics" ? "Tactics" : "Kenott"} N${c.numero}${c.creado_por ? ` por ${c.creado_por}` : ""}`).join(" · ")}</span>}
                     {!["nueva", "cotizada", "postulada"].includes(l.estado_interno) && <span className={`estado estado-${l.estado_interno === "descartada" ? "muted" : "neutral"}`}>{l.estado_interno}{l.descarte_auto ? " (auto)" : ""}</span>}
                     {l.fecha_cierre && new Date(l.fecha_cierre) < new Date() && <span className="estado estado-muted" style={{ textDecoration: "none" }}>cerrada</span>}
@@ -223,7 +224,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                   {l.monto_estimado && <div className="hist-total">{fmt(l.monto_estimado)}</div>}
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <button className="btn btn-ghost btn-sm" onClick={() => { setAbierta(l); if (l.estado_interno === "nueva") marcar(l, "revisada"); }}>Ver productos</button>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setFichaL(l)}>Ficha para postular</button>
+                    {l.fuente !== "compra_agil" && <button className={`btn btn-sm ${l.trabajo_etapa ? "btn-primary" : "btn-ghost"}`} onClick={() => setFichaL(l)}>📑 Ficha de licitación{l.trabajo_etapa ? ` · ${l.trabajo_etapa === "participar" ? "participar" : "en trabajo"}` : ""}</button>}
                     {l.cotizaciones?.length > 0 && onVerCotizacion
                       ? <>{l.cotizaciones.map((c) => <button key={c.id} className="btn btn-success btn-sm" title={`Ya se cotizó: abre la ${c.estado === "borrador" ? "cotización en ejecución" : "cotización"} N°${c.numero} de ${c.empresa === "tactics" ? "Tactics" : "Kenott"}`} onClick={() => onVerCotizacion({ ...c, sol: l.codigo })}>📄 Ver cotización {c.empresa === "tactics" ? "Tactics" : "Kenott"} N°{c.numero}</button>)}
                           <button className="link mini" title="Otra cotización para el mismo proceso (por ejemplo, de la otra empresa)" onClick={() => setCotizar(l)}>+ cotizar otra</button></>
@@ -245,7 +246,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
       {nuevoCliente && <ClienteDesdeLicitacion l={nuevoCliente} notify={notify} onClose={() => setNuevoCliente(null)}
         onCreado={async () => { setNuevoCliente(null); await recargarClientes?.(); }} />}
       {postularL && <MarcarPostulada l={postularL} notify={notify} onClose={() => setPostularL(null)} onHecho={() => { setPostularL(null); cargar(); }} />}
-      {fichaL && <FichaPostular l={fichaL} notify={notify} onClose={() => setFichaL(null)} onGuardada={() => { setFichaL(null); cargar(); }} />}
+      {fichaL && <FichaLicitacion codigo={fichaL.codigo} notify={notify} onClose={() => { setFichaL(null); cargar(); }} />}
       {abierta && <DetalleLicitacion esAdmin={esAdmin} codigo={abierta.codigo} ficha={abierta.ficha} tipo={tipoDe(abierta)} notify={notify} onClose={() => { setAbierta(null); cargar(); }} onCotizar={(l) => { setAbierta(null); setCotizar(l); }} />}
       {cotizar && (
         <ImportarLista tipo="convenio" esAdmin={esAdmin} notify={notify} titulo={`// Cotizar ${tipoDe(cotizar)} ${cotizar.codigo}`}
@@ -282,6 +283,15 @@ function MarcarPostulada({ l, notify, onClose, onHecho }) {
     </>}>
       <div className="mini" style={{ marginBottom: 10 }}>{l.nombre} · {l.organismo}</div>
       <div className="mini" style={{ marginBottom: 12 }}>Confirma que la oferta <strong>ya se envió en Mercado Público</strong>. Sale de Abiertas y queda en Postuladas y en el seguimiento del Inicio.</div>
+      {l.fuente !== "compra_agil" && (l.documentos || []).length > 0 && (() => {
+        const docs = l.documentos; const falta = docs.filter((d) => d.obligatorio && d.origen !== "registro" && !d.listo);
+        return <div className={`aviso ${falta.length ? "" : "info"}`} style={{ marginBottom: 12 }}>
+          <strong>{falta.length ? `⚠ Faltan ${falta.length} documento(s) de la ficha` : "✓ Ficha completa: todos los documentos listos"}</strong>
+          <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>{docs.map((d, k) => <div key={k} className="mini" style={{ color: d.listo || d.origen === "registro" || !d.obligatorio ? "var(--success)" : d.inadmisible ? "var(--danger)" : "var(--warn)" }}>
+            {d.listo ? "✓" : d.origen === "registro" ? "↺" : d.obligatorio ? "✗" : "·"} {d.doc}{d.origen === "registro" ? " (lo toma del Registro)" : ""}{!d.listo && d.origen !== "registro" && d.inadmisible ? " · deja la oferta inadmisible" : ""}{!d.obligatorio ? " (opcional)" : ""}</div>)}</div>
+          {falta.length > 0 && <div className="mini" style={{ marginTop: 6 }}>Si ya los subiste directo en el portal, puedes confirmar igual.</div>}
+        </div>;
+      })()}
       <div className="field">
         <label>Empresa que postuló</label>
         <div className="chips">
@@ -296,95 +306,6 @@ function MarcarPostulada({ l, notify, onClose, onHecho }) {
         </select>
         {!cots.length && <div className="mini">Este proceso no tiene cotizaciones con su ID: queda postulado sin cotización.</div>}
       </div>
-    </Modal>
-  );
-}
-
-// Documentos que suelen exigir las bases (M22, M29); se pueden agregar o quitar
-const CHECKLIST_BASE = ["Patente comercial", "Ficha técnica de los productos", "Datos bancarios (banco y N° de cuenta)", "Declaración jurada / anexos de las bases", "Cotización firmada con plazo de entrega"];
-const EMPRESAS_POSTULA = [["", "Sin definir"], ["kenott", "Kenott"], ["tactics", "Tactics"], ["ambas", "Ambas"]];
-
-// Ficha para postular (M29) y empresa que postula (M32)
-function FichaPostular({ l, notify, onClose, onGuardada }) {
-  const [f, setF] = useState({
-    empresa_postula: l.empresa_postula || "",
-    presupuesto: l.presupuesto ?? (l.monto_estimado ? Math.round(l.monto_estimado) : ""),
-    lugar_entrega: l.lugar_entrega || (l.fuente === "compra_agil" ? l.comuna || "" : ""),
-    criterios: l.criterios || "",
-    grupos: l.grupos?.length ? l.grupos : [],
-    checklist: l.checklist?.length ? l.checklist : CHECKLIST_BASE.map((doc) => ({ doc, listo: false })),
-    nota: l.nota || "",
-  });
-  const [nuevoDoc, setNuevoDoc] = useState("");
-  const [guardando, setGuardando] = useState(false);
-  const faltan = f.checklist.filter((x) => !x.listo);
-  const sumaGrupos = f.grupos.reduce((s, g) => s + (Number(g.monto) || 0), 0);
-  const elegirEmpresa = (v) => {
-    setF({ ...f, empresa_postula: v });
-  };
-  const guardar = async () => {
-    setGuardando(true);
-    try {
-      await api(`/mercado-publico/licitaciones/${encodeURIComponent(l.codigo)}`, { method: "PUT", body: { ...f, presupuesto: f.presupuesto === "" ? null : Number(f.presupuesto) } });
-      notify("✓ Ficha guardada");
-      onGuardada();
-    } catch (e) { notify(e.message, "danger"); }
-    finally { setGuardando(false); }
-  };
-  return (
-    <Modal titulo={`// Ficha ${l.codigo}`} onClose={onClose} ancho={760}
-      footer={<>
-        <a className="btn btn-ghost" href={l.ficha} target="_blank" rel="noreferrer">Bases en Mercado Público ↗</a>
-        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={guardando} onClick={guardar}>{guardando ? "Guardando..." : "Guardar ficha"}</button>
-      </>}>
-      <div className="hist-nombre">{l.nombre}</div>
-      <div className="hist-meta">
-        <span>{l.organismo}</span>
-        {l.fecha_cierre && <span>Cierra {new Date(l.fecha_cierre).toLocaleString("es-CL")}</span>}
-        {l.monto_estimado && <span>Monto informado {fmt(l.monto_estimado)}</span>}
-        {l.cotizaciones?.map((c) => <span key={c.id} className="id-solicitud">{c.empresa === "tactics" ? "Tactics" : "Kenott"} N{c.numero} · {fmt(c.total)}</span>)}
-      </div>
-      <div className="field">
-        <label>Empresa que postula</label>
-        <div className="chips">
-          {EMPRESAS_POSTULA.map(([v, t]) => <button key={t} className={`chip ${f.empresa_postula === v ? "activo" : ""}`} onClick={() => elegirEmpresa(v)}>{t}</button>)}
-        </div>
-        {f.empresa_postula === "ambas" && <div className="mini">Postulan las dos empresas (son empresas distintas, con representantes distintos).</div>}
-        <span className="mini">Se marca sola al cotizar con el ID {l.codigo}.</span>
-      </div>
-      <div className="fields-row">
-        <div className="field"><label>Presupuesto disponible (con IVA)</label><input type="number" value={f.presupuesto} onChange={(e) => setF({ ...f, presupuesto: e.target.value })} /></div>
-        <div className="field"><label>Lugar de entrega</label><input value={f.lugar_entrega} onChange={(e) => setF({ ...f, lugar_entrega: e.target.value })} placeholder="Ej: Bodega municipal, Linares" /></div>
-      </div>
-      <div className="field"><label>Criterios de evaluación</label><input value={f.criterios} onChange={(e) => setF({ ...f, criterios: e.target.value })} placeholder="Ej: precio 50%, plazo de entrega 30%, localidad 20%" /></div>
-      <div className="field">
-        <label>Montos por grupo de ítems (con IVA, si las bases los separan)</label>
-        {f.grupos.map((g, k) => (
-          <div key={k} className="pago-form" style={{ marginBottom: 6 }}>
-            <input value={g.nombre} placeholder="Grupo (ej. Pinturas)" onChange={(e) => setF({ ...f, grupos: f.grupos.map((x, j) => (j === k ? { ...x, nombre: e.target.value } : x)) })} />
-            <input type="number" value={g.monto} placeholder="Monto con IVA" onChange={(e) => setF({ ...f, grupos: f.grupos.map((x, j) => (j === k ? { ...x, monto: e.target.value } : x)) })} />
-            <button className="btn btn-danger btn-sm" onClick={() => setF({ ...f, grupos: f.grupos.filter((_, j) => j !== k) })}>✕</button>
-          </div>
-        ))}
-        <button className="link" onClick={() => setF({ ...f, grupos: [...f.grupos, { nombre: "", monto: "" }] })}>+ Agregar grupo</button>
-        {f.grupos.length > 0 && <span className="mini"> Suma de grupos: {fmt(sumaGrupos)}</span>}
-      </div>
-      <div className="field">
-        <label>Lista de chequeo antes de postular {faltan.length ? `· faltan ${faltan.length}` : "· ✓ completa"}</label>
-        {f.checklist.map((x, k) => (
-          <label key={k} className="check" style={{ display: "flex", gap: 8 }}>
-            <input type="checkbox" checked={x.listo} onChange={(e) => setF({ ...f, checklist: f.checklist.map((y, j) => (j === k ? { ...y, listo: e.target.checked } : y)) })} />
-            <span style={{ textDecoration: x.listo ? "line-through" : "none" }}>{x.doc}</span>
-            <button className="link" style={{ marginLeft: "auto" }} onClick={(e) => { e.preventDefault(); setF({ ...f, checklist: f.checklist.filter((_, j) => j !== k) }); }}>quitar</button>
-          </label>
-        ))}
-        <div className="pago-form">
-          <input value={nuevoDoc} placeholder="Otro documento que piden las bases" onChange={(e) => setNuevoDoc(e.target.value)} />
-          <button className="btn btn-ghost btn-sm" disabled={!nuevoDoc.trim()} onClick={() => { setF({ ...f, checklist: [...f.checklist, { doc: nuevoDoc.trim(), listo: false }] }); setNuevoDoc(""); }}>+ Agregar</button>
-        </div>
-      </div>
-      <div className="field"><label>Notas</label><textarea className="textarea" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></div>
     </Modal>
   );
 }

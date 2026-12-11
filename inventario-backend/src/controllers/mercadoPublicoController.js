@@ -35,7 +35,7 @@ const listar = handler(async (req, res) => {
     where[Op.and] = [{ [Op.or]: [{ nombre: { [Op.iLike]: q } }, { organismo: { [Op.iLike]: q } }, { codigo: { [Op.iLike]: q } }, { comuna: { [Op.iLike]: q } }] }];
   }
   const orden = vista === "postuladas" ? [["postulada_en", "DESC"], ["codigo", "ASC"]] : ["cotizadas", "todas", "descartadas"].includes(vista) ? [["fecha_cierre", "DESC NULLS FIRST"]] : [["prioridad", "DESC"], ["fecha_cierre", "ASC"], ["codigo", "ASC"]];
-  const filas = await Licitacion.findAll({ where, order: orden, limit: 500 });
+  const filas = await Licitacion.findAll({ where, order: orden, limit: 500, attributes: { exclude: ["analisis", "preguntas"] } });
   // Región, monto mínimo y organismos excluidos de Config. (en "Descartadas" y "Todas" se ve todo)
   const filtrar = vista === "postuladas" ? () => true : vista === "descartadas" || vista === "todas" ? (l) => req.query.todas_regiones === "1" || mp.enRegiones(l.region, params)
     : req.query.todas_regiones === "1" ? (l) => mp.visible({ ...l.get(), region: null }, params) : (l) => mp.visible(l, params);
@@ -151,10 +151,22 @@ const actualizar = handler(async (req, res) => {
   if ("empresa_postula" in req.body) cambios.empresa_postula = ["kenott", "tactics", "ambas"].includes(req.body.empresa_postula) ? req.body.empresa_postula : null;
   if ("presupuesto" in req.body) cambios.presupuesto = Number(req.body.presupuesto) > 0 ? Math.round(Number(req.body.presupuesto)) : null;
   if ("grupos" in req.body) cambios.grupos = (Array.isArray(req.body.grupos) ? req.body.grupos : [])
-    .map((g) => ({ nombre: String(g.nombre || "").trim(), monto: Math.round(Number(g.monto) || 0) })).filter((g) => g.nombre);
+    .map((g) => ({ nombre: String(g.nombre || "").trim(), monto: Math.round(Number(g.monto) || 0), oferta: Math.round(Number(g.oferta) || 0) || null })).filter((g) => g.nombre);
   for (const c of ["lugar_entrega", "criterios"]) if (c in req.body) cambios[c] = String(req.body[c] || "").trim() || null;
   if ("checklist" in req.body) cambios.checklist = (Array.isArray(req.body.checklist) ? req.body.checklist : [])
     .map((x) => ({ doc: String(x.doc || "").trim(), listo: !!x.listo })).filter((x) => x.doc);
+  if ("trabajo_etapa" in req.body) cambios.trabajo_etapa = ["trabajar", "participar"].includes(req.body.trabajo_etapa) ? req.body.trabajo_etapa : null;
+  if ("reclamos_pago" in req.body) cambios.reclamos_pago = req.body.reclamos_pago === "" || req.body.reclamos_pago == null ? null : Math.max(0, Math.round(Number(req.body.reclamos_pago) || 0));
+  if ("documentos" in req.body) cambios.documentos = (Array.isArray(req.body.documentos) ? req.body.documentos : [])
+    .map((x) => ({ doc: String(x.doc || "").trim().slice(0, 200), tipo: ["administrativo", "tecnico", "economico"].includes(x.tipo) ? x.tipo : "administrativo",
+      obligatorio: x.obligatorio !== false, inadmisible: !!x.inadmisible, origen: x.origen === "registro" ? "registro" : "subir", anexo: !!x.anexo,
+      detalle: x.detalle ? String(x.detalle).slice(0, 500) : null, listo: !!x.listo, archivo: x.archivo || null, nota: x.nota ? String(x.nota).slice(0, 300) : null }))
+    .filter((x) => x.doc);
+  if ("preguntas" in req.body && Array.isArray(req.body.preguntas)) cambios.preguntas = req.body.preguntas.slice(0, 200);
+  // Al elegir la empresa (o cambiar los documentos), se marcan solos los que la empresa ya tiene guardados
+  if ("empresa_postula" in req.body || "documentos" in req.body) {
+    cambios.documentos = await require("../services/fichaLicitacion").enlazarEmpresa(cambios.documentos || l.documentos || [], cambios.empresa_postula ?? l.empresa_postula);
+  }
   const antes = l.estado_interno;
   await l.update(cambios);
   if (cambios.estado_interno && cambios.estado_interno !== antes) {
@@ -195,5 +207,84 @@ const trabajo = handler(async (req, res) => {
   res.json({ ok: true, data: t });
 });
 
-module.exports = {
+// --- Archivos de la ficha de licitación (bases, anexos, preguntas del foro, documentos de la oferta) ---
+const ArchivoLicitacion = require("../models/ArchivoLicitacion");
+const TIPOS_ARCHIVO = ["bases", "anexo", "preguntas", "oferta"];
+
+// GET /api/mercado-publico/licitaciones/:codigo/archivos
+const listarArchivos = handler(async (req, res) => {
+  const xs = await ArchivoLicitacion.findAll({ where: { codigo: req.params.codigo }, attributes: { exclude: ["datos"] }, order: [["id", "ASC"]] });
+  res.json({ ok: true, data: xs });
+});
+
+// POST /api/mercado-publico/licitaciones/:codigo/archivos  (archivos[], tipo, leer=1)
+// Guarda los archivos y, si son bases o preguntas, Claude los lee y llena la ficha
+const subirArchivos = handler(async (req, res) => {
+  const l = await Licitacion.findByPk(req.params.codigo);
+  if (!l) throw new ErrorNegocio("Licitación no encontrada", 404);
+  const tipo = TIPOS_ARCHIVO.includes(req.body.tipo) ? req.body.tipo : "bases";
+  const files = req.files || [];
+  if (!files.length) throw new ErrorNegocio("Adjunta al menos un archivo");
+  const guardados = [];
+  for (const f of files) guardados.push(await ArchivoLicitacion.create({ codigo: l.codigo, tipo, nombre_archivo: f.originalname.slice(0, 200), mime: f.mimetype || "application/octet-stream", bytes: f.size, datos: f.buffer, creado_por: firma(req) }));
+  let leido = null;
+  if (["bases", "preguntas", "anexo"].includes(tipo) && req.body.leer !== "0") {
+    leido = await require("../services/ia").analizarBases(files, { usuario: firma(req), codigo: l.codigo });
+    await aplicarAnalisis(l, leido, files.map((f) => f.originalname), req);
+  } else if (!l.trabajo_etapa) await l.update({ trabajo_etapa: "trabajar" });
+  await require("../services/encargos").actividad(req, `Subió ${files.length} archivo(s) (${tipo}) a la ficha de la licitación «${l.nombre}» (${l.codigo})`, { tipo: "licitacion", ref: l.codigo });
+  res.json({ ok: true, data: { licitacion: l, archivos: guardados.map((a) => ({ id: a.id, tipo: a.tipo, nombre_archivo: a.nombre_archivo })), leido: !!leido } });
+});
+
+async function aplicarAnalisis(l, a, nombres, req) {
+  const { unirDocumentos, enlazarEmpresa } = require("../services/fichaLicitacion");
+  const cambios = {};
+  const previo = l.analisis || {};
+  const lista = (x) => (Array.isArray(x) && x.length ? x : null);
+  cambios.analisis = {
+    resumen: a.resumen || previo.resumen || null,
+    plazo_entrega: a.plazo_entrega || previo.plazo_entrega || null, vigencia_oferta: a.vigencia_oferta || previo.vigencia_oferta || null,
+    forma_pago: a.forma_pago || previo.forma_pago || null, adjudicacion: a.adjudicacion || previo.adjudicacion || null,
+    criterios: lista(a.criterios) || previo.criterios || [], garantias: lista(a.garantias) || previo.garantias || [],
+    fechas: lista(a.fechas) || previo.fechas || [], alertas: lista(a.alertas) || previo.alertas || [],
+    archivos: [...new Set([...(previo.archivos || []), ...nombres])], leido_en: new Date().toISOString(), leido_por: firma(req),
+  };
+  if (a.presupuesto > 0) cambios.presupuesto = Math.round(a.presupuesto * (a.presupuesto_neto ? 1.19 : 1));
+  if (a.lugar_entrega && !l.lugar_entrega) cambios.lugar_entrega = String(a.lugar_entrega).slice(0, 255);
+  if (lista(a.criterios)) cambios.criterios = a.criterios.map((c) => `${c.criterio}${c.peso != null ? ` ${c.peso}%` : ""}`).join(", ").slice(0, 2000);
+  if (lista(a.grupos) && !(l.grupos || []).length) cambios.grupos = a.grupos.map((g) => ({ nombre: String(g.nombre).slice(0, 120), monto: Math.round(Number(g.monto) || 0) }));
+  if (lista(a.documentos)) cambios.documentos = await enlazarEmpresa(unirDocumentos(l.documentos || [], a.documentos), l.empresa_postula);
+  if (lista(a.preguntas)) cambios.preguntas = a.preguntas.slice(0, 200);
+  if (!l.trabajo_etapa) cambios.trabajo_etapa = "trabajar";
+  await l.update(cambios);
+}
+
+// POST /api/mercado-publico/licitaciones/:codigo/analizar  — vuelve a leer las bases ya subidas
+const reanalizar = handler(async (req, res) => {
+  const l = await Licitacion.findByPk(req.params.codigo);
+  if (!l) throw new ErrorNegocio("Licitación no encontrada", 404);
+  const xs = await ArchivoLicitacion.findAll({ where: { codigo: l.codigo, tipo: ["bases", "preguntas", "anexo"] }, order: [["id", "ASC"]] });
+  if (!xs.length) throw new ErrorNegocio("Primero sube las bases");
+  const files = xs.map((x) => ({ originalname: x.nombre_archivo, mimetype: x.mime, buffer: x.datos, size: x.bytes }));
+  const leido = await require("../services/ia").analizarBases(files, { usuario: firma(req), codigo: l.codigo });
+  await aplicarAnalisis(l, leido, files.map((f) => f.originalname), req);
+  res.json({ ok: true, data: l });
+});
+
+// GET /api/mercado-publico/archivos/:id  — descarga
+const verArchivo = handler(async (req, res) => {
+  const a = await ArchivoLicitacion.findByPk(req.params.id);
+  if (!a) throw new ErrorNegocio("Archivo no encontrado", 404);
+  res.setHeader("Content-Type", a.mime);
+  res.setHeader("Content-Disposition", `${req.query.ver ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(a.nombre_archivo)}`);
+  res.send(a.datos);
+});
+
+// DELETE /api/mercado-publico/archivos/:id
+const borrarArchivo = handler(async (req, res) => {
+  await ArchivoLicitacion.destroy({ where: { id: req.params.id } });
+  res.json({ ok: true });
+});
+
+module.exports = { listarArchivos, subirArchivos, reanalizar, verArchivo, borrarArchivo,
   refrescar, listar, detalle, actualizar, sincronizar, trabajo, traer, postular, deshacerPostulacion };

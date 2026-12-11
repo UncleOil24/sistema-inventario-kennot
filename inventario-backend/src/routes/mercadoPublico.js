@@ -11,5 +11,12 @@ router.post("/sincronizar", permite("comercial"), c.sincronizar);
 router.post("/traer", permite("comercial"), c.traer);
 router.post("/licitaciones/:codigo/refrescar", c.refrescar);
 router.get("/trabajo/:id", c.trabajo);
+// Ficha de licitación: archivos (bases, anexos, preguntas, oferta)
+const subir = require("multer")({ storage: require("multer").memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 8 } });
+router.get("/licitaciones/:codigo/archivos", c.listarArchivos);
+router.post("/licitaciones/:codigo/archivos", permite("comercial"), subir.array("archivos", 8), c.subirArchivos);
+router.post("/licitaciones/:codigo/analizar", permite("comercial"), c.reanalizar);
+router.get("/archivos/:id", c.verArchivo);
+router.delete("/archivos/:id", permite("comercial"), c.borrarArchivo);
 
 module.exports = router;

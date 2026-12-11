@@ -71,6 +71,11 @@ async function migrar() {
   await escobillonV0004V1();
   await listasDeshechasV1();
   await gastosVentasAnuladasV1();
+  // Compra Ágil: lugar de despacho desde lo que trajo el portal (sin ficha de licitación)
+  await sequelize.query(`UPDATE licitaciones SET lugar_entrega = comuna WHERE fuente = 'compra_agil' AND lugar_entrega IS NULL AND comuna IS NOT NULL`).catch(() => {});
+  // Ficha de licitación: la lista antigua de documentos (checklist) pasa a «documentos»
+  await sequelize.query(`UPDATE licitaciones SET documentos = (SELECT COALESCE(jsonb_agg(jsonb_build_object('doc', x->>'doc', 'tipo', 'administrativo', 'obligatorio', true, 'inadmisible', false, 'origen', 'subir', 'listo', COALESCE((x->>'listo')::boolean, false))), '[]'::jsonb) FROM jsonb_array_elements(checklist) x)
+    WHERE checklist IS NOT NULL AND jsonb_array_length(checklist) > 0 AND (documentos IS NULL OR documentos = '[]'::jsonb)`).catch((e) => console.error("documentos ficha", e.message));
   setTimeout(() => documentosVentaAlDiaV1().catch((e) => console.error("documentos de venta al día", e.message)), 150e3);
   await require("./precios").cargarAlias().catch(() => 0);
   await protegerTablas(q);

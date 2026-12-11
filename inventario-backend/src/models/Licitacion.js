@@ -36,7 +36,13 @@ const Licitacion = sequelize.define("Licitacion", {
   grupos: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // [{ nombre, monto }] montos por grupo de ítems, con IVA
   lugar_entrega: { type: DataTypes.STRING(255), allowNull: true },
   criterios: { type: DataTypes.TEXT, allowNull: true }, // ej. "precio 50%, plazo 30%, localidad 20%"
-  checklist: { type: DataTypes.JSONB, allowNull: true }, // [{ doc, listo }] documentos exigidos
+  checklist: { type: DataTypes.JSONB, allowNull: true }, // [{ doc, listo }] documentos exigidos (antiguo; ahora «documentos»)
+  // Ficha de licitación: 1 ver → 2 trabajar (análisis de bases) → 3 participar (preparar la oferta)
+  trabajo_etapa: { type: DataTypes.STRING(15), allowNull: true }, // null = solo ver | trabajar | participar
+  analisis: { type: DataTypes.JSONB, allowNull: true }, // lo que se leyó de las bases: resumen, criterios, garantías, plazos, fechas, alertas
+  documentos: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // [{ doc, tipo, obligatorio, inadmisible, origen: subir|registro, listo, archivo, nota }]
+  preguntas: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // foro: [{ pregunta, respuesta, fecha }]
+  reclamos_pago: { type: DataTypes.INTEGER, allowNull: true }, // reclamos por no pagar a tiempo (lo informa el portal)
   // --- Postulación confirmada (se envió en Mercado Público): no basta con cotizar ---
   postulada_en: { type: DataTypes.DATE, allowNull: true },
   postulada_por: { type: DataTypes.STRING(120), allowNull: true },
