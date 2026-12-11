@@ -24,7 +24,9 @@ const esGerencia = (por) => /\((Gerencia|Administrador)/i.test(por || "");
 const nombre = (por) => String(por || "Sin registro").replace(/ \(.*\)$/, "");
 const Empresa = ({ e }) => <span className={`estado ${e === "tactics" ? "estado-info" : "estado-ok"}`}>{e === "tactics" ? "Tactics" : e === "ambas" ? "Ambas" : "Kenott"}</span>;
 const Quien = ({ por }) => <span className="mini" style={{ color: esGerencia(por) ? "var(--text3)" : undefined }}>{nombre(por)}{esGerencia(por) ? " · gerencia" : ""}</span>;
-const ESTADO_COT = { cotizacion: ["Esperando respuesta", "var(--warn)"], aceptada: ["✓ Ganada (venta)", "var(--success)"], rechazada: ["✗ Perdida", "var(--text3)"], vencida: ["Vencida", "var(--danger)"] };
+const ESTADO_COT = { cotizacion: ["Esperando respuesta", "var(--warn)", "warn"], aceptada: ["✓ Ganada (venta)", "var(--success)", "ok"], rechazada: ["✗ Perdida", "var(--text3)", "danger"], vencida: ["Vencida sin marcar", "var(--danger)", "danger"] };
+// Estado en un recuadro de color, igual que en las otras áreas
+const EstadoCot = ({ e, motivo }) => { const [t, , tono] = ESTADO_COT[e] || [e, null, "neutral"]; return <span className={`estado estado-${tono}`} title={motivo || undefined}>{t}</span>; };
 const hora = (f) => new Date(f).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 // --- Cotización con sus productos: lo que pidió el cliente y el producto del catálogo enlazado (se puede corregir) ---
@@ -45,7 +47,6 @@ export function CotizacionProductos({ id, notify, onClose, onCambio }) {
   };
   const ver = () => import("./Visor").then((m) => m.verArchivo(`/cotizaciones/${id}/pdf?ver=1`, `Cotización ${c?.numero}.pdf`)).catch((e) => notify(e.message, "danger"));
   const editable = c && c.estado !== "aceptada" && !c.venta_id;
-  const [et, col] = ESTADO_COT[c?.estado] || [c?.estado, undefined];
   return (
     <Modal titulo={c ? `// Cotización N° ${c.numero} · ${c.cliente || ""}` : "// Cotización"} onClose={onClose} ancho={1000}
       footer={<>
@@ -56,7 +57,7 @@ export function CotizacionProductos({ id, notify, onClose, onCambio }) {
       </>}>
       {!c ? <Cargando /> : <>
         <div className="mini" style={{ marginBottom: 8 }}>
-          <Empresa e={c.empresa} /> · {c.id_solicitud ? `ID ${c.id_solicitud} · ` : ""}{c.nombre_cotizacion || ""} · {fecha(c.fecha)} · por {nombre(c.creado_por)} · <b style={{ color: col }}>{et}</b>
+          <Empresa e={c.empresa} /> · {c.id_solicitud ? `ID ${c.id_solicitud} · ` : ""}{c.nombre_cotizacion || ""} · {fecha(c.fecha)} · por {nombre(c.creado_por)} · <EstadoCot e={c.estado} motivo={c.motivo_estado} />
           {c.id_solicitud && fichaMP(c.id_solicitud) && <> · <a href={fichaMP(c.id_solicitud)} target="_blank" rel="noreferrer">Portal ↗</a></>}
         </div>
         <div className="stats" style={{ marginBottom: 10 }}>
@@ -98,14 +99,14 @@ function ListaCotizaciones({ filas, abrir, notify }) {
   if (!filas.length) return <div className="mini">Ninguna en el período.</div>;
   return <div className="table-wrap" style={{ maxHeight: 460, overflow: "auto" }}><table className="table table-compacta">
     <thead><tr><th>N°</th><th>Cliente · ID</th><th>Quién</th><th>Fecha</th><th style={{ textAlign: "right" }}>Neto</th><th>Estado</th><th></th></tr></thead>
-    <tbody>{filas.map((c) => { const [et, col] = ESTADO_COT[c.estado] || [c.estado]; return <tr key={c.id} className="clickable" onClick={() => abrir(c.id)}>
+    <tbody>{filas.map((c) => { return <tr key={c.id} className="clickable" onClick={() => abrir(c.id)}>
       <td><span className="id-cell">{c.numero}</span><div><Empresa e={c.empresa} /></div></td>
       <td>{c.cliente || "—"}<div className="mini">{c.id_solicitud ? `ID ${c.id_solicitud}` : ""}{c.nombre ? ` · ${c.nombre}` : ""}</div>
         {(c.sin_producto > 0 || c.similares > 0) && <div className="mini" style={{ color: "var(--warn)" }}>{c.sin_producto ? `${c.sin_producto} sin producto` : ""}{c.sin_producto && c.similares ? " · " : ""}{c.similares ? `${c.similares} similar(es)` : ""}</div>}</td>
       <td><Quien por={c.por} /></td>
       <td className="mini">{fecha(c.fecha)}</td>
       <td className="price-cell">{fmt(c.neto)}<div className="mini">{c.lineas} línea(s)</div></td>
-      <td className="mini" style={{ color: col }}>{et}{c.motivo && c.estado === "rechazada" ? `: ${c.motivo}` : ""}</td>
+      <td><EstadoCot e={c.estado} motivo={c.motivo} />{c.motivo && c.estado === "rechazada" && <div className="mini">{c.motivo}</div>}</td>
       <td onClick={(e) => e.stopPropagation()} style={{ whiteSpace: "nowrap" }}>
         <button className="btn btn-primary btn-sm" onClick={() => abrir(c.id)}>Ver productos</button>{" "}
         {["cotizacion", "vencida"].includes(c.estado) && <BotonComercial texto="📌" tipo="cotizacion" refId={c.id} referencia={`Cotización N° ${c.numero} · ${c.cliente || ""}${c.id_solicitud ? ` · ID ${c.id_solicitud}` : ""}`}
