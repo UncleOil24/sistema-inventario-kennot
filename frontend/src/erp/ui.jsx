@@ -1092,3 +1092,36 @@ export async function pedirAComercial({ tipo = "libre", refId = null, referencia
 export function BotonComercial({ className = "btn btn-ghost btn-sm", texto = "📌 Pedir a Comercial", ...op }) {
   return <button className={className} title="Enviar una indicación a Comercial (la verá en su Inicio)" onClick={(e) => { e.stopPropagation(); pedirAComercial(op); }}>{texto}</button>;
 }
+
+// Recuadro cálido: ícono grande, número y título, qué hacer; muestra pocas filas y "ver N más" para desplegar.
+export function PanelCalido({ icono, numero, titulo, frase, tono = "hacer", chips = null, items = [], fila, mostrar = 3, vacio = "✓ Nada por aquí", pie = null, accion = null }) {
+  const [todo, setTodo] = useState(false);
+  const vis = todo ? items : items.slice(0, mostrar);
+  return (
+    <div className={`panel calido tono-${tono}`}>
+      <div className="calido-cab">
+        <span className="calido-ico">{icono}</span>
+        <div className="calido-tit">
+          <h3>{numero != null && <b>{numero}</b>}{titulo}</h3>
+          {frase && <p>{frase}</p>}
+          {chips && <div className="calido-chips">{chips}</div>}
+        </div>
+        {accion}
+      </div>
+      {!items.length ? <div className="calido-vacio">{vacio}</div> : <div className="calido-lista">{vis.map(fila)}</div>}
+      {(items.length > mostrar || pie) && <div className="calido-pie">
+        {items.length > mostrar ? <button className="calido-mas" onClick={() => setTodo(!todo)}>{todo ? "▴ ver menos" : `▾ ver ${items.length - mostrar} más`}</button> : <span />}
+        {pie}
+      </div>}
+    </div>
+  );
+}
+
+// Solo el encabezado cálido (para paneles que ya tienen su propio contenido)
+export function CabCalida({ icono, numero, titulo, frase, accion = null, chips = null }) {
+  return <div className="calido-cab" style={{ margin: "-16px -16px 2px", borderRadius: "8px 8px 0 0" }}>
+    <span className="calido-ico">{icono}</span>
+    <div className="calido-tit"><h3>{numero != null && <b>{numero}</b>}{titulo}</h3>{frase && <p>{frase}</p>}{chips && <div className="calido-chips">{chips}</div>}</div>
+    {accion}
+  </div>;
+}

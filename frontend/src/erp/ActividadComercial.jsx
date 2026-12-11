@@ -2,7 +2,7 @@
 // descartó, marcó ganadas/perdidas, siguió clientes) y los encargos que gerencia le dio, con su respuesta.
 import { useState, useEffect, useCallback } from "react";
 import { api } from "./lib";
-import { Cargando, confirmar, pedirAComercial } from "./ui";
+import { Cargando, confirmar, pedirAComercial, CabCalida } from "./ui";
 
 const CLASES = [
   ["entro", "Entradas", /^Entró/],
@@ -43,13 +43,12 @@ export default function ActividadComercial({ notify, irA, inicial = true, dias: 
   const retirar = async (e) => { if (!(await confirmar("¿Retirar este encargo? Comercial deja de verlo.", { boton: "Retirar", peligro: true }))) return; try { await api(`/encargos/${e.id}`, { method: "DELETE" }); cargar(); } catch (err) { notify(err.message, "danger"); } };
 
   return <div className="panel">
-    <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <span>💬 Mensajes con Comercial {pendientes.length > 0 && <span className="mini" style={{ color: "var(--warn)" }}>· {pendientes.length} sin hacer</span>}</span>
-      <span style={{ display: "flex", gap: 6 }}>
-        <button className="btn btn-primary btn-sm" onClick={async () => { if (await pedirAComercial({ notify })) cargar(); }}>✉ Nuevo mensaje a Comercial</button>
+    <CabCalida icono="💬" numero={pendientes.length || null} titulo={pendientes.length ? "mensaje(s) a Comercial sin hacer" : "Mensajes con Comercial"}
+      frase="Lo que le pides a Comercial y lo que te responde. Comercial lo ve en su Inicio."
+      accion={<span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <button className="btn btn-primary btn-sm" onClick={async () => { if (await pedirAComercial({ notify })) cargar(); }}>✉ Nuevo mensaje</button>
         <button className="btn btn-ghost btn-sm" onClick={() => setAbierto(!abierto)}>{abierto ? "Ocultar" : "Ver"}</button>
-      </span>
-    </div>
+      </span>} />
     {abierto && <>
       
       {encargos.length === 0 ? <div className="mini">Sin mensajes aún. Escribe con «✉ Nuevo mensaje a Comercial», o con 📌 en una cotización, oportunidad o venta.</div>
