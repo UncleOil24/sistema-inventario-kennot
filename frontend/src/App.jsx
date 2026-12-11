@@ -796,14 +796,14 @@ export default function Root() {
     return () => { vivo = false; clearTimeout(espera); };
   }, []);
 
-  // Sin uso por 2 horas (en ninguna pestaña) la sesión se cierra sola
+  // Sin uso por 3 horas (en ninguna pestaña) la sesión se cierra sola
   useEffect(() => {
     if (!usuario) return undefined;
     const revisar = () => {
       if (!getToken()) { setUsuario(null); return; } // otra pestaña cerró la sesión
       const u = ultimaActividad();
       if (!u) { marcarActividad(); return; } // primera vez con esta versión: se empieza a contar desde ahora
-      if (Date.now() - u > LIMITE_INACTIVO) { setToken(null); setUsuario(null); setAviso("Se cerró la sesión por 2 horas sin uso. Vuelve a entrar."); }
+      if (Date.now() - u > LIMITE_INACTIVO) { setToken(null); setUsuario(null); setAviso("Se cerró la sesión por 3 horas sin uso. Vuelve a entrar."); }
     };
     const alCambiar = (e) => { if (e.key === "kennot_token" && !e.newValue) revisar(); };
     window.addEventListener("storage", alCambiar);

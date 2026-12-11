@@ -20,9 +20,9 @@ export const setToken = (t) => {
   if (t) marcarActividad();
 };
 
-// Inactividad: la sesión se cierra sola si nadie usa el sistema (clic, tecla, toque) en LIMITE_INACTIVO.
+// Inactividad: la sesión se cierra sola si nadie usa el sistema (clic, tecla, toque) en LIMITE_INACTIVO (3 horas).
 // La última actividad se guarda en localStorage para que cuente cualquier pestaña abierta.
-export const LIMITE_INACTIVO = 2 * 60 * 60 * 1000; // 2 horas
+export const LIMITE_INACTIVO = 3 * 60 * 60 * 1000; // 3 horas
 const CLAVE_ACTIVIDAD = "kennot_actividad";
 export const marcarActividad = () => { try { localStorage.setItem(CLAVE_ACTIVIDAD, String(Date.now())); } catch { /* sin storage */ } };
 export const ultimaActividad = () => { try { return Number(localStorage.getItem(CLAVE_ACTIVIDAD)) || 0; } catch { return 0; } };
