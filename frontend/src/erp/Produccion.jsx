@@ -3,7 +3,7 @@
 // enviar mensajes a Comercial y ver lo que respondió. Lo que hizo gerencia va aparte, en gris.
 import { useState, useEffect, useCallback } from "react";
 import { api, fmt, fecha, hoyISO, fichaMP } from "./lib";
-import { Modal, Cargando, BotonComercial, SelectorProducto } from "./ui";
+import { Modal, Cargando, BotonComercial, SelectorProducto, CabCalida } from "./ui";
 import ActividadComercial from "./ActividadComercial";
 import EmbudoCotizaciones from "./Embudo";
 import Dashboard from "./Dashboard";
@@ -141,10 +141,10 @@ export default function Produccion({ notify, irA }) {
     else if (x.tipo === "venta") irA("ventas", Number(x.ref));
   };
   const CAJAS = [
-    ["hoy", "Cotizaciones enviadas hoy", d.cot_hoy.length, `${fmt(suma(d.cot_hoy))} neto · ${deArea(d.cot_hoy).length} de Comercial`, "var(--accent)"],
-    ["periodo", `Cotizaciones del período`, d.cot_lista.length, `${fmt(suma(d.cot_lista))} neto · ${d.cot_lista.filter((c) => c.estado === "cotizacion").length} esperando respuesta`],
-    ["postuladas", "Postuladas en Mercado Público", d.postuladas.length, `${mp.cerrados ? Math.round((mp.cotizados / mp.cerrados) * 100) : 0}% de los que cerraron · ${fmt(suma(d.postuladas, "total"))}`, "var(--success)"],
-    ["ganadas", "Ganadas (ventas)", d.ganadas.length, `${fmt(suma(d.ganadas))} neto · tasa ${(() => { const dec = d.cot_lista.filter((c) => ["aceptada", "rechazada"].includes(c.estado)).length; return dec ? Math.round((d.cot_lista.filter((c) => c.estado === "aceptada").length / dec) * 100) : 0; })()}%`, "var(--success)"],
+    ["hoy", "📤 Cotizaciones enviadas hoy", d.cot_hoy.length, `${fmt(suma(d.cot_hoy))} neto · ${deArea(d.cot_hoy).length} de Comercial`, "var(--accent)"],
+    ["periodo", `📋 Cotizaciones del período`, d.cot_lista.length, `${fmt(suma(d.cot_lista))} neto · ${d.cot_lista.filter((c) => c.estado === "cotizacion").length} esperando respuesta`],
+    ["postuladas", "🏛 Postuladas en Mercado Público", d.postuladas.length, `${mp.cerrados ? Math.round((mp.cotizados / mp.cerrados) * 100) : 0}% de los que cerraron · ${fmt(suma(d.postuladas, "total"))}`, "var(--success)"],
+    ["ganadas", "🏆 Ganadas (ventas)", d.ganadas.length, `${fmt(suma(d.ganadas))} neto · tasa ${(() => { const dec = d.cot_lista.filter((c) => ["aceptada", "rechazada"].includes(c.estado)).length; return dec ? Math.round((d.cot_lista.filter((c) => c.estado === "aceptada").length / dec) * 100) : 0; })()}%`, "var(--success)"],
   ];
 
   // Por persona: Comercial y Operativo; gerencia aparte
@@ -213,10 +213,9 @@ export default function Produccion({ notify, irA }) {
 
       {/* Mercado Público en un solo recuadro */}
       <div className="panel">
-        <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-          <span>🏛 Mercado Público del período</span>
-          <button className="btn btn-ghost btn-sm" onClick={() => setVerMp(!verMp)}>{verMp ? "▴ Ocultar" : "▾ Ver detalle (últimos 2 días)"}</button>
-        </div>
+        <CabCalida icono="🏛" numero={mp.cerrados} titulo="procesos de Mercado Público cerraron en el período"
+          frase="Cuántos postulamos, cuáles se nos pasaron y los nuevos que conviene evaluar."
+          accion={<button className="btn btn-ghost btn-sm" onClick={() => setVerMp(!verMp)}>{verMp ? "▴ Ocultar" : "▾ Últimos 2 días"}</button>} />
         <div className="mp-resumen" style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline" }}>
           <div><span className="stat-value" style={{ fontSize: 22 }}>{mp.cerrados}</span> <span className="mini">cerraron ({mp.compra_agil} Compra Ágil · {mp.licitaciones} licitaciones)</span></div>
           <div><b style={{ color: "var(--success)", fontSize: 18 }}>{mp.cotizados}</b> <span className="mini">postulados</span></div>
@@ -249,7 +248,7 @@ export default function Produccion({ notify, irA }) {
 
       {/* Por persona */}
       <div className="panel">
-        <div className="panel-titulo">👥 Comercial · por persona <span className="mini">· toca una cifra para ver la lista</span></div>
+        <CabCalida icono="👥" titulo="Comercial · por persona" frase="Cotizaciones, ganadas y ventas de cada uno. Toca una cifra para ver la lista; lo de gerencia va en gris." />
         {!comercial.length ? <div className="mini">Sin movimientos en el período.</div> : <table className="table table-compacta">
           <thead><tr><th>Quién</th><th>Cotizaciones</th><th></th><th>Ganadas · perdidas</th><th>Ventas</th><th>Facturas</th></tr></thead>
           <tbody>{comercial.map((f) => { const dec = (f.ganadas || 0) + (f.perdidas || 0); return <tr key={f.por} style={{ opacity: esGerencia(f.por) ? 0.6 : 1 }}>
@@ -262,7 +261,7 @@ export default function Produccion({ notify, irA }) {
         <DetallePersona area="com" />
       </div>
       <div className="panel">
-        <div className="panel-titulo">🚚 Operativo · por persona <span className="mini">· toca una cifra para ver la lista</span></div>
+        <CabCalida icono="🚚" titulo="Operativo · por persona" frase="Órdenes de compra, ventas aceptadas, confirmadas y despachos. Toca una cifra para ver la lista." />
         {!operativo.length ? <div className="mini">Sin movimientos en el período.</div> : <table className="table table-compacta">
           <thead><tr><th>Quién</th><th>Órdenes de compra</th><th></th><th>Aceptadas</th><th>Confirmadas</th><th>Despachos</th></tr></thead>
           <tbody>{operativo.map((f) => <tr key={f.por} style={{ opacity: esGerencia(f.por) ? 0.6 : 1 }}>

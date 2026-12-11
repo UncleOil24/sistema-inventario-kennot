@@ -65,7 +65,14 @@ export default function EmbudoCotizaciones({ notify, irA, gerencia = false, onVe
             </button>
           ))}
         </div>
-        {r.revisar > 0 && <button className="link mini" style={{ color: "var(--warn)" }} onClick={() => setGrupo("revisar")}>⚠ {r.revisar} esperando respuesta ya cerraron en el portal o vencieron: revisar el resultado →</button>}
+        {r.revisar > 0 && grupo !== "revisar" && <div className="que-hacer-ahora">
+          <span className="qha-ico">⚠️</span>
+          <div className="qha-txt">
+            <h4>Qué hacer ahora: {r.revisar} {r.revisar === 1 ? "cotización esperando respuesta ya cerró o venció" : "cotizaciones esperando respuesta ya cerraron o vencieron"}</h4>
+            <ol><li>Abre cada una en el portal.</li><li>Mira si la ganamos o no.</li><li>Márcala <b>Ganada</b> (pasa a venta) o <b>Perdida</b> (con su motivo).</li></ol>
+          </div>
+          <button className="btn btn-primary" onClick={() => setGrupo("revisar")}>Revisar {r.revisar === 1 ? "la cotización" : `las ${r.revisar}`} ahora →</button>
+        </div>}
         {!grupo && <div className="mini">Toca un recuadro para ver sus cotizaciones y resolverlas aquí (ganada, perdida, revisar en el portal).</div>}
         {grupo && <div className="table-wrap" style={{ marginTop: 8 }}>
           {lista.length === 0 ? <div className="mini">No hay cotizaciones en este grupo.</div> : <table className="table table-compacta">

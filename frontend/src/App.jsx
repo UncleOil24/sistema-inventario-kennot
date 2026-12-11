@@ -768,6 +768,71 @@ const styles = `
     .avance-punto { margin: 0; width: 24px; height: 24px; flex: 0 0 auto; }
     .avance-venta em { display: inline; }
   }
+  /* ---------- Recuadros cálidos (Inicio y Producción): encabezado con ícono, número y qué hacer; plegables ---------- */
+  .calido { padding: 0; overflow: hidden; border-radius: 12px; display: flex; flex-direction: column; }
+  .calido-cab { display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: linear-gradient(180deg, rgba(232,163,61,.07), rgba(232,163,61,.02)); border-bottom: 1px solid var(--border); }
+  .calido.tono-ok .calido-cab { background: linear-gradient(180deg, rgba(47,158,140,.09), rgba(47,158,140,.02)); }
+  .calido.tono-info .calido-cab { background: linear-gradient(180deg, rgba(60,120,200,.08), rgba(60,120,200,.02)); }
+  .calido.tono-quieto .calido-cab { background: linear-gradient(180deg, rgba(120,130,140,.08), rgba(120,130,140,.02)); }
+  .calido-ico { font-size: 26px; width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: rgba(232,163,61,.15); flex: 0 0 auto; }
+  .calido.tono-ok .calido-ico { background: rgba(47,158,140,.15); } .calido.tono-info .calido-ico { background: rgba(60,120,200,.13); } .calido.tono-quieto .calido-ico { background: rgba(120,130,140,.14); }
+  .calido-tit { flex: 1; min-width: 0; }
+  .calido-tit h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--text); font-family: inherit; letter-spacing: 0; text-transform: none; }
+  .calido-tit h3 b { font-size: 20px; color: #b4630a; margin-right: 6px; }
+  .calido.tono-ok .calido-tit h3 b { color: #1f7a6c; } .calido.tono-info .calido-tit h3 b { color: #2a5c9a; } .calido.tono-quieto .calido-tit h3 b { color: var(--text2); }
+  .calido-tit p { margin: 2px 0 0; font-size: 12.5px; color: var(--text2); line-height: 1.45; }
+  .calido-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .calido-lista { display: flex; flex-direction: column; }
+  .calido-fila { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 11px 16px; border-bottom: 1px solid var(--border); align-items: center; }
+  .calido-fila.clickable { cursor: pointer; } .calido-fila.clickable:hover { background: rgba(232,163,61,.05); }
+  .calido-nom { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; }
+  .calido-meta { display: flex; gap: 2px 6px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--text3); margin-top: 3px; line-height: 1.5; }
+  .calido-meta .estado { font-size: 10px; padding: 1px 7px; }
+  .calido-monto { font-family: var(--mono); font-weight: 700; font-size: 14px; color: var(--accent2); white-space: nowrap; text-align: right; }
+  .calido-acc { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .calido-pie { padding: 9px 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text3); margin-top: auto; }
+  .calido-mas { background: none; border: none; color: var(--accent); font-family: var(--mono); font-size: 12px; cursor: pointer; padding: 0; }
+  .calido-vacio { padding: 14px 16px; color: var(--success); font-size: 13px; }
+  .inicio-dos { align-items: stretch; }
+  /* Aviso "qué hacer ahora" (destacado) */
+  .que-hacer-ahora { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 14px 16px; margin: 10px 0 6px; border: 1.5px solid rgba(232,163,61,.7); background: rgba(232,163,61,.10); border-radius: 12px; }
+  .que-hacer-ahora .qha-ico { font-size: 28px; }
+  .que-hacer-ahora .qha-txt { flex: 1 1 260px; min-width: 0; }
+  .que-hacer-ahora h4 { margin: 0 0 4px; font-size: 15px; color: #8a4a06; }
+  .que-hacer-ahora ol { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text2); line-height: 1.6; }
+  /* Botones de área: nombre corto en celular */
+  .depto-corto { display: none; }
+  /* ---------- Celular: nada fuera de la pantalla ---------- */
+  @media (max-width: 700px) {
+    .main { overflow-x: hidden; }
+    .tarea { flex-wrap: wrap; align-items: flex-start; }
+    .tarea-texto { min-width: 0; flex: 1 1 calc(100% - 44px); overflow-wrap: anywhere; }
+    .tarea-monto { min-width: 0; text-align: left; margin-left: 38px; }
+    .tarea-acciones { width: 100%; justify-content: flex-start; margin-left: 38px; width: calc(100% - 38px); }
+    .tarea-acciones .btn { flex: 1 1 auto; }
+    .tarea-mas { margin-left: 38px; }
+    .hist-card { flex-direction: column; padding: 12px 14px; }
+    .hist-card > div:last-child { align-items: stretch !important; width: 100%; }
+    .hist-card > div:last-child > div:last-child { justify-content: stretch !important; }
+    .hist-card > div:last-child > div:last-child > .btn { flex: 1 1 45%; }
+    .hist-card .hist-total { text-align: left; }
+    .hist-meta { gap: 6px 10px; }
+    .hist-nombre { overflow-wrap: anywhere; }
+    .calido-cab { padding: 12px; gap: 10px; }
+    .calido-ico { width: 38px; height: 38px; font-size: 22px; }
+    .calido-fila { padding: 10px 12px; }
+    .calido-acc .btn { flex: 1 1 auto; }
+    .que-hacer-ahora .btn { width: 100%; }
+    .main .btn { white-space: normal; }
+    .calido-cab { flex-wrap: wrap; } .calido-cab > span:last-child:not(.calido-ico) { width: 100%; }
+    .calido-meta { line-height: 1.5; }
+    .toolbar { flex-wrap: wrap; }
+    .stats { grid-template-columns: 1fr 1fr !important; }
+  }
+  @media (max-width: 520px) {
+    .header .depto-btn { font-size: 0; padding: 5px 8px; flex-direction: column; gap: 1px; }
+    .header .depto-btn .depto-corto { display: block; font-size: 9.5px; letter-spacing: .03em; }
+  }
 `;
 
 // Raíz: decide entre pantalla de login y el sistema
@@ -1086,7 +1151,7 @@ function App({ usuario: usuarioInicial, onLogout }) {
           <nav className="header-nav deptos-nav">
             {deptos.map((d, k) => (
               <button key={d.id} className={`depto-btn ${d.id === dep.id ? "active" : ""}`} onClick={() => elegirDepto(d.id)}>
-                <span className="depto-num">{DEPTOS.indexOf(d) + 1}</span>{d.area || d.nombre}
+                <span className="depto-num">{DEPTOS.indexOf(d) + 1}</span>{d.area || d.nombre}<span className="depto-corto">{d.nombre.split(" ")[0]}</span>
               </button>
             ))}
           </nav>

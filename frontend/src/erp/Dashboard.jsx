@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect, useCallback } from "react";
-import { Estado, Cargando, motivoRechazo, ResolverSolicitud, BotonComercial, pedirTexto, pedirAComercial } from "./ui";
-import { api, fmt, fecha, nombreCot } from "./lib";
+import { Estado, Cargando, motivoRechazo, ResolverSolicitud, BotonComercial, pedirTexto, pedirAComercial, PanelCalido, CabCalida } from "./ui";
+import { api, fmt, fecha, nombreCot, fichaMP } from "./lib";
 import { AceptarCotizacion } from "./Cotizaciones";
 import RevisionPrecios from "./RevisionPrecios";
 import { DetalleOrden } from "./Compras";
@@ -168,69 +168,53 @@ export function InicioDepto({ depto, notify, irA }) {
       ) : <div className="mini" style={{ marginBottom: 10, color: "var(--success)" }}>✓ Sin facturas pendientes</div>)}
       <QueHacer tareas={tareas} irA={irA} notify={notify} onCambio={cargar} onDescartar={depto === "comercial" ? descartar : null} />
       {depto === "comercial" && <EmbudoCotizaciones notify={notify} irA={irA} />}
-      {depto === "comercial" && (
-        <div className="inicio-dos" style={{ marginBottom: 14 }}>
-          <div className="panel">
-            <div className="panel-titulo">Cerraron sin postular (últimos 3 días) <span className="mini">· solo registro</span></div>
-            {!(data.mp_cerradas?.length) ? <div className="mini">// ninguno</div> : (
-              <table className="table table-compacta">
-                <tbody>{data.mp_cerradas.slice(0, 10).map((l) => (
-                  <tr key={l.codigo} className="clickable" onClick={() => irA("licitaciones", l.codigo)}>
-                    <td>{l.nombre}<div className="mini">{l.codigo} · {l.organismo} · cerró {new Date(l.fecha_cierre).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</div></td>
-                    <td className="price-cell">{l.monto_estimado ? fmt(l.monto_estimado) : ""}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            )}
-            {data.mp_cerradas?.length > 10 && <div className="mini">y {data.mp_cerradas.length - 10} más</div>}
+      {depto === "comercial" && (() => {
+        const hora = (d) => new Date(d).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        const Emp = ({ e }) => e ? <span className={`estado ${e === "tactics" ? "estado-info" : "estado-ok"}`}>{e === "tactics" ? "Tactics" : e === "ambas" ? "Kenott y Tactics" : "Kenott"}</span> : null;
+        const quien = (x) => String(x || "").replace(/ \(.*\)$/, "");
+        const cerradas = data.mp_cerradas || [], env = data.enviadas || [];
+        const p = data.postuladas, m = p?.mes;
+        return <>
+          <div className="inicio-dos" style={{ marginBottom: 14 }}>
+            <PanelCalido icono="📨" tono="hacer" numero={env.length} titulo={env.length === 1 ? "cotización por revisar" : "cotizaciones por revisar"}
+              frase="Enviadas y sin respuesta: mira el resultado en el portal y marca cómo terminó cada una."
+              items={env} vacio="✓ Todas las enviadas tienen su resultado marcado"
+              fila={(c) => <div key={c.id} className="calido-fila">
+                <div><div className="calido-nom">{c.cliente || "Sin cliente"}</div>
+                  <div className="calido-meta"><Emp e={c.empresa} /><span>N° {c.numero}</span>{c.id_solicitud && <span>{c.id_solicitud}</span>}<span>enviada {fecha(c.fecha)}</span>{c.por && <span>· {quien(c.por)}</span>}</div></div>
+                <div className="calido-monto">{fmt(c.total)}</div>
+                <div className="calido-acc">
+                  {c.id_solicitud && <a className="btn btn-ghost btn-sm" href={fichaMP(c.id_solicitud)} target="_blank" rel="noreferrer">Ver en el portal ↗</a>}
+                  <button className="btn btn-success btn-sm" onClick={() => abrirAceptar(c)}>✓ Ganada</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => rechazar(c)}>✗ Perdida</button>
+                </div>
+              </div>}
+              pie={env.length > 0 && <button className="link" onClick={() => irA("cotizaciones", "enviadas")}>Ir a Cotizaciones → Enviadas</button>} />
+            <PanelCalido icono="🏛" tono="quieto" numero={cerradas.length} titulo="cerraron sin postular"
+              frase="Últimos 3 días, solo para tener presente: ya no se puede postular. Revisa si alguno era del rubro."
+              items={cerradas} vacio="✓ Ninguno se nos pasó"
+              fila={(l) => <div key={l.codigo} className="calido-fila clickable" onClick={() => irA("licitaciones", l.codigo)}>
+                <div><div className="calido-nom">{l.nombre}</div>
+                  <div className="calido-meta"><span>{l.codigo}</span><span>· {l.organismo}</span><span>· cerró {hora(l.fecha_cierre)}</span></div></div>
+                <div className="calido-monto">{l.monto_estimado ? fmt(l.monto_estimado) : ""}</div>
+              </div>} />
           </div>
-          <div className="panel">
-            <div className="panel-titulo">Enviadas: REVISAR <span className="mini">· {data.enviadas?.length || 0} sin respuesta · marca cómo terminó cada una</span></div>
-            {!(data.enviadas?.length) ? <div className="mini">// no hay cotizaciones enviadas pendientes</div> : (
-              <table className="table table-compacta">
-                <tbody>{data.enviadas.slice(0, 8).map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.cliente || "Sin cliente"}<div className="mini">{nombreCot(c)}{c.id_solicitud ? ` · ${c.id_solicitud}` : ""} · enviada {fecha(c.fecha)}{c.por ? ` · ${c.por}` : ""}</div></td>
-                    <td className="price-cell">{fmt(c.total)}</td>
-                    <td><div className="tarea-acciones">
-                      <button className="btn btn-success btn-sm" onClick={() => abrirAceptar(c)}>Aceptada</button>
-                      <button className="btn btn-ghost btn-sm" onClick={() => rechazar(c)}>Rechazada</button>
-                    </div></td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            )}
-            {data.enviadas?.length > 8 && <button className="link" onClick={() => irA("cotizaciones", "enviadas")}>Ver las {data.enviadas.length} en Cotizaciones → Enviadas</button>}
-          </div>
-        </div>
-      )}
-      {depto === "comercial" && data.postuladas && (() => {
-        const p = data.postuladas, m = p.mes;
-        const emp = { kenott: "Kenott", tactics: "Tactics", ambas: "Kenott y Tactics" };
-        return (
-          <div className="panel" style={{ marginBottom: 14 }}>
-            <div className="panel-titulo">Postuladas: SEGUIMIENTO <span className="mini">· confirmadas en Mercado Público (las solo cotizadas no cuentan)</span></div>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 18, margin: "6px 0" }}>
-              <span>En {mesLargo(data.mes_actual.mes)}: <strong>{m.cantidad}</strong> postulada(s) <span className="mini">(Kenott {m.kenott} · Tactics {m.tactics})</span></span>
-              <span>Monto ofertado: <strong>{fmt(m.monto)}</strong></span>
-              <span className="estado estado-ok">{m.ganadas} ganada(s)</span>
-              <span className="estado estado-neutral">{m.perdidas} perdida(s)</span>
-              <span className="estado estado-info">{m.esperando} esperando resultado</span>
-            </div>
-            {!p.esperando.length ? <div className="mini" style={{ marginTop: 8 }}>// ninguna postulada esperando resultado</div> : (
-              <table className="table table-compacta" style={{ marginTop: 8 }}>
-                <tbody>{p.esperando.slice(0, 10).map((l) => (
-                  <tr key={l.codigo} className="clickable" onClick={() => irA("licitaciones", l.codigo)}>
-                    <td>{l.nombre}<div className="mini">{l.codigo} · {l.organismo} · {emp[l.empresa] || "—"} · postulada {l.postulada_en ? fecha(l.postulada_en) : "—"}{l.por ? ` por ${l.por}` : ""}{l.cot_numero ? ` · N${l.cot_numero}` : " · sin cotización en el sistema"}{l.cierre ? ` · ${new Date(l.cierre) < new Date() ? "cerró" : "cierra"} ${fecha(l.cierre)}` : ""}</div></td>
-                    <td className="price-cell">{l.total ? fmt(l.total) : ""}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            )}
-            {p.total_esperando > 10 && <button className="link" onClick={() => irA("licitaciones")}>y {p.total_esperando - 10} más en Licitaciones → Postuladas</button>}
-            <div className="mini" style={{ marginTop: 6 }}>El resultado se marca en "Enviadas: REVISAR" (Aceptada / Rechazada) sobre su cotización.</div>
-          </div>
-        );
+          {p && <div style={{ marginBottom: 14 }}>
+            <PanelCalido icono="🏆" tono="info" numero={m.cantidad} titulo={`postulada(s) en ${mesLargo(data.mes_actual.mes)}`}
+              frase={`Ofertado ${fmt(m.monto)} (Kenott ${m.kenott} · Tactics ${m.tactics}). El resultado se marca en «cotizaciones por revisar».`}
+              chips={<><span className="estado estado-ok">✓ {m.ganadas} ganada(s)</span><span className="estado estado-danger">✗ {m.perdidas} perdida(s)</span><span className="estado estado-warn">⏳ {m.esperando} esperando resultado</span></>}
+              items={p.esperando} vacio="✓ Ninguna postulada esperando resultado"
+              fila={(l) => <div key={l.codigo} className="calido-fila clickable" onClick={() => irA("licitaciones", l.codigo)}>
+                <div><div className="calido-nom">{l.nombre}</div>
+                  <div className="calido-meta"><Emp e={l.empresa} /><span>{l.codigo}</span><span>· {l.organismo}</span>
+                    <span>· postulada {l.postulada_en ? fecha(l.postulada_en) : "—"}{l.por ? ` por ${quien(l.por)}` : ""}</span>
+                    {l.cot_numero ? <span>· N{l.cot_numero}</span> : <span className="estado estado-warn">sin cotización en el sistema</span>}
+                    {l.cierre && <span>· {new Date(l.cierre) < new Date() ? "cerró" : "cierra"} {fecha(l.cierre)}</span>}</div></div>
+                <div className="calido-monto">{l.total ? fmt(l.total) : ""}</div>
+              </div>}
+              pie={p.total_esperando > p.esperando.length && <button className="link" onClick={() => irA("licitaciones")}>y {p.total_esperando - p.esperando.length} más en Merc. Público → Postuladas</button>} />
+          </div>}
+        </>;
       })()}
       {aceptar && <AceptarCotizacion cot={aceptar} notify={notify} onClose={() => setAceptar(null)}
         onHecho={(venta) => { setAceptar(null); setData((d) => ({ ...d, enviadas: d.enviadas.filter((x) => x.id !== aceptar.id) })); irA("ventas", venta.id); }} />}
@@ -572,10 +556,10 @@ function ResumenAreas({ data, irA }) {
   return <>
     <div className="dash-titulo" style={{ margin: "6px 0 8px" }}>Las áreas en un vistazo</div>
     <div className="stats">
-      <Caja titulo="Ventas y cobranza" valor={fmt(cxc.total)} sub={cxc.vencido > 0 ? `⚠ ${fmt(cxc.vencido)} vencido · ${cxc.documentos} venta(s) por cobrar` : `${cxc.documentos} venta(s) por cobrar · nada vencido`} alerta={cxc.vencido > 0} ir={() => irA("cobranza")} />
-      <Caja titulo="Por pagar a proveedores" valor={fmt(cxp.total)} sub={cxp.vencido > 0 ? `⚠ ${fmt(cxp.vencido)} vencido` : `${cxp.documentos} compra(s) por pagar`} alerta={cxp.vencido > 0} ir={() => irA("por-pagar")} />
-      <Caja titulo="IVA" valor={iva ? (ivaTot > 0 ? fmt(ivaTot) : "Sin pago") : "—"} sub={iva ? `${(iva.empresas || []).map((e) => `${e.empresa === "tactics" ? "Tactics" : "Kenott"} ${e.pagado ? "✓ pagado" : fmt(e.a_pagar)}`).join(" · ")} · vence ${iva.dias === 0 ? "hoy" : iva.dias === 1 ? "mañana" : `en ${iva.dias} días`}` : "ver el mes en la pestaña IVA"} alerta={iva && iva.dias <= 3 && ivaTot > 0} ir={() => irA("iva")} />
-      <Caja titulo={`Gastos de ${mesLargo(m.mes)}`} valor={fmt(m.gastos)} sub="netos, sin IVA · fletes, mano de obra, generales" ir={() => irA("gastos")} />
+      <Caja titulo="💰 Ventas y cobranza" valor={fmt(cxc.total)} sub={cxc.vencido > 0 ? `⚠ ${fmt(cxc.vencido)} vencido · ${cxc.documentos} venta(s) por cobrar` : `${cxc.documentos} venta(s) por cobrar · nada vencido`} alerta={cxc.vencido > 0} ir={() => irA("cobranza")} />
+      <Caja titulo="🧾 Por pagar a proveedores" valor={fmt(cxp.total)} sub={cxp.vencido > 0 ? `⚠ ${fmt(cxp.vencido)} vencido` : `${cxp.documentos} compra(s) por pagar`} alerta={cxp.vencido > 0} ir={() => irA("por-pagar")} />
+      <Caja titulo="🏦 IVA" valor={iva ? (ivaTot > 0 ? fmt(ivaTot) : "Sin pago") : "—"} sub={iva ? `${(iva.empresas || []).map((e) => `${e.empresa === "tactics" ? "Tactics" : "Kenott"} ${e.pagado ? "✓ pagado" : fmt(e.a_pagar)}`).join(" · ")} · vence ${iva.dias === 0 ? "hoy" : iva.dias === 1 ? "mañana" : `en ${iva.dias} días`}` : "ver el mes en la pestaña IVA"} alerta={iva && iva.dias <= 3 && ivaTot > 0} ir={() => irA("iva")} />
+      <Caja titulo={`💸 Gastos de ${mesLargo(m.mes)}`} valor={fmt(m.gastos)} sub="netos, sin IVA · fletes, mano de obra, generales" ir={() => irA("gastos")} />
     </div>
   </>;
 }
@@ -597,13 +581,12 @@ function PorRevisarProduccion({ data, irA, notify }) {
     resp > 0 && ["📬", `${resp} respuesta(s) o aviso(s) de Comercial sin ver`, "también salen en Pendientes de hoy"],
   ].filter(Boolean);
   return <div className="panel">
-    <div className="panel-titulo" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-      <span>🏭 Producción: por revisar</span>
-      <span style={{ display: "flex", gap: 6 }}>
+    <CabCalida icono="🏭" numero={filas.length || null} titulo={filas.length ? "tema(s) de Producción por revisar" : "Producción al día"}
+      frase="Cotizaciones, oportunidades y compras que esperan algo de ti o de Comercial. El detalle y el trabajo, en Producción."
+      accion={<span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <button className="btn btn-ghost btn-sm" onClick={() => pedirAComercial({ notify })}>✉ Mensaje a Comercial</button>
         <button className="btn btn-primary btn-sm" onClick={() => irA("produccion")}>Ir a Producción →</button>
-      </span>
-    </div>
+      </span>} />
     {!filas.length ? <div className="mini">✓ Nada pendiente en Producción.</div> : filas.map(([ic, t, d], k) => <div key={k} className="tarea clickable" style={{ cursor: "pointer" }} onClick={() => irA("produccion")}>
       <span className="tarea-icono">{ic}</span><div className="tarea-texto"><div>{t}</div><div className="mini">{d}</div></div>
       <div className="tarea-acciones"><button className="btn btn-ghost btn-sm">Ver →</button></div></div>)}
