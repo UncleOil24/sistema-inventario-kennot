@@ -31,7 +31,9 @@ export async function authFetch(url, opciones = {}) {
   finally { clearTimeout(lento); window.dispatchEvent(new CustomEvent("conexion-lenta", { detail: false })); }
   const nuevo = res.headers.get("X-Token-Nuevo");
   if (nuevo && getToken()) setToken(nuevo);
-  if (res.status === 401 && !url.includes("/api/auth/login")) {
+  // Solo se cierra la sesión si el 401 es de la sesión ACTUAL: una respuesta atrasada de antes de entrar
+  // (o con un token viejo) no debe sacar a quien acaba de iniciar sesión
+  if (res.status === 401 && !url.includes("/api/auth/login") && token && token === getToken()) {
     let msg = "Tu sesión expiró";
     try { msg = (await res.clone().json()).error || msg; } catch { /* sin cuerpo */ }
     window.dispatchEvent(new CustomEvent("sesion-expirada", { detail: msg }));
