@@ -59,6 +59,7 @@ export default function Proveedores({ esAdmin, proveedores, loading, recargar, n
         <div className="search-wrap">
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder="Buscar por nombre, RUT, rubro o comuna (ej. eléctrico, pinturas, EPP)..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          {busqueda && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusqueda("")}>✕</button>}
         </div>
         <div className="mini">{proveedores.length} proveedores</div>
         <button className="btn btn-primary" onClick={() => setForm({ ...VACIO })}>+ Nuevo proveedor</button>

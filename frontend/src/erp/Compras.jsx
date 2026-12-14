@@ -83,6 +83,7 @@ export default function Compras({ notify, esAdmin, puedeOperar, proveedores, onP
         <div className="search-wrap">
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder="Buscar por N° de orden, proveedor, factura o N° de venta..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          {busqueda && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusqueda("")}>✕</button>}
         </div>
 
         {puedeOperar && <button className="btn btn-ghost" onClick={() => setAgrupar(true)} title="Junta lo que falta comprar (o lo pedido) de varias ventas: imprimir, Excel y crear órdenes por proveedor">Agrupar compras</button>}

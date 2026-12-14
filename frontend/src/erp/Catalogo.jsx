@@ -85,6 +85,7 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
         <div className="search-wrap">
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder='Palabras en cualquier orden, con o sin tilde. Ej: "tuberia pvc 20", "pino 2x4"' value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          {busqueda && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusqueda("")}>✕</button>}
         </div>
         <select className="filter-select" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
           <option value="Todas">Todas las categorías</option>
