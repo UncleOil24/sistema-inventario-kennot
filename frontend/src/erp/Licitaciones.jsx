@@ -1,5 +1,5 @@
 import FichaLicitacion, { faltaDoc, sumaPuntos } from "./FichaLicitacion";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Fragment } from "react";
 import { Modal, BotonComercial } from "./ui";
 import ImportarLista from "./ImportarLista";
 import { api, fmt, fecha, sinTildes } from "./lib";
@@ -123,7 +123,9 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
   };
 
   if (!data) return <div className="cot-empty"><span className="spinner"></span>Cargando...</div>;
-  const lista = data.licitaciones;
+  // Descartadas al final (orden estable: el resto mantiene su orden)
+  const lista = [...data.licitaciones].sort((a, b) => (a.estado_interno === "descartada") - (b.estado_interno === "descartada"));
+  const primeraDescartada = vista !== "descartadas" ? lista.findIndex((l) => l.estado_interno === "descartada") : -1;
 
   return (
     <>
@@ -181,10 +183,12 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
 
       {lista.length === 0 ? <div className="cot-empty">// sin procesos {vista === "abiertas" ? "abiertos" : ""} que calcen con los criterios</div> : (
         <div className="hist-list">
-          {lista.map((l) => {
+          {lista.map((l, idx) => {
             const dias = diasPara(l.fecha_cierre);
             return (
-              <div key={l.codigo} className={`hist-card ${l.estado_interno === "nueva" ? "lic-nueva" : ""}`}>
+              <Fragment key={l.codigo}>
+              {idx === primeraDescartada && <div className="lic-sep-descartadas">Descartadas · {lista.length - idx} (no requieren atención)</div>}
+              <div className={`hist-card ${l.estado_interno === "nueva" ? "lic-nueva" : ""} ${l.estado_interno === "descartada" && vista !== "descartadas" ? "lic-descartada" : ""}`}>
                 <div className="hist-info">
                   <div className="hist-nombre">{l.prioridad && <span title="Organismo prioritario" style={{ color: "var(--warn)" }}>★ </span>}{l.nombre}</div>
                   <div className="hist-meta">
@@ -239,6 +243,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                   </div>
                 </div>
               </div>
+              </Fragment>
             );
           })}
         </div>
