@@ -665,6 +665,7 @@ const HERRAMIENTA_BASES = {
         obligatorio: { type: "boolean" },
         inadmisible: { type: "boolean", description: "true si las bases dicen que no presentarlo deja la oferta fuera de bases / inadmisible" },
         desde_registro: { type: "boolean", description: "true SOLO si las bases dicen expresamente que se toma del Registro de Proveedores y no hay que adjuntarlo" },
+        suma_puntaje: { type: "boolean", description: "true si presentarlo da puntaje en los criterios de evaluación (ej. pacto o programa de integridad), aunque sea opcional" },
         anexo_para_rellenar: { type: "boolean", description: "true si es un formulario o anexo que entrega el organismo para completar" },
         detalle: { type: ["string", "null"] } }, required: ["doc", "tipo", "obligatorio"] } },
       preguntas: { type: "array", description: "Foro de preguntas y respuestas, si el archivo las trae", items: { type: "object", properties: { pregunta: { type: "string" }, respuesta: { type: ["string", "null"] }, fecha: { type: ["string", "null"] } }, required: ["pregunta"] } },

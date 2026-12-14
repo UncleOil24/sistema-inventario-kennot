@@ -5,6 +5,11 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { api, fmt, fecha, authFetch, API_URL } from "./lib";
 import { Modal, Cargando, confirmar } from "./ui";
 
+// Documento que suma puntaje (ej. pacto de integridad): aunque sea opcional, cuenta como pendiente urgente
+export const sumaPuntos = (d) => !!d.puntaje || /puntaje|puntos|punt[uú]a|evaluaci[oó]n/i.test(d.detalle || "") || /integridad/i.test(d.doc || "");
+export const faltaDoc = (d) => (d.obligatorio || sumaPuntos(d)) && d.origen !== "registro" && !d.listo;
+const hoyChile = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+
 const EMPRESAS = [["kenott", "Kenott"], ["tactics", "Tactics"], ["ambas", "Ambas"]];
 const NOMBRE_EMP = { kenott: "Kenott", tactics: "Tactics" };
 const TIPO_DOC = { administrativo: "Administrativo", tecnico: "Técnico", economico: "Económico" };
@@ -54,7 +59,7 @@ export default function FichaLicitacion({ codigo, notify, onClose, onCambio }) {
   const horas = l.fecha_cierre ? (new Date(l.fecha_cierre) - Date.now()) / 3600e3 : null;
   const cierreTxt = horas == null ? "sin fecha de cierre" : horas < 0 ? `cerró el ${hora(l.fecha_cierre)}` : horas < 48 ? `cierra en ${Math.round(horas)} hora(s)` : `cierra en ${Math.floor(horas / 24)} días · ${hora(l.fecha_cierre)}`;
   const docs = l.documentos || [];
-  const pendientes = docs.filter((d) => d.obligatorio && d.origen !== "registro" && !d.listo);
+  const pendientes = docs.filter(faltaDoc);
   const PASOS = [["ver", "1 · Ver", "lo clave para decidir"], ["trabajar", "2 · Trabajar", "bases y análisis"], ["participar", "3 · Participar", "documentos y anexos"]];
 
   return (
@@ -260,10 +265,11 @@ function EtapaParticipar({ l, archivos, notify, guardar, recargar, pendientes })
         <span className="estado estado-ok">✓ {completos.length} completo(s)</span>
         <span className={`estado ${pendientes.length ? "estado-warn" : "estado-ok"}`}>⏳ {pendientes.length} pendiente(s)</span>
         {inadm.length > 0 && <span className="estado estado-danger">⚠ {inadm.length} dejan la oferta inadmisible si faltan</span>}
+        {pendientes.some(sumaPuntos) && <span className="estado estado-danger">⭐ Falta {pendientes.filter(sumaPuntos).map((d) => d.doc).join(", ")}: suma puntaje</span>}
       </div>
       {!docs.length && <div className="mini">Sube las bases en «Trabajar» para traer la lista de documentos, o agrégalos a mano.</div>}
       <input ref={subirPara} type="file" style={{ display: "none" }} onChange={(e) => { const k = Number(subirPara.current.dataset.k); subirDoc(k, e.target.files[0]); e.target.value = ""; }} />
-      {docs.map((d, k) => <div key={k} className={`fl-doc ${d.listo || d.origen === "registro" ? "listo" : d.obligatorio ? "falta" : ""}`}>
+      {docs.map((d, k) => <div key={k} className={`fl-doc ${d.listo || d.origen === "registro" ? "listo" : faltaDoc(d) ? "falta" : ""}`}>
         <label className="fl-doc-check"><input type="checkbox" checked={!!d.listo} onChange={(e) => cambiar(k, { listo: e.target.checked })} /></label>
         <div className="fl-doc-txt">
           <div className="calido-nom">{d.doc}</div>
@@ -271,6 +277,7 @@ function EtapaParticipar({ l, archivos, notify, guardar, recargar, pendientes })
             <span className="estado estado-neutral">{TIPO_DOC[d.tipo] || d.tipo}</span>
             {d.obligatorio ? <span className="estado estado-info">Obligatorio</span> : <span className="estado estado-neutral">Opcional</span>}
             {d.inadmisible && <span className="estado estado-danger">Inadmisible si falta</span>}
+            {sumaPuntos(d) && <span className="estado estado-warn">⭐ Suma puntaje</span>}
             {d.anexo && <span className="estado estado-warn">Anexo para rellenar</span>}
             {d.archivo && <button className="link mini" onClick={() => d.archivo.tipo === "empresa" ? ver(`/empresa/documentos/${d.archivo.ids[0]}/archivo?ver=1`, d.archivo.nombre) : ver(`/mercado-publico/archivos/${d.archivo.id}?ver=1`, d.archivo.nombre)}>📄 {d.archivo.tipo === "empresa" ? `de la empresa: ${d.archivo.nombre}` : d.archivo.nombre}</button>}
           </div>
@@ -312,7 +319,7 @@ function DocumentosEmpresa({ empresas, notify, onCambio }) {
   const cargar = useCallback(() => api("/empresa/documentos").then(setLista).catch((e) => notify(e.message, "danger")), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { cargar(); }, [cargar]);
   useEffect(() => { setForm((f) => ({ ...f, empresa: empresas.includes(f.empresa) ? f.empresa : empresas[0] })); }, [empresas.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyChile();
   const subir = async () => {
     const f = archivo.current?.files?.[0];
     if (!form.nombre.trim() || !f) return notify("Escribe qué documento es y elige el archivo", "danger");
@@ -325,7 +332,7 @@ function DocumentosEmpresa({ empresas, notify, onCambio }) {
     {!lista ? <Cargando /> : empresas.map((e) => { const xs = lista.filter((d) => d.empresa === e); return <div key={e} style={{ marginBottom: 8 }}>
       <div className="mini" style={{ fontWeight: 700, marginBottom: 4 }}>{NOMBRE_EMP[e]} · {xs.length} documento(s)</div>
       {!xs.length ? <div className="mini">Aún no tiene documentos guardados.</div> : xs.map((d) => <div key={d.id} className="fl-archivo">
-        <span>📄 {d.nombre} {d.vence && <span className={`estado ${d.vence < hoy ? "estado-danger" : "estado-neutral"}`}>{d.vence < hoy ? "vencido" : "vence"} {fecha(d.vence)}</span>}</span>
+        <span>📄 {d.nombre} {d.vence && <span className={`estado ${d.vence < hoy ? "estado-danger" : d.vence === hoy ? "estado-warn" : "estado-neutral"}`}>{d.vence < hoy ? "vencido" : d.vence === hoy ? "vence hoy" : "vence"} {fecha(d.vence)}</span>}</span>
         <span><button className="link mini" onClick={() => ver(`/empresa/documentos/${d.id}/archivo?ver=1`, d.nombre_archivo)}>ver</button> · <button className="link mini" onClick={() => borrar(d)}>borrar</button></span>
       </div>)}
     </div>; })}
