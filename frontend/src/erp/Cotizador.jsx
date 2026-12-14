@@ -168,6 +168,22 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
   const ventaConCosto = items.filter((i) => Number(i.costo) > 0).reduce((s, i) => s + Number(i.precio || 0) * Number(i.cantidad || 0), 0);
   const sinCosto = items.filter((i) => !(Number(i.costo) > 0)).length;
   const margen = ventaConCosto - costo;
+  // Trae el costo vigente del catálogo a cada línea (tras corregir precios de compra). No toca el precio de venta.
+  const traerCostos = async () => {
+    const ids = [...new Set(items.flatMap((i) => [i.producto_id, ...(i.componentes || []).map((c) => c.producto_id)]).filter(Boolean))];
+    if (!ids.length) return notify("No hay productos del catálogo en esta cotización", "warn");
+    try {
+      const prods = new Map((await Promise.all(ids.map((id) => api(`/productos/${id}`).catch(() => null)))).filter(Boolean).map((p) => [p.id, p]));
+      let cambiadas = 0;
+      const nuevo = (pid, actual) => { const p = prods.get(pid); const c = Number(p?.precio_compra) || 0; if (c > 0 && Math.round(c) !== Math.round(Number(actual) || 0)) { cambiadas++; return c; } return actual; };
+      const antes = costo;
+      const lista = items.map((i) => ({ ...i, ...(i.producto_id ? { costo: nuevo(i.producto_id, i.costo), proveedor: prods.get(i.producto_id)?.proveedor || i.proveedor } : {}),
+        ...(i.componentes ? { componentes: i.componentes.map((c) => ({ ...c, costo: nuevo(c.producto_id, c.costo) })) } : {}) }));
+      setItems(lista);
+      const despues = lista.reduce((s, i) => s + costoUnit(i) * Number(i.cantidad || 0), 0);
+      notify(cambiadas ? `✓ ${cambiadas} costo(s) actualizados: costo total ${fmt(antes)} → ${fmt(despues)}. Guarda para que quede.` : "Los costos ya están al día con el catálogo");
+    } catch (e) { notify(e.message, "danger"); }
+  };
   const sinPrecio = items.filter((i) => !(Number(i.precio) > 0)).length;
   const antiguos = items.filter((i) => i.precio_antiguo).length;
 
@@ -502,6 +518,7 @@ export default function Cotizador({ borrador, setBorrador, clientes, esAdmin, no
                 <hr className="divider" />
                 <div className="total-row grand"><span className="total-label">Margen %</span><span className="total-value">{ventaConCosto ? Math.round((margen / ventaConCosto) * 100) : 0}%</span></div>
                 {sinCosto > 0 && <div className="mini">{sinCosto} línea(s) sin costo no cuentan en el margen.</div>}
+                <button className="btn btn-ghost btn-sm" style={{ marginTop: 6 }} title="Si corregiste precios de compra en el Catálogo, trae esos costos a esta cotización. El precio de venta no cambia." onClick={traerCostos}>🔄 Traer costos actuales del catálogo</button>
                 <div className="mini">Interno: no se imprime en la cotización. <Estado valor={tipo} /></div>
               </div>
             )}
