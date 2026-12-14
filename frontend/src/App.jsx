@@ -882,6 +882,10 @@ const styles = `
   .search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: var(--border); color: var(--text2); width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 11px; line-height: 22px; padding: 0; }
   .search-clear:hover { background: var(--danger); color: #fff; }
   .search-wrap .search-input { padding-right: 34px; }
+  .lic-descartada { opacity: .5; background: transparent; border-style: dashed; filter: grayscale(.6); }
+  .lic-descartada:hover { opacity: .85; filter: none; }
+  .lic-descartada .hist-nombre { text-decoration: line-through; text-decoration-color: var(--text3); }
+  .lic-sep-descartadas { margin: 18px 0 6px; padding-top: 10px; border-top: 2px dashed var(--border); font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); }
 `;
 
 // Raíz: decide entre pantalla de login y el sistema
