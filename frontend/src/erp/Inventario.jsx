@@ -38,7 +38,8 @@ export default function Inventario({ notify, esGerencia }) {
         {esGerencia && resumen && <div className="stat-card"><div className="stat-label">Salió este mes</div><div className="stat-value">{fmt(resumen.salio)}</div><div className="mini">usado en ventas (su costo pasó a cada venta){resumen.ajuste ? ` · ajustes ${fmt(resumen.ajuste)}` : ""}</div></div>}
       </div>
       <div className="toolbar">
-        <div className="search-wrap"><span className="search-icon">⌕</span><input className="search-input" placeholder="Buscar producto, V-… o C-…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="search-wrap"><span className="search-icon">⌕</span><input className="search-input" placeholder="Buscar producto, V-… o C-…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          {busca && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusca("")}>✕</button>}</div>
         <select className="input" style={{ maxWidth: 220 }} value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Todas las categorías</option>{categorias.map((c) => <option key={c}>{c}</option>)}</select>
         <label className="mini" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={soloStock} onChange={(e) => setSoloStock(e.target.checked)} /> Solo con stock</label>
         {esGerencia && <button className="btn btn-ghost" onClick={() => setAjuste({})} title="Stock inicial, conteo físico, merma o pérdida">± Ajustar inventario</button>}

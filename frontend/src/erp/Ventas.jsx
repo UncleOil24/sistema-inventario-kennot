@@ -142,6 +142,7 @@ export default function Ventas({ notify, esAdmin, puedeOperar, puedeVender, modo
         <div className="search-wrap">
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder="Buscar por N°, ID, OC, cliente o factura..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          {busqueda && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusqueda("")}>✕</button>}
         </div>
         <div className="chips">
           {filtros.map((k) => { const n = ventas.filter(FILTROS[k][1]).length; return (k === "todas" || n > 0 || filtro === k) && <button key={k} className={`chip ${filtro === k ? "activo" : ""}`} onClick={() => setFiltro(k)}>{FILTROS[k][0]}<span className="filtro-n">{n}</span></button>; })}

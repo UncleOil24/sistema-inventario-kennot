@@ -879,6 +879,9 @@ const styles = `
   .ult-input:hover { border-color: var(--border); }
   .ult-input:focus { border-color: var(--accent); background: var(--bg); outline: none; }
   .ult-precio { text-align: right; font-weight: 600; max-width: 110px; }
+  .search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: var(--border); color: var(--text2); width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 11px; line-height: 22px; padding: 0; }
+  .search-clear:hover { background: var(--danger); color: #fff; }
+  .search-wrap .search-input { padding-right: 34px; }
 `;
 
 // Raíz: decide entre pantalla de login y el sistema

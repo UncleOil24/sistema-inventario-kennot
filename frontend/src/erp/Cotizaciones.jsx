@@ -83,6 +83,7 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
         <div className="search-wrap">
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder="Buscar por N°, ID del cliente o solicitud, cliente o nombre..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          {busqueda && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusqueda("")}>✕</button>}
         </div>
         <div className="chips">
           {[["", "Ambas"], ["kenott", "Kenott"], ["tactics", "Tactics"]].map(([v, t]) => <button key={`e${v}`} className={`chip ${empresa === v ? "activo" : ""}`} onClick={() => setEmpresa(v)}>{t}</button>)}

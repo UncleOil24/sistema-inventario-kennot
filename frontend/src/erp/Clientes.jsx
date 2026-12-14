@@ -56,6 +56,7 @@ export default function Clientes({ esAdmin, clientes, loading, recargar, notify 
         <div className="search-wrap">
           <span className="search-icon">⌕</span>
           <input className="search-input" placeholder="Buscar por ID, nombre, institución, RUT, comuna o contacto..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          {busqueda && <button type="button" className="search-clear" title="Borrar búsqueda" onClick={() => setBusqueda("")}>✕</button>}
         </div>
         <div className="chips">
           {[["", "Todos"], ["convenio", "Instituciones"], ["particular", "Particulares"]].map(([v, t]) => <button key={t} className={`chip ${tipo === v ? "activo" : ""}`} onClick={() => setTipo(v)}>{t}</button>)}
