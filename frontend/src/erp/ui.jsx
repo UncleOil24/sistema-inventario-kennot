@@ -244,8 +244,8 @@ export function SelectorProducto({ valor, candidatos = [], productos, onChange, 
     );
   }
   return (
-    <div style={{ display: "flex", gap: 4, alignItems: "center", minWidth: 260 }}>
-      <select className="select-linea" value={valor?.id || ""} onChange={(e) => {
+    <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 260 }}>
+      <select className="select-linea" title={valor ? `${valor.codigo ? `${valor.codigo} · ` : ""}${valor.nombre}` : ""} value={valor?.id || ""} onChange={(e) => {
         if (e.target.value === "__buscar") { setBuscando(true); return; }
         onChange(opciones.find((c) => String(c.id) === e.target.value) || null);
       }}>
@@ -253,6 +253,7 @@ export function SelectorProducto({ valor, candidatos = [], productos, onChange, 
         {opciones.map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ""}{c.nombre}</option>)}
         <option value="__buscar">🔍 Buscar otro...</option>
       </select>
+      {valor && <div className="mini" style={{ color: "var(--text2)", whiteSpace: "normal", lineHeight: 1.3 }}>{valor.codigo ? <b>{valor.codigo}</b> : null}{valor.codigo ? " · " : ""}{valor.nombre}</div>}
     </div>
   );
 }
