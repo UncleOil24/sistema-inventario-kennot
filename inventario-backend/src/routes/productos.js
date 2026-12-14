@@ -16,6 +16,8 @@ router.get("/repetidos", soloAdmin, c.getRepetidos);
 router.get("/revisar-unidades", soloAdmin, c.getRevisarUnidades);
 router.get("/precios-por-revisar", soloAdmin, c.preciosPorRevisarCtrl);
 router.post("/revisar-precios", soloAdmin, c.revisarPrecios);
+router.get("/ultimos", soloAdmin, c.getUltimos);
+router.put("/precios/:id", soloAdmin, c.corregirPrecio);
 router.get("/:id", c.getProducto);
 router.post("/", c.crearProducto);
 router.put("/:id", soloAdmin, c.actualizarProducto); // editar el catálogo: solo gerencia
