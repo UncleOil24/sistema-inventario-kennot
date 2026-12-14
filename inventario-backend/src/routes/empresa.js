@@ -4,6 +4,8 @@ const { permite, firma } = require("../middlewares/auth");
 const { handler, ErrorNegocio } = require("../services/erp");
 const DocumentoEmpresa = require("../models/DocumentoEmpresa");
 const Parametro = require("../models/Parametro");
+const { datosEmpresa } = require("../services/empresas");
+const { getParametros } = require("../services/parametros");
 
 const EMPRESAS = ["kenott", "tactics"];
 const subir = require("multer")({ storage: require("multer").memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -48,7 +50,13 @@ const CAMPOS = ["razon_social", "rut", "giro", "direccion", "comuna", "telefono"
 router.get("/datos/:empresa", handler(async (req, res) => {
   if (!EMPRESAS.includes(req.params.empresa)) throw new ErrorNegocio("Empresa no válida");
   const p = await Parametro.findByPk(`datos_empresa_${req.params.empresa}`);
-  let d = {}; try { d = p ? JSON.parse(p.valor) : {}; } catch { d = {}; }
+  let guardado = {}; try { guardado = p ? JSON.parse(p.valor) : {}; } catch { guardado = {}; }
+  // Base: los datos que el sistema ya tiene (Configuración, los mismos de cotizaciones y facturas)
+  const e = datosEmpresa(req.params.empresa, await getParametros());
+  const base = { razon_social: e.nombre, rut: e.rut, giro: e.giro, direccion: e.direccion, comuna: e.direccion?.includes(",") ? e.direccion.split(",").pop().trim() : "", telefono: e.fono, email: e.email,
+    representante: e.representante, banco: e.banco, tipo_cuenta: e.tipo_cuenta, numero_cuenta: e.numero_cuenta };
+  // Lo escrito a mano en la ficha manda; lo vacío se completa con la base
+  const d = {}; for (const c of CAMPOS) d[c] = String(guardado[c] || base[c] || "").trim();
   res.json({ ok: true, data: d });
 }));
 router.put("/datos/:empresa", permite("comercial"), handler(async (req, res) => {
