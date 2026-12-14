@@ -1,4 +1,4 @@
-import FichaLicitacion from "./FichaLicitacion";
+import FichaLicitacion, { faltaDoc, sumaPuntos } from "./FichaLicitacion";
 import { useState, useEffect, useCallback } from "react";
 import { Modal, BotonComercial } from "./ui";
 import ImportarLista from "./ImportarLista";
@@ -207,7 +207,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                           catch (e) { notify(e.message, "danger"); }
                         }}>↻ ¿Sigue abierta?</button></>
                       : <span className="estado estado-warn" title="Se cotizó, pero falta confirmar que se envió en Mercado Público">Cotizada, falta postular</span>)}
-                    {l.documentos?.length > 0 && <span className={`estado ${l.documentos.every((x) => x.listo || x.origen === "registro" || !x.obligatorio) ? "estado-ok" : "estado-warn"}`}>docs {l.documentos.filter((x) => x.listo || x.origen === "registro").length}/{l.documentos.length}</span>}
+                    {l.documentos?.length > 0 && <span className={`estado ${!l.documentos.some(faltaDoc) ? "estado-ok" : "estado-warn"}`}>docs {l.documentos.filter((x) => x.listo || x.origen === "registro").length}/{l.documentos.length}</span>}
                     {l.cotizaciones?.length > 0 && <span className="id-solicitud">Cotizada: {l.cotizaciones.map((c) => `${c.empresa === "tactics" ? "Tactics" : "Kenott"} N${c.numero}${c.creado_por ? ` por ${c.creado_por}` : ""}`).join(" · ")}</span>}
                     {!["nueva", "cotizada", "postulada"].includes(l.estado_interno) && <span className={`estado estado-${l.estado_interno === "descartada" ? "muted" : "neutral"}`}>{l.estado_interno}{l.descarte_auto ? " (auto)" : ""}</span>}
                     {l.fecha_cierre && new Date(l.fecha_cierre) < new Date() && <span className="estado estado-muted" style={{ textDecoration: "none" }}>cerrada</span>}
@@ -284,11 +284,11 @@ function MarcarPostulada({ l, notify, onClose, onHecho }) {
       <div className="mini" style={{ marginBottom: 10 }}>{l.nombre} · {l.organismo}</div>
       <div className="mini" style={{ marginBottom: 12 }}>Confirma que la oferta <strong>ya se envió en Mercado Público</strong>. Sale de Abiertas y queda en Postuladas y en el seguimiento del Inicio.</div>
       {l.fuente !== "compra_agil" && (l.documentos || []).length > 0 && (() => {
-        const docs = l.documentos; const falta = docs.filter((d) => d.obligatorio && d.origen !== "registro" && !d.listo);
+        const docs = l.documentos; const falta = docs.filter(faltaDoc);
         return <div className={`aviso ${falta.length ? "" : "info"}`} style={{ marginBottom: 12 }}>
           <strong>{falta.length ? `⚠ Faltan ${falta.length} documento(s) de la ficha` : "✓ Ficha completa: todos los documentos listos"}</strong>
-          <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>{docs.map((d, k) => <div key={k} className="mini" style={{ color: d.listo || d.origen === "registro" || !d.obligatorio ? "var(--success)" : d.inadmisible ? "var(--danger)" : "var(--warn)" }}>
-            {d.listo ? "✓" : d.origen === "registro" ? "↺" : d.obligatorio ? "✗" : "·"} {d.doc}{d.origen === "registro" ? " (lo toma del Registro)" : ""}{!d.listo && d.origen !== "registro" && d.inadmisible ? " · deja la oferta inadmisible" : ""}{!d.obligatorio ? " (opcional)" : ""}</div>)}</div>
+          <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>{docs.map((d, k) => <div key={k} className="mini" style={{ color: !faltaDoc(d) ? "var(--success)" : d.inadmisible || sumaPuntos(d) ? "var(--danger)" : "var(--warn)" }}>
+            {d.listo ? "✓" : d.origen === "registro" ? "↺" : faltaDoc(d) ? "✗" : "·"} {d.doc}{d.origen === "registro" ? " (lo toma del Registro)" : ""}{!d.listo && d.origen !== "registro" && d.inadmisible ? " · deja la oferta inadmisible" : ""}{!d.listo && d.origen !== "registro" && sumaPuntos(d) ? " · ⭐ suma puntaje" : ""}{!d.obligatorio ? " (opcional)" : ""}</div>)}</div>
           {falta.length > 0 && <div className="mini" style={{ marginTop: 6 }}>Si ya los subiste directo en el portal, puedes confirmar igual.</div>}
         </div>;
       })()}

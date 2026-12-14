@@ -361,11 +361,13 @@ const getDashboard = handler(async (req, res) => {
     const pronto = await Licitacion.findAll({ where: { trabajo_etapa: { [Op.ne]: null }, estado_interno: { [Op.notIn]: ["postulada", "descartada"] },
       fecha_cierre: { [Op.between]: [new Date(), new Date(Date.now() + 24 * 3600e3)] } }, attributes: ["codigo", "nombre", "fecha_cierre", "documentos", "empresa_postula"] });
     for (const l of pronto) {
-      const falta = (l.documentos || []).filter((d) => d.obligatorio && d.origen !== "registro" && !d.listo);
+      const { faltaDoc, sumaPuntos } = require("../services/fichaLicitacion");
+      const falta = (l.documentos || []).filter(faltaDoc);
+      const puntos = falta.filter(sumaPuntos);
       if (!falta.length && l.empresa_postula) continue;
       const h = Math.max(1, Math.round((new Date(l.fecha_cierre) - Date.now()) / 3600e3));
       tareas.push({ tipo: "licitacion", urgencia: 0, depto: "comercial", texto: `La licitación «${l.nombre}» cierra en ${h} hora(s) y la ficha está incompleta`,
-        detalle: `${l.codigo}${!l.empresa_postula ? " · falta elegir la empresa" : ""}${falta.length ? ` · faltan ${falta.length} documento(s): ${falta.slice(0, 3).map((d) => d.doc).join(", ")}${falta.length > 3 ? "…" : ""}` : ""}`,
+        detalle: `${l.codigo}${!l.empresa_postula ? " · falta elegir la empresa" : ""}${falta.length ? ` · faltan ${falta.length} documento(s): ${falta.slice(0, 3).map((d) => d.doc).join(", ")}${falta.length > 3 ? "…" : ""}` : ""}${puntos.length ? ` · ⭐ ${puntos.map((d) => d.doc).join(", ")} suma puntaje` : ""}`,
         vista: "licitaciones", id: l.codigo, boton: "Abrir ficha", cierre: l.fecha_cierre });
     }
   }

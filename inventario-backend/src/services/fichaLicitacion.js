@@ -12,7 +12,7 @@ function unirDocumentos(existentes = [], nuevos = []) {
     if (a) porNombre.delete(norm(n.doc));
     return {
       doc: String(n.doc).slice(0, 200), tipo: n.tipo || a?.tipo || "administrativo", obligatorio: n.obligatorio !== false,
-      inadmisible: !!n.inadmisible, origen: n.desde_registro ? "registro" : (a?.origen || "subir"), anexo: !!n.anexo_para_rellenar,
+      inadmisible: !!n.inadmisible, puntaje: !!n.suma_puntaje, origen: n.desde_registro ? "registro" : (a?.origen || "subir"), anexo: !!n.anexo_para_rellenar,
       detalle: n.detalle || a?.detalle || null, listo: !!a?.listo, archivo: a?.archivo || null, nota: a?.nota || null,
     };
   });
@@ -26,7 +26,7 @@ async function enlazarEmpresa(documentos, empresa) {
   if (!empresa) return documentos;
   const empresas = empresa === "ambas" ? ["kenott", "tactics"] : [empresa];
   const guardados = await DocumentoEmpresa.findAll({ where: { empresa: empresas }, attributes: ["id", "empresa", "nombre", "vence"], raw: true });
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }); // fecha de Chile, no UTC
   return documentos.map((d) => {
     if (d.listo && d.archivo) return d;
     const pd = new Set(palabras(d.doc));
@@ -39,4 +39,8 @@ async function enlazarEmpresa(documentos, empresa) {
   });
 }
 
-module.exports = { unirDocumentos, enlazarEmpresa, norm };
+// Documento que suma puntaje en la evaluación (ej. pacto de integridad): aunque sea opcional, se trata como pendiente urgente
+const sumaPuntos = (d) => !!d.puntaje || /puntaje|puntos|punt[uú]a|evaluaci[oó]n/i.test(d.detalle || "") || /integridad/i.test(d.doc || "");
+const faltaDoc = (d) => (d.obligatorio || sumaPuntos(d)) && d.origen !== "registro" && !d.listo;
+
+module.exports = { unirDocumentos, enlazarEmpresa, norm, sumaPuntos, faltaDoc };
