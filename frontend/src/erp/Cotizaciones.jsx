@@ -10,7 +10,7 @@ const TITULO_TAB = { borrador: "En ejecución", espera_proveedor: "Esperando cot
 
 const diasEntre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${String(a).slice(0, 10)}T12:00:00`)) / 864e5);
 
-export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, onVenta, verVenta, tab = "enviadas", buscarInicial = "" }) {
+export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, onVenta, verVenta, tab = "enviadas", buscarInicial = "", abrirId = null }) {
   const [lista, setLista] = useState([]);
   const [loading, setLoading] = useState(true);
   const [estado, setEstado] = useState(tab === "enviadas" ? (buscarInicial ? "enviadas" : "cotizacion") : tab);
@@ -33,6 +33,11 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
     finally { setLoading(false); }
   }, [estado, busqueda, empresa, notify]);
   useEffect(() => { const t = setTimeout(cargar, 250); return () => clearTimeout(t); }, [cargar]);
+  // Desde Merc. Público ("Ver cotización"): abre directo el detalle de esa cotización
+  useEffect(() => {
+    if (!abrirId) return;
+    api(`/cotizaciones/${abrirId}`).then(setAbierta).catch((e) => notify(e.message, "danger"));
+  }, [abrirId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const accion = async (fn, ok) => { try { await fn(); notify(ok); cargar(); } catch (e) { notify(e.message, "danger"); } };
   const nombreArchivo = (c, ext) => `${idCot(c)}${c.anterior ? "_anterior" : ""}-${c.cliente || "cliente"}.${ext}`;
