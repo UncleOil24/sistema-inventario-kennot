@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Modal, SelectorCategoria, SelectorProducto, confirmar, pedirTexto } from "./ui";
 import DocumentoProveedor from "./DocumentoProveedor";
 import DocumentosCargados from "./DocumentosCargados";
+import UltimosCargados from "./UltimosCargados";
 import { api, fmt, fecha, hoyISO, invalidarProductos, haceMeses, descargar, contenidoDeNombre, useProductos } from "./lib";
 
 // Unidad de medida: lista cerrada (M11)
@@ -35,6 +36,7 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
   const [precios, setPrecios] = useState(null);
   const [documento, setDocumento] = useState(false);
   const [cargados, setCargados] = useState(false);
+  const [ultimos, setUltimos] = useState(false);
   const [revUnidades, setRevUnidades] = useState(false);
   const [repetidos, setRepetidos] = useState(false);
 
@@ -92,6 +94,7 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
           {FILTROS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </select>
         {esAdmin && <button className="btn btn-ghost" onClick={() => setDocumento(true)} title="Cotización o factura de proveedor (PDF o foto)">⇪ Documento proveedor</button>}
+        {esAdmin && <button className="btn btn-ghost" onClick={() => setUltimos(true)} title="Lo último que entró: por documento de proveedor, por cotización nuestra o a mano. Para corregir precio o descripción">🕘 Últimos cargados</button>}
         {esAdmin && <button className="btn btn-ghost" onClick={() => setCargados(true)} title="Los últimos documentos de proveedores subidos, para no volver a subirlos">Documentos cargados</button>}
         {esAdmin && <button className="btn btn-ghost" title="Excel con los productos agregados en el sistema que aún no tienen precio, para cotizarlos" onClick={() => descargar("/productos/exportar/para-cotizar", `Productos_nuevos_para_cotizar_${hoyISO()}.xlsx`).catch((e) => notify(e.message, "danger"))}>↓ Para cotizar</button>}
         {esGerencia && <button className="btn btn-ghost" title="Catálogo completo en el formato LISTADO_CONSOLIDADO_FERRETERIA (siguiente versión), con hojas por categoría, resumen, registro de cambios, extras y cotizaciones" onClick={() => descargar("/productos/exportar/planilla").then(() => notify("✓ Planilla descargada")).catch((e) => notify(e.message, "danger"))}>↓ Planilla actualizada</button>}
@@ -182,6 +185,7 @@ export default function Catalogo({ esAdmin, esGerencia, notify, enCotizacion, on
       {revUnidades && <RevisarUnidades notify={notify} onClose={() => { setRevUnidades(false); refrescar(); }} />}
       {repetidos && <Repetidos notify={notify} onClose={() => { setRepetidos(false); refrescar(); }} />}
       {cargados && <DocumentosCargados notify={notify} onClose={() => setCargados(false)} />}
+      {ultimos && <UltimosCargados notify={notify} onClose={() => setUltimos(false)} onEditar={setEditar} onPrecios={setPrecios} onCambio={refrescar} />}
       {documento && <DocumentoProveedor notify={notify} proveedores={proveedores} categorias={categorias} esGerencia={esGerencia} onClose={() => { setDocumento(false); refrescar(); }} />}
       {precios && <PreciosProducto producto={precios} puedeConfirmar={esGerencia} proveedores={proveedores} notify={notify}
         onClose={() => setPrecios(null)} onCambio={refrescar} />}

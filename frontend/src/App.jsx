@@ -872,6 +872,13 @@ const styles = `
     .fl-grupo { grid-template-columns: 1fr 1fr !important; } .fl-grupo > input:first-of-type, .fl-grupo > input[type=file] { grid-column: 1 / -1; } .fl-criterio { grid-template-columns: 1fr auto; } .fl-crit-barra { grid-column: 1 / -1; order: 3; }
     .fl-doc { grid-template-columns: auto 1fr; } .fl-doc-acc { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; }
   }
+  .ult-grupo { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; background: var(--surface); overflow: hidden; }
+  .ult-cab { width: 100%; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px 14px; background: none; border: none; cursor: pointer; text-align: left; font: inherit; color: var(--text); }
+  .ult-cab:hover { background: var(--surface2, rgba(0,0,0,.03)); }
+  .ult-input { width: 100%; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); }
+  .ult-input:hover { border-color: var(--border); }
+  .ult-input:focus { border-color: var(--accent); background: var(--bg); outline: none; }
+  .ult-precio { text-align: right; font-weight: 600; max-width: 110px; }
 `;
 
 // Raíz: decide entre pantalla de login y el sistema

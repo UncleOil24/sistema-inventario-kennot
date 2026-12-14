@@ -630,3 +630,68 @@ module.exports.buscarParecidos = async (q, excluirId, { minimo = 0.4, max = 15 }
   return candidatos.map((p) => { const B = tokens(p.nombre); let c = 0; for (const w of A) { if (B.has(w)) c += peso(w); else if (casi(w, B)) c += 0.8 * peso(w); } return { ...p.toJSON(), parecido: Math.round((c / total) * 100) }; })
     .filter((p) => p.parecido >= minimo * 100).sort((a, b) => b.parecido - a.parecido).slice(0, max * 3);
 };
+
+// GET /api/productos/ultimos?dias=30
+// Lo último que entró al catálogo, agrupado por de dónde vino: documento de proveedor (cotización/factura/web),
+// cotización nuestra (productos nuevos creados al cotizar) o agregado a mano. Para revisar y corregir rápido.
+const getUltimos = handler(async (req, res) => {
+  const Cotizacion = require("../models/Cotizacion");
+  const dias = Math.min(180, Math.max(1, Number(req.query.dias) || 30));
+  const desde = new Date(Date.now() - dias * 864e5);
+  const dia = (d) => new Date(d).toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+  const [precios, creados, cots] = await Promise.all([
+    PrecioProveedor.findAll({ where: { createdAt: { [Op.gte]: desde } }, order: [["createdAt", "DESC"]], limit: 4000, raw: true }),
+    RegistroCambio.findAll({ where: { tabla: "productos", campo: "creado", createdAt: { [Op.gte]: desde } }, order: [["createdAt", "DESC"]], limit: 2000, raw: true }),
+    Cotizacion.findAll({ where: { anterior: false, createdAt: { [Op.gte]: new Date(desde.getTime() - 864e5) } }, attributes: ["id", "numero", "empresa", "cliente", "items", "createdAt", "creado_por"], order: [["createdAt", "ASC"]], raw: true }),
+  ]);
+  const ids = [...new Set([...precios.map((p) => p.producto_id), ...creados.map((c) => c.registro_id)])];
+  const prods = new Map((await Producto.findAll({ where: { id: ids }, attributes: ["id", "codigo", "nombre", "unidad", "categoria", "precio_compra", "proveedor", "activo", "revisar"], raw: true })).map((p) => [p.id, p]));
+  const base = (pid) => { const p = prods.get(pid) || {}; return { producto_id: pid, codigo: p.codigo, nombre: p.nombre || "(borrado)", unidad: p.unidad, categoria: p.categoria, precio_vigente: p.precio_compra != null ? Number(p.precio_compra) : null, proveedor_vigente: p.proveedor, activo: p.activo !== false }; };
+  const grupos = new Map();
+  const grupo = (clave, datos) => { if (!grupos.has(clave)) grupos.set(clave, { clave, ...datos, items: [], fecha: datos.fecha }); const g = grupos.get(clave); if (datos.fecha > g.fecha) g.fecha = datos.fecha; return g; };
+
+  // 1 · Precios de documentos de proveedor (o a mano)
+  for (const pr of precios) {
+    const conDoc = !!pr.documento;
+    const g = grupo(`doc|${pr.proveedor}|${pr.documento || ""}|${dia(pr.createdAt)}|${pr.creado_por || ""}`, {
+      tipo: conDoc ? "documento" : "manual", titulo: conDoc ? `${pr.proveedor} · N° ${pr.documento}` : `${pr.proveedor} · precio sin documento`,
+      detalle: pr.origen === "web" ? "Tienda / web" : pr.origen === "oc_cliente" ? "Referencia: OC de cliente" : pr.origen === "factura_sin_proveedor" ? "Referencia: factura" : "Documento de proveedor",
+      usuario: pr.creado_por, fecha: pr.createdAt });
+    if (g.items.some((x) => x.precio_id === pr.id)) continue;
+    g.items.push({ ...base(pr.producto_id), precio_id: pr.id, precio: Number(pr.precio), proveedor: pr.proveedor, descripcion_proveedor: pr.descripcion_proveedor, marca: pr.marca, descartado: pr.descartado });
+  }
+  // 2 · Productos nuevos: de qué cotización nuestra salieron (la primera que los usa), o agregados a mano
+  const cotDe = (pid, cuando) => cots.find((c) => new Date(c.createdAt) >= new Date(new Date(cuando).getTime() - 6 * 3600e3) && (c.items || []).some((i) => Number(i.producto_id) === pid));
+  for (const c of creados) {
+    const cot = cotDe(c.registro_id, c.createdAt);
+    const g = cot
+      ? grupo(`cot|${cot.id}`, { tipo: "cotizacion", titulo: `Cotización ${cot.empresa === "tactics" ? "Tactics" : "Kenott"} N° ${cot.numero}`, detalle: cot.cliente || "", cotizacion_id: cot.id, usuario: cot.creado_por || c.usuario, fecha: c.createdAt })
+      : grupo(`nuevo|${dia(c.createdAt)}|${c.usuario || ""}`, { tipo: "nuevo", titulo: "Productos nuevos", detalle: "Agregados al catálogo (sin cotización asociada)", usuario: c.usuario, fecha: c.createdAt });
+    if (g.items.some((x) => x.producto_id === c.registro_id)) continue;
+    const pr = precios.find((p) => p.producto_id === c.registro_id);
+    g.items.push({ ...base(c.registro_id), nuevo: true, ...(pr ? { precio_id: pr.id, precio: Number(pr.precio), proveedor: pr.proveedor } : {}) });
+  }
+  const lista = [...grupos.values()].sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+  res.json({ ok: true, data: lista });
+});
+
+// PUT /api/productos/precios/:id   { precio, descripcion_proveedor?, motivo? }  Corregir un precio mal cargado (no crea uno nuevo)
+const corregirPrecio = handler(async (req, res) => {
+  const nuevo = Math.round(Number(req.body?.precio));
+  if (!(nuevo > 0)) throw new ErrorNegocio("Escribe un precio mayor que cero");
+  const resultado = await sequelize.transaction(async (t) => {
+    const pr = await PrecioProveedor.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!pr) throw new ErrorNegocio("Precio no encontrado", 404);
+    const antes = Number(pr.precio);
+    const cambios = { precio: nuevo };
+    if (typeof req.body.descripcion_proveedor === "string") cambios.descripcion_proveedor = req.body.descripcion_proveedor.trim() || null;
+    await pr.update(cambios, { transaction: t });
+    await registrar({ usuario: firma(req), tabla: "productos", registro_id: pr.producto_id, campo: "precio_corregido", antes: `${pr.proveedor} ${antes}`, despues: `${pr.proveedor} ${nuevo}`, motivo: req.body.motivo || `Corregido desde Últimos cargados${pr.documento ? ` (doc. ${pr.documento})` : ""}` }, t);
+    const p = await Producto.findByPk(pr.producto_id, { transaction: t, lock: t.LOCK.UPDATE });
+    await recalcular(p, { t, usuario: firma(req), motivo: `Precio corregido ${pr.proveedor}` });
+    return p;
+  });
+  res.json({ ok: true, data: vista(req, await getParametros())(resultado) });
+});
+module.exports.getUltimos = getUltimos;
+module.exports.corregirPrecio = corregirPrecio;
