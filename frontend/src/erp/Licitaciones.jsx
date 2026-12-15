@@ -165,7 +165,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
         </div>
       )}
       <div className="mini" style={{ marginBottom: 10 }}>
-        {lista.length} procesos{!todasRegiones && data.regiones ? ` · región: ${data.regiones}` : ""}{data.monto_minimo ? ` · desde ${fmt(data.monto_minimo)}` : ""}{data.relevancia_minima ? ` · calce desde ${data.relevancia_minima}%` : ""}
+        {lista.length} procesos{!todasRegiones && data.regiones ? ` · región: ${data.regiones}${data.radio_km ? ` + vecinas a ${data.radio_km} km de Talca` : ""}` : ""}{data.monto_minimo ? ` · desde ${fmt(data.monto_minimo)}` : ""}{data.relevancia_minima ? ` · calce desde ${data.relevancia_minima}%` : ""}
         {data.ultima_sincronizacion ? ` · revisado ${new Date(data.ultima_sincronizacion).toLocaleString("es-CL")}` : " · aún no se ha revisado"}
         {data.consultas ? ` · consultas a Mercado Público hoy: ${(data.consultas.licitaciones || 0) + (data.consultas.compra_agil || 0)}` : ""}
         {" · se buscan solas a las 11:00 y 16:00 · ★ = organismo prioritario · criterios en Config."}
@@ -194,6 +194,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                   <div className="hist-meta">
                     <span className={`estado ${l.fuente === "compra_agil" ? "estado-ok" : "estado-neutral"}`}>{tipoDe(l)}</span>
                     <a className="link" href={l.ficha} target="_blank" rel="noreferrer">{l.codigo} ↗</a>
+                    {l.distancia && l.distancia.km > 0 && <span className={`estado ${l.distancia.km > 100 ? "estado-warn" : "estado-neutral"}`} title="Distancia aproximada por carretera desde Talca (para el flete)">📍 {l.distancia.comuna} · ~{l.distancia.km} km</span>}
                     <span>{l.organismo || "Organismo sin detalle"}</span>
                     {l.region && <span>{l.region}</span>}
                     {l.items?.length > 0 && <span>{l.items.length} productos</span>}
