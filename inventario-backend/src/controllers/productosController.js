@@ -695,3 +695,20 @@ const corregirPrecio = handler(async (req, res) => {
 });
 module.exports.getUltimos = getUltimos;
 module.exports.corregirPrecio = corregirPrecio;
+
+// PUT /api/productos/:id/nombre  { nombre }  Corregir la descripción (ej. error de tipeo al crearlo cotizando).
+// Cualquier usuario: queda en el historial del producto y gerencia lo ve en Últimos cargados.
+const corregirNombre = handler(async (req, res) => {
+  const nombre = String(req.body?.nombre || "").trim().toUpperCase().replace(/\s+/g, " ");
+  if (nombre.length < 3) throw new ErrorNegocio("Escribe la descripción del producto");
+  const p = await sequelize.transaction(async (t) => {
+    const p = await Producto.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!p) throw new ErrorNegocio("Producto no encontrado", 404);
+    if (p.nombre === nombre) return p;
+    await registrar({ usuario: firma(req), tabla: "productos", registro_id: p.id, campo: "nombre", antes: p.nombre, despues: nombre, motivo: req.body.motivo || "Corregido al cotizar" }, t);
+    await p.update({ nombre }, { transaction: t });
+    return p;
+  });
+  res.json({ ok: true, data: vista(req, await getParametros())(p) });
+});
+module.exports.corregirNombre = corregirNombre;

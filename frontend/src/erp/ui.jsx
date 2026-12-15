@@ -1,7 +1,7 @@
 // Piezas compartidas por las vistas del ERP
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { conflictoMedidas } from "./medidas";
-import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo, nombreCorto, buscarProveedores, claveProveedor } from "./lib";
+import { fmt, fecha, hoyISO, sinTildes, descargarPost, api, imprimirHTML, escaparHTML, nombreArchivo, nombreCorto, buscarProveedores, claveProveedor, invalidarProductos } from "./lib";
 
 // Ventanas minimizadas (barra abajo): la ventana sigue abierta y oculta, con todo lo que tenía
 const dock = { items: [], subs: new Set() };
@@ -253,7 +253,16 @@ export function SelectorProducto({ valor, candidatos = [], productos, onChange, 
         {opciones.map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ""}{c.nombre}</option>)}
         <option value="__buscar">🔍 Buscar otro...</option>
       </select>
-      {valor && <div className="mini" style={{ color: "var(--text2)", whiteSpace: "normal", lineHeight: 1.3 }}>{valor.codigo ? <b>{valor.codigo}</b> : null}{valor.codigo ? " · " : ""}{valor.nombre}</div>}
+      {valor && <div className="mini" style={{ color: "var(--text2)", whiteSpace: "normal", lineHeight: 1.3 }}>{valor.codigo ? <b>{valor.codigo}</b> : null}{valor.codigo ? " · " : ""}{valor.nombre}
+        {" "}<button type="button" className="link mini" title="Corregir la descripción de este producto en el catálogo, sin salir de aquí" onClick={async () => {
+          const nombre = await pedirTexto(`Corregir la descripción del producto N° ${valor.codigo ?? valor.id}.\nSe corrige en el catálogo para todas las cotizaciones futuras.`, { titulo: "✏ Corregir producto", valor: valor.nombre, boton: "Guardar", obligatorio: true });
+          if (!nombre || nombre.trim().toUpperCase() === valor.nombre) return;
+          try {
+            const p = await api(`/productos/${valor.id}/nombre`, { method: "PUT", body: { nombre } });
+            invalidarProductos();
+            onChange({ ...valor, nombre: p.nombre });
+          } catch (e) { window.alert(e.message); }
+        }}>✏ corregir</button></div>}
     </div>
   );
 }
