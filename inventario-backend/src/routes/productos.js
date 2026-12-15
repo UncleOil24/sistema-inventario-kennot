@@ -20,6 +20,7 @@ router.get("/ultimos", soloAdmin, c.getUltimos);
 router.put("/precios/:id", soloAdmin, c.corregirPrecio);
 router.get("/:id", c.getProducto);
 router.post("/", c.crearProducto);
+router.put("/:id/nombre", c.corregirNombre);
 router.put("/:id", soloAdmin, c.actualizarProducto); // editar el catálogo: solo gerencia
 router.delete("/:id", soloAdmin, c.eliminarProducto);
 router.post("/:id/fusionar", soloAdmin, c.fusionar);
