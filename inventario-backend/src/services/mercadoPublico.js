@@ -18,6 +18,7 @@ const { getParametros, setParametros } = require("./parametros");
 const sequelize = require("../../config/database");
 const { ErrorNegocio } = require("./erp");
 const ia = require("./ia");
+const zona = require("./zona");
 
 const BASE = "https://api.mercadopublico.cl/servicios/v1/publico";
 const BASE_CA = "https://api2.mercadopublico.cl/v2/compra-agil";
@@ -146,13 +147,28 @@ const REGIONES = [
   [7, "maule"], [8, "biobio"], [8, "bio bio"], [9, "araucania"], [10, "los lagos"], [11, "aysen"], [12, "magallanes"],
   [13, "metropolitana"], [13, "santiago"], [14, "los rios"], [15, "arica"], [16, "nuble"],
 ];
-const codigosRegion = (params) => [...new Set(lista(params.mp_regiones).flatMap((r) => REGIONES.filter(([, n]) => r.includes(n) || n.includes(r)).map(([c]) => c)))];
+const codigosRegion = (params) => {
+  const base = lista(params.mp_regiones).flatMap((r) => REGIONES.filter(([, n]) => r.includes(n) || n.includes(r)).map(([c]) => c));
+  // Con radio desde Talca se revisan también O'Higgins y Ñuble (después se filtra por comuna)
+  return [...new Set([...base, ...(base.length && zona.radioKm(params) ? zona.REGIONES_VECINAS.map(([c]) => c) : [])])];
+};
 // ¿Es de alguna de las regiones elegidas? (vacío = todas)
 const enRegiones = (region, params) => {
   const regiones = lista(params.mp_regiones);
   if (!regiones.length || !region) return true;
   const r = sinTildes(region);
   return regiones.some((x) => r.includes(x));
+};
+// ¿Está en la zona de trabajo? Regiones de Config., o comuna vecina dentro del radio desde Talca.
+// enLista = true: aún sin detalle (no se sabe la comuna), se deja pasar para decidir con el detalle.
+const enZona = (l, params, { enLista = false } = {}) => {
+  if (enRegiones(l.region, params)) return true;
+  const radio = zona.radioKm(params);
+  if (!radio) return false;
+  const r = sinTildes(l.region);
+  if (!zona.REGIONES_VECINAS.some(([, n]) => r.includes(n))) return false;
+  const d = zona.distanciaDe(l);
+  return d ? d.km <= radio : enLista;
 };
 
 // --- Criterios (región, monto, organismo, palabras) -------------------------------------
@@ -179,7 +195,7 @@ async function aplicarRelevanciaMinima(params) {
 }
 
 // ¿Se muestra en la lista y en el resumen? (los criterios se aplican también a lo que ya estaba guardado)
-const visible = (l, params) => !!l.manual || (enRegiones(l.region, params) && !organismoExcluido(l, params) && !montoBajo(l, params));
+const visible = (l, params, op) => !!l.manual || (enZona(l, params, op) && !organismoExcluido(l, params) && !montoBajo(l, params));
 
 // Aplica los criterios a un registro ya guardado. Devuelve los cambios (o null si no hay)
 function criterios(l, params) {
@@ -296,7 +312,7 @@ async function sincronizarLicitaciones(params, avisar) {
       if (l) {
         const datos = desdeDetalle(l);
         const desc = calzan(`${l.Nombre} ${l.Descripcion || ""} ${(l.Items?.Listado || []).map((i) => i.NombreProducto).join(" ")}`, palabras);
-        const fuera = !enRegiones(datos.region, params) ? "Otra región" : organismoExcluido(datos, params) ? "Organismo excluido en Config." : montoBajo(datos, params) ? "Monto bajo el mínimo" : null;
+        const fuera = !enZona(datos, params) ? "Otra región o fuera del radio" : organismoExcluido(datos, params) ? "Organismo excluido en Config." : montoBajo(datos, params) ? "Monto bajo el mínimo" : null;
         await reg.update({ ...datos, palabras: [...new Set([...(reg.palabras || "").split(", ").filter(Boolean), ...desc])].join(", "),
           ...(fuera ? { estado_interno: "descartada", descarte_auto: true, motivo_relevancia: fuera } : {}) });
         detalles++;
@@ -343,10 +359,20 @@ function desdeDetalleCA(p) {
   };
 }
 
+// Una consulta por región (Maule y, con radio, O'Higgins y Ñuble): la API filtra de a una región
 async function listarCA(params, avisar) {
-  const base = { estado: "publicada", ordenar_por: "FechaPublicacion" };
   const regiones = codigosRegion(params);
-  if (regiones.length) base.region = regiones.join(",");
+  if (regiones.length <= 1) return listarCARegion(params, avisar, regiones[0]);
+  const todos = [];
+  for (const r of regiones) {
+    try { todos.push(...await listarCARegion(params, (t, a, b) => avisar(`[región ${r}] ${t}`, a, b), r)); }
+    catch (e) { if (r === regiones[0]) throw e; console.error("CA región", r, e.message); } // una vecina que falla no corta la principal
+  }
+  return [...new Map(todos.map((x) => [x.codigo, x])).values()];
+}
+async function listarCARegion(params, avisar, region) {
+  const base = { estado: "publicada", ordenar_por: "FechaPublicacion" };
+  if (region) base.region = String(region);
   // Después de la primera vez se piden solo las publicadas desde la revisión anterior (con margen)
   if (params.mp_ca_ultima) base.publicado_desde = new Date(new Date(params.mp_ca_ultima).getTime() - 2 * 864e5).toISOString().slice(0, 19) + "Z";
   let tamano = 50, totalPaginas = 0;
@@ -375,7 +401,7 @@ async function listarCA(params, avisar) {
 async function sincronizarCompraAgil(params, avisar) {
   const inicio = new Date();
   const items = await listarCA(params, avisar);
-  const datos = items.map(desdeListadoCA).filter((d) => visible(d, params));
+  const datos = items.map(desdeListadoCA).filter((d) => visible(d, params, { enLista: true }));
   avisar(`Compra Ágil: ${items.length} publicadas, ${datos.length} cumplen región, monto y organismo. Guardando...`);
 
   const guardadas = await Licitacion.findAll({ where: { codigo: datos.map((d) => d.codigo) }, attributes: ["codigo", "fecha_cierre"], raw: true });
@@ -524,7 +550,7 @@ async function limpiarCerradas() {
 const pesosTxt = (v) => `$${Math.round(Number(v)).toLocaleString("es-CL")}`;
 function motivosNoVisible(l, params, { existia }) {
   const m = [];
-  const filtros = !enRegiones(l.region, params) || montoBajo(l, params) || organismoExcluido(l, params) || palabraProhibida(l.nombre, params);
+  const filtros = !enZona(l, params) || montoBajo(l, params) || organismoExcluido(l, params) || palabraProhibida(l.nombre, params);
   if (!existia && !filtros) {
     if (l.fuente === "compra_agil") m.push("No había llegado en las revisiones automáticas (se publicó después de la última revisión o fuera de las regiones revisadas)");
     else {
@@ -532,7 +558,7 @@ function motivosNoVisible(l, params, { existia }) {
       m.push(calzan(l.nombre, palabras).length ? "No había llegado en las revisiones automáticas" : "Es licitación y su nombre no tiene ninguna de las palabras clave de Configuración");
     }
   }
-  if (!enRegiones(l.region, params)) m.push(`Su región (${l.region}) no está en Configuración (${params.mp_regiones})`);
+  if (!enZona(l, params)) { const d = zona.distanciaDe(l); m.push(d ? `${d.comuna} está a ~${d.km} km de Talca, más que el radio de ${zona.radioKm(params)} km` : `Su región (${l.region}) no está en Configuración (${params.mp_regiones})`); }
   if (montoBajo(l, params)) m.push(`Monto informado ${pesosTxt(l.monto_estimado)}, menor al mínimo de ${pesosTxt(montoMinimo(params))}`);
   if (organismoExcluido(l, params)) m.push(`El organismo (${l.organismo}) está excluido en Configuración`);
   const prohibida = palabraProhibida(l.nombre, params);
@@ -577,6 +603,6 @@ const fichaUrl = (l) => (l.fuente === "compra_agil"
   : `https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(l.codigo)}`);
 
 module.exports = {
-  fecha, fechaCA, sincronizar, ticketConfigurado, enRegiones, visible, pedir, pedirCA, desdeDetalle, desdeDetalleCA, desdeListadoCA,
+  fecha, fechaCA, sincronizar, ticketConfigurado, enRegiones, enZona, visible, pedir, pedirCA, desdeDetalle, desdeDetalleCA, desdeListadoCA,
   cargarDetalle, refrescarCierre, fichaUrl, aplicarRelevanciaMinima, traerPorCodigo, limpiarCerradas, usoConsultas, codigosRegion, criterios, calzan,
 };

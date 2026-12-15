@@ -148,6 +148,7 @@ export default function Config({ notify }) {
             <span className="mini">Licitaciones: se busca cualquiera de estas palabras en el nombre (sin importar tildes). En Compra Ágil se revisan todas las de la región y Claude decide cuáles calzan con el catálogo.</span>
           </div>
           {texto("mp_regiones", "Regiones (separadas por coma; vacío = todo Chile)")}
+          {texto("mp_radio_km", "Radio desde Talca en km: suma comunas de O'Higgins y Ñuble a esa distancia por carretera (ej. 150 = San Fernando, San Carlos, Chillán). 0 = solo las regiones de arriba")}
           <div className="field">
             <label className="check"><input type="checkbox" checked={params.mp_compra_agil !== "0"} onChange={(e) => setParams({ ...params, mp_compra_agil: e.target.checked ? "1" : "0" })} />Revisar también Compra Ágil</label>
           </div>

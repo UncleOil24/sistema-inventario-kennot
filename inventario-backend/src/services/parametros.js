@@ -35,6 +35,7 @@ const DEFAULTS = {
   respaldo_email: "",               // a dónde llega el respaldo semanal
   ultimo_respaldo: "",
   mp_palabras: "ferreteria, materiales de construccion, materiales construccion, cemento, pintura, gasfiteria, electricidad, electrico, herramientas, maderas, madera, fierro, mantencion, mantenimiento, reparacion, aseo y ornato, articulos de ferreteria, insumos de construccion, candados, cerrajeria, tuberia, pvc, ceramica, sanitario",
+  mp_radio_km: "150",              // además, comunas de O'Higgins y Ñuble a menos de estos km de Talca (0 = no)
   mp_regiones: "Maule",             // separadas por coma; vacío = todo Chile
   mp_compra_agil: "1",              // revisar también Compra Ágil (además de licitaciones)
   mp_monto_minimo: "1000000",

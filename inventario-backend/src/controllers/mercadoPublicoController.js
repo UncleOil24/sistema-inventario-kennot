@@ -3,6 +3,7 @@ const { Op } = require("sequelize");
 const Licitacion = require("../models/Licitacion");
 const { handler, ErrorNegocio } = require("../services/erp");
 const mp = require("../services/mercadoPublico");
+const { distanciaDe } = require("../services/zona");
 const trabajos = require("../services/trabajos");
 const { getParametros } = require("../services/parametros");
 const { firma } = require("../middlewares/auth");
@@ -37,7 +38,7 @@ const listar = handler(async (req, res) => {
   const orden = vista === "postuladas" ? [["postulada_en", "DESC"], ["codigo", "ASC"]] : ["cotizadas", "todas", "descartadas"].includes(vista) ? [["fecha_cierre", "DESC NULLS FIRST"]] : [["prioridad", "DESC"], ["fecha_cierre", "ASC"], ["codigo", "ASC"]];
   const filas = await Licitacion.findAll({ where, order: orden, limit: 500, attributes: { exclude: ["analisis", "preguntas"] } });
   // Región, monto mínimo y organismos excluidos de Config. (en "Descartadas" y "Todas" se ve todo)
-  const filtrar = vista === "postuladas" ? () => true : vista === "descartadas" || vista === "todas" ? (l) => req.query.todas_regiones === "1" || mp.enRegiones(l.region, params)
+  const filtrar = vista === "postuladas" ? () => true : vista === "descartadas" || vista === "todas" ? (l) => req.query.todas_regiones === "1" || mp.enZona(l, params)
     : req.query.todas_regiones === "1" ? (l) => mp.visible({ ...l.get(), region: null }, params) : (l) => mp.visible(l, params);
   // Orden: primero las abiertas (la que cierra antes, arriba), después las cerradas (la más reciente, arriba)
   const ahora = Date.now();
@@ -53,7 +54,7 @@ const listar = handler(async (req, res) => {
   const [cots] = codigos.length ? await sequelize.query(`SELECT id, numero, empresa, estado, total, creado_por, "createdAt" AS fecha, UPPER(id_solicitud) AS sol FROM cotizaciones
     WHERE UPPER(id_solicitud) IN (:codigos) AND estado NOT IN ('rechazada','vencida') ORDER BY id`, { replacements: { codigos } }) : [[]];
   const postuladas = await cotizacionesPostuladas(visibles);
-  const data = visibles.map((l) => ({ ...l.get(), ficha: mp.fichaUrl(l), cotizaciones: cots.filter((c) => c.sol === l.codigo.toUpperCase()), cotizacion_postulada: postuladas[l.postulada_cotizacion_id] || null }));
+  const data = visibles.map((l) => ({ ...l.get(), distancia: distanciaDe(l), ficha: mp.fichaUrl(l), cotizaciones: cots.filter((c) => c.sol === l.codigo.toUpperCase()), cotizacion_postulada: postuladas[l.postulada_cotizacion_id] || null }));
   res.json({
     ok: true,
     data: {
@@ -62,6 +63,7 @@ const listar = handler(async (req, res) => {
       ticket: mp.ticketConfigurado(),
       ultima_sincronizacion: params.mp_ultima_sincronizacion || null,
       regiones: params.mp_regiones,
+      radio_km: Number(params.mp_radio_km) || 0,
       monto_minimo: Number(params.mp_monto_minimo) || 0,
       relevancia_minima: Number(params.mp_relevancia_minima) || 0,
       compra_agil: params.mp_compra_agil !== "0",
