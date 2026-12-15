@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { encuadrarSolo } from "./Respaldo";
-import { PresentacionLinea, presentacionParaEnviar, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor } from "./ui";
+import { PresentacionLinea, presentacionParaEnviar, prepararLineas, EmpresaCompra, AvisoCamposClave, CuadreDocumento, confirmar, aplicarFactorPrecios, montosTrasFactor, InputProveedor } from "./ui";
 import { Modal, Estado, SelectorProducto, RepartoLinea, repartoParaEnviar, GastoVenta } from "./ui";
 import { TIPOS_PAGO } from "./lib";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, hoyISO, envaseEnFactura } from "./lib";
@@ -161,7 +161,7 @@ export default function SubirDocumentosVenta({ venta, lineas: lineasVenta = [], 
               <option value="factura">Factura (con IVA)</option><option value="boleta">Boleta (sin crédito de IVA)</option>
             </select></div>
           <div className={`field campo-clave ${d.enc.proveedor ? "" : "vacio"}`}><label>★ Proveedor {d.res.proveedor_existente ? "" : "(nuevo)"}</label>
-            <input list="lista-prov-docs" value={d.enc.proveedor} onChange={(e) => setEnc({ proveedor: e.target.value.toUpperCase() })} />
+            <InputProveedor value={d.enc.proveedor} mayus lista={proveedores} onChange={(v) => setEnc({ proveedor: v })} />
             <datalist id="lista-prov-docs">{proveedores.map((p) => <option key={p} value={p} />)}</datalist></div>
         </div>
         <div className="fields-row tres">

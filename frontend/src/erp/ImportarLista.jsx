@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Modal, Estado, SelectorProducto, SelectorCategoria, confirmar } from "./ui";
+import { Modal, Estado, SelectorProducto, SelectorCategoria, confirmar, InputProveedor } from "./ui";
 import { api, fmt, subirArchivo, useProductos, precioSegun, lineaDesdeProducto, haceMeses, invalidarProductos, sinTildes } from "./lib";
 
 // Unidades de Mercado Público y listas de clientes -> las del catálogo
@@ -288,7 +288,7 @@ export function NuevoDesdeLinea({ linea, esAdmin, notify, productos, onClose, on
         <div className="mini">Precio de compra (opcional, neto sin IVA): si ya lo cotizaste, el sistema calcula el precio de venta altiro.</div>
         <div className="fields-row tres">
           <div className="field"><label>Precio compra neto</label><input type="number" min="0" value={form.precio_compra} onChange={(e) => set("precio_compra", e.target.value)} /></div>
-          <div className="field"><label>Proveedor</label><input value={form.proveedor} onChange={(e) => set("proveedor", e.target.value.toUpperCase())} placeholder="MADESUR, SODIMAC..." /></div>
+          <div className="field"><label>Proveedor</label><InputProveedor value={form.proveedor} mayus onChange={(v) => set("proveedor", v)} placeholder="Escribe y elige: MADESUR, SODIMAC..." /></div>
           <div className="field"><label>N° cotización / factura</label><input value={form.documento} onChange={(e) => set("documento", e.target.value)} /></div>
         </div>
       </>}
