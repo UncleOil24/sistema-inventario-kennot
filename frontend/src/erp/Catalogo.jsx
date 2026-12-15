@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, SelectorCategoria, SelectorProducto, confirmar, pedirTexto } from "./ui";
+import { Modal, SelectorCategoria, SelectorProducto, confirmar, pedirTexto, InputProveedor } from "./ui";
 import DocumentoProveedor from "./DocumentoProveedor";
 import DocumentosCargados from "./DocumentosCargados";
 import UltimosCargados from "./UltimosCargados";
@@ -321,7 +321,7 @@ function EditarProducto({ producto, esAdmin, esGerencia, categorias, proveedores
           </div>
           <div className="field">
             <label>Proveedor</label>
-            <input list="lista-proveedores" value={form.proveedor} onChange={(e) => set("proveedor", e.target.value.toUpperCase())} />
+            <InputProveedor value={form.proveedor} mayus lista={proveedores.map((p) => p.nombre)} onChange={(v) => set("proveedor", v)} />
             <datalist id="lista-proveedores">{proveedores.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
           </div>
         </div>
@@ -405,7 +405,7 @@ export function PreciosProducto({ producto: inicial, puedeConfirmar, proveedores
         <div className="fields-row tres">
           <div className="field">
             <label>Proveedor</label>
-            <input list="lista-proveedores-precio" value={form.proveedor} onChange={(e) => set("proveedor", e.target.value.toUpperCase())} placeholder="MADESUR, CYC..." />
+            <InputProveedor value={form.proveedor} mayus lista={proveedores.map((p) => p.nombre)} onChange={(v) => set("proveedor", v)} placeholder="MADESUR, CYC..." />
             <datalist id="lista-proveedores-precio">{proveedores.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
           </div>
           {porTotal ? (

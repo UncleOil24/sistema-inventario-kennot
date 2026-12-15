@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { ArchivoEncuadre } from "./Respaldo";
-import { Modal, Estado, SelectorProducto, CuadreDocumento, aplicarFactorPrecios } from "./ui";
+import { Modal, Estado, SelectorProducto, CuadreDocumento, aplicarFactorPrecios, InputProveedor } from "./ui";
 import { api, fmt, subirArchivo, useProductos, invalidarProductos, hoyISO } from "./lib";
 
 // Carga la cotización o factura de un proveedor (PDF o foto). Claude extrae las líneas y propone
@@ -114,7 +114,7 @@ export default function DocumentoProveedor({ notify, onClose, proveedores = [], 
           <div className="fields-row tres">
             <div className="field">
               <label>Proveedor {res.proveedor_existente ? "" : "(nuevo)"}</label>
-              <input list="lista-prov-doc" value={enc.proveedor} onChange={(e) => setEnc({ ...enc, proveedor: e.target.value.toUpperCase() })} />
+              <InputProveedor value={enc.proveedor} mayus lista={proveedores.map((p) => p.nombre)} onChange={(v) => setEnc({ ...enc, proveedor: v })} />
               <datalist id="lista-prov-doc">{proveedores.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
             </div>
             <div className="field"><label>N° documento</label><input value={enc.documento} onChange={(e) => setEnc({ ...enc, documento: e.target.value })} /></div>

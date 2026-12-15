@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, Estado, Totales, confirmar, modoPedido, motivoRechazo } from "./ui";
+import { Modal, Estado, Totales, confirmar, modoPedido, motivoRechazo, InputProveedor } from "./ui";
 import { conConfirmacion } from "./Recorrido";
 import { api, fmt, fecha, descargar, imprimirPDF, fichaMP, cargarProductos, hoyISO, idCot, nombreCot, subirArchivo, nombreArchivo, authFetch, API_URL } from "./lib";
 import VistaPrevia from "./VistaPrevia";
@@ -407,7 +407,7 @@ function SubirProveedor({ cot, notify, onClose, onHecho }) {
       )}
       {r && <>
         <div className="fields-row">
-          <div className="field"><label>Proveedor</label><input value={prov.proveedor} onChange={(e) => setProv({ ...prov, proveedor: e.target.value.toUpperCase() })} /></div>
+          <div className="field"><label>Proveedor</label><InputProveedor value={prov.proveedor} mayus onChange={(v) => setProv({ ...prov, proveedor: v })} /></div>
           <div className="field"><label>N° cotización / factura</label><input value={prov.documento} onChange={(e) => setProv({ ...prov, documento: e.target.value })} /></div>
         </div>
         {r.control?.cuadra === false && <div className="aviso">La suma de las líneas no cuadra con el total del documento: revisa los precios.</div>}
