@@ -327,15 +327,19 @@ const rellenarAnexo = handler(async (req, res) => {
   const docs = [...(l.documentos || [])];
   let k = docs.findIndex((d) => d.plantilla?.id === x.id);
   if (k < 0) k = filaDeArchivo(docs, x.nombre_archivo);
-  const nota = `🤖 Rellenado con datos de ${empresa === "tactics" ? "Tactics" : "Kenott"}${r.cotizacion ? ` y la cotización N°${r.cotizacion}` : ""}: revísalo y fírmalo antes de subirlo`;
+  const rep = (await require("../services/fichaLicitacion").datosParaAnexos(empresa)).representante || "el representante legal";
+  const nota = `🤖 Rellenado con datos de ${empresa === "tactics" ? "Tactics" : "Kenott"}${r.cotizacion ? ` y la cotización N°${r.cotizacion}` : ""}${r.firmado ? ` · ✍ firmado con la firma de ${rep} (${firma(req)}, ${new Date().toLocaleString("es-CL", { timeZone: "America/Santiago" })})` : ""}`;
   if (k >= 0) {
     docs[k] = { ...docs[k], listo: true, archivo: { tipo: "ficha", id: nuevo.id, nombre }, nota,
       revision: (() => { const otros = r.faltantes.filter((f) => !/firma|timbre/i.test(f));
-        return { estado: otros.length ? "revisar" : "firmar", motivo: otros.length ? `Falta completar: ${otros.join("; ")}` : "Completo: revísalo y fírmalo", en: new Date().toISOString() }; })() };
+        if (otros.length) return { estado: "revisar", motivo: `Falta completar: ${otros.join("; ")}`, en: new Date().toISOString() };
+        if (r.pide_avanzada) return { estado: "firmar", motivo: "Completo. Las bases piden firma electrónica avanzada: fírmalo con ella antes de subirlo", en: new Date().toISOString() };
+        if (!r.firmado) return { estado: "firmar", motivo: "Completo: no se encontró dónde va la firma, fírmalo a mano", en: new Date().toISOString() };
+        return { estado: "ok", motivo: `Completo y firmado por ${rep}: revísalo antes de subirlo`, en: new Date().toISOString() }; })() };
     await l.update({ documentos: docs });
   }
-  await require("../services/encargos").actividad(req, `Rellenó el anexo «${x.nombre_archivo}» de la licitación ${l.codigo}`, { tipo: "licitacion", ref: l.codigo });
-  res.json({ ok: true, data: { archivo: { id: nuevo.id, nombre_archivo: nombre }, fila: k, rellenados: r.rellenados, faltantes: r.faltantes, cotizacion: r.cotizacion, datos_vacios: r.datos_vacios, documentos: docs } });
+  await require("../services/encargos").actividad(req, `Rellenó${r.firmado ? " y firmó (firma de " + rep + ")" : ""} el anexo «${x.nombre_archivo}» de la licitación ${l.codigo}`, { tipo: "licitacion", ref: l.codigo });
+  res.json({ ok: true, data: { archivo: { id: nuevo.id, nombre_archivo: nombre }, fila: k, rellenados: r.rellenados, faltantes: r.faltantes, firmado: r.firmado, pide_avanzada: r.pide_avanzada, representante: rep, cotizacion: r.cotizacion, datos_vacios: r.datos_vacios, documentos: docs } });
 });
 
 // Archivo de una fila (de la ficha o de la empresa) → { originalname, mimetype, buffer }
