@@ -46,17 +46,10 @@ router.delete("/documentos/:id", permite("comercial"), handler(async (req, res) 
 }));
 
 // Datos de la empresa para rellenar anexos (razón social, RUT, giro, dirección, representante, banco…)
-const CAMPOS = ["razon_social", "rut", "giro", "direccion", "comuna", "telefono", "email", "representante", "rut_representante", "banco", "tipo_cuenta", "numero_cuenta"];
+const { CAMPOS, datosParaAnexos } = require("../services/fichaLicitacion");
 router.get("/datos/:empresa", handler(async (req, res) => {
   if (!EMPRESAS.includes(req.params.empresa)) throw new ErrorNegocio("Empresa no válida");
-  const p = await Parametro.findByPk(`datos_empresa_${req.params.empresa}`);
-  let guardado = {}; try { guardado = p ? JSON.parse(p.valor) : {}; } catch { guardado = {}; }
-  // Base: los datos que el sistema ya tiene (Configuración, los mismos de cotizaciones y facturas)
-  const e = datosEmpresa(req.params.empresa, await getParametros());
-  const base = { razon_social: e.nombre, rut: e.rut, giro: e.giro, direccion: e.direccion, comuna: e.direccion?.includes(",") ? e.direccion.split(",").pop().trim() : "", telefono: e.fono, email: e.email,
-    representante: e.representante, banco: e.banco, tipo_cuenta: e.tipo_cuenta, numero_cuenta: e.numero_cuenta };
-  // Lo escrito a mano en la ficha manda; lo vacío se completa con la base
-  const d = {}; for (const c of CAMPOS) d[c] = String(guardado[c] || base[c] || "").trim();
+  const d = await datosParaAnexos(req.params.empresa);
   res.json({ ok: true, data: d });
 }));
 router.put("/datos/:empresa", permite("comercial"), handler(async (req, res) => {

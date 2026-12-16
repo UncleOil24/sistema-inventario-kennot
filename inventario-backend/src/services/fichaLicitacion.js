@@ -43,4 +43,30 @@ async function enlazarEmpresa(documentos, empresa) {
 const sumaPuntos = (d) => !!d.puntaje || /puntaje|puntos|punt[uú]a|evaluaci[oó]n/i.test(d.detalle || "") || /integridad/i.test(d.doc || "");
 const faltaDoc = (d) => (d.obligatorio || sumaPuntos(d)) && d.origen !== "registro" && !d.listo;
 
-module.exports = { unirDocumentos, enlazarEmpresa, norm, sumaPuntos, faltaDoc };
+// Datos de la empresa para rellenar anexos: lo escrito a mano en la ficha manda; lo vacío se completa con Configuración
+const CAMPOS = ["razon_social", "rut", "giro", "direccion", "comuna", "telefono", "email", "representante", "rut_representante", "banco", "tipo_cuenta", "numero_cuenta"];
+async function datosParaAnexos(empresa) {
+  const Parametro = require("../models/Parametro");
+  const { datosEmpresa } = require("./empresas");
+  const { getParametros } = require("./parametros");
+  const p = await Parametro.findByPk(`datos_empresa_${empresa}`);
+  let guardado = {}; try { guardado = p ? JSON.parse(p.valor) : {}; } catch { guardado = {}; }
+  const e = datosEmpresa(empresa, await getParametros());
+  const base = { razon_social: e.nombre, rut: e.rut, giro: e.giro, direccion: e.direccion, comuna: e.direccion?.includes(",") ? e.direccion.split(",").pop().trim() : "", telefono: e.fono, email: e.email,
+    representante: e.representante, banco: e.banco, tipo_cuenta: e.tipo_cuenta, numero_cuenta: e.numero_cuenta };
+  const d = {}; for (const c of CAMPOS) d[c] = String(guardado[c] || base[c] || "").trim();
+  return d;
+}
+
+// ¿Qué fila de documentos corresponde a este archivo? Por número de anexo ("Anexo 1", "ANEXO_N°2") o por palabras
+const numAnexo = (t) => { const m = norm(t).match(/anexo\s*(?:n\s*|no\s*|nro\s*)?(\d{1,2})/); return m ? Number(m[1]) : null; };
+function filaDeArchivo(documentos, nombreArchivo) {
+  const n = numAnexo(String(nombreArchivo).replace(/[_-]+/g, " "));
+  if (n != null) { const k = documentos.findIndex((d) => numAnexo(d.doc) === n); if (k >= 0) return k; }
+  const pa = new Set(palabras(String(nombreArchivo).replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")));
+  let mejor = -1, puntos = 0;
+  documentos.forEach((d, k) => { const c = palabras(d.doc).filter((w) => pa.has(w)).length; if (c > puntos) { puntos = c; mejor = k; } });
+  return puntos >= 2 ? mejor : -1;
+}
+
+module.exports = { unirDocumentos, enlazarEmpresa, norm, sumaPuntos, faltaDoc, CAMPOS, datosParaAnexos, filaDeArchivo, numAnexo };

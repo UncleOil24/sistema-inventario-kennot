@@ -18,5 +18,9 @@ router.post("/licitaciones/:codigo/archivos", permite("comercial"), subir.array(
 router.post("/licitaciones/:codigo/analizar", permite("comercial"), c.reanalizar);
 router.get("/archivos/:id", c.verArchivo);
 router.delete("/archivos/:id", permite("comercial"), c.borrarArchivo);
+router.post("/archivos/:id/rellenar", permite("comercial"), c.rellenarAnexo);
+router.post("/licitaciones/:codigo/documentos/revisar", permite("comercial"), subir.array("archivos", 8), c.revisarDocumentos);
+router.post("/licitaciones/:codigo/documentos/revisar-todos", permite("comercial"), c.revisarTodos);
+router.get("/licitaciones/:codigo/carpeta", c.carpeta);
 
 module.exports = router;

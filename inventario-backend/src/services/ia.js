@@ -667,7 +667,12 @@ const HERRAMIENTA_BASES = {
         desde_registro: { type: "boolean", description: "true SOLO si las bases dicen expresamente que se toma del Registro de Proveedores y no hay que adjuntarlo" },
         suma_puntaje: { type: "boolean", description: "true si presentarlo da puntaje en los criterios de evaluación (ej. pacto o programa de integridad), aunque sea opcional" },
         anexo_para_rellenar: { type: "boolean", description: "true si es un formulario o anexo que entrega el organismo para completar" },
-        detalle: { type: ["string", "null"] } }, required: ["doc", "tipo", "obligatorio"] } },
+        detalle: { type: ["string", "null"], description: "Qué se pide EXACTAMENTE: formato (copia simple, original, firmado, con firma electrónica), vigencia exigida, y si además del documento se pide una declaración o formulario (ej. 'Copia de patente municipal vigente al cierre; si está exento, certificado municipal de exención')" } }, required: ["doc", "tipo", "obligatorio"] } },
+      es_segundo_llamado: { type: ["boolean", "null"], description: "true si es un segundo (o nuevo) llamado porque el anterior quedó desierto o se declaró inadmisible" },
+      codigo_llamado_anterior: { type: ["string", "null"], description: "ID del llamado anterior si las bases o el decreto lo mencionan (ej. 4404-45-LE26)" },
+      lugares_entrega: { type: "array", description: "TODOS los lugares de despacho si son varios (escuelas, establecimientos, bodegas)", items: { type: "object", properties: { nombre: { type: "string" }, direccion: { type: ["string", "null"] }, comuna: { type: ["string", "null"] } }, required: ["nombre"] } },
+      monto_tope: { type: ["number", "null"], description: "Monto máximo que no se puede superar, si las bases lo dicen (puede ser distinto del presupuesto referencial)" },
+      monto_tope_neto: { type: ["boolean", "null"], description: "true si el monto tope es NETO" },
       preguntas: { type: "array", description: "Foro de preguntas y respuestas, si el archivo las trae", items: { type: "object", properties: { pregunta: { type: "string" }, respuesta: { type: ["string", "null"] }, fecha: { type: ["string", "null"] } }, required: ["pregunta"] } },
       alertas: { type: "array", items: { type: "string" }, description: "Lo que puede dejar la oferta fuera o costar caro: visita obligatoria, muestras, garantías altas, multas, plazos muy cortos, requisitos de experiencia" },
     },
@@ -688,16 +693,50 @@ Reglas:
 - desde_registro=true SOLO si las bases dicen expresamente que ese documento se obtiene del Registro de Proveedores y no se debe adjuntar. Si piden adjuntarlo, aunque esté en el Registro, es false.
 - Los montos en pesos chilenos como número entero. Si el presupuesto se informa neto, indícalo con presupuesto_neto=true.
 - No inventes: si algo no está, déjalo en null o fuera de la lista.
-- Las alertas, cortas y concretas.`;
+- Las alertas, cortas y concretas.
+- Si hay varios lugares de entrega, lístalos todos en lugares_entrega y agrega una alerta con cuántos son (el flete sube el costo).
+- Si hay monto máximo o tope (ej. "la oferta no podrá superar…"), indícalo en monto_tope y en una alerta: superarlo deja la oferta fuera.
+- Si es segundo llamado, dilo en una alerta y anota el ID del anterior si aparece.
+- Incluye también los documentos que se piden de forma indirecta (ej. "declaración jurada simple", "formulario de garantía", "ficha técnica si oferta equivalente").`;
   const { datos, uso } = await llamar({ system, contenido, herramienta: HERRAMIENTA_BASES, maxTokens: 12000 });
   await auditar({ tipo: "bases_licitacion", archivo: `${codigo} · ${archivos.map((f) => f.originalname).join(", ")}`.slice(0, 250), usuario, modelo: MODELO(), entrada_tokens: uso.input_tokens, salida_tokens: uso.output_tokens, respuesta: datos });
   return datos || {};
 }
 
+// --- Llamado anterior desierto: lee el acta/decreto de deserción o la pantalla del proceso anterior --------------
+const HERRAMIENTA_LLAMADO = {
+  name: "registrar_llamado_anterior",
+  description: "Registra por qué el llamado anterior quedó desierto y qué ofertas recibió",
+  input_schema: { type: "object", properties: {
+    codigo: { type: ["string", "null"], description: "ID del llamado anterior" },
+    motivo: { type: "string", description: "Por qué quedó desierto, según el acta o decreto (si no lo dice, la causa más probable con lo que se ve, aclarando que es probable)" },
+    motivo_confirmado: { type: "boolean", description: "true si el motivo está escrito en el documento; false si es una deducción" },
+    presupuesto: { type: ["number", "null"], description: "Presupuesto o monto disponible informado, en pesos" },
+    presupuesto_neto: { type: ["boolean", "null"] },
+    ofertas: { type: "array", items: { type: "object", properties: { proveedor: { type: "string" }, rut: { type: ["string", "null"] }, monto: { type: ["number", "null"], description: "Monto ofertado en pesos" }, motivo_rechazo: { type: ["string", "null"], description: "Por qué no se adjudicó esa oferta, si se informa" } }, required: ["proveedor"] } },
+    documentos_que_faltaron: { type: "array", items: { type: "string" }, description: "Documentos que dejaron ofertas fuera, si el acta lo dice" },
+    precio_techo: { type: ["number", "null"], description: "Monto máximo recomendado para ofertar ahora (neto), si se puede deducir del presupuesto o de las ofertas rechazadas" },
+    recomendacion: { type: "string", description: "Qué hacer distinto en este llamado, en 2 o 3 frases concretas" },
+  }, required: ["motivo", "ofertas", "recomendacion"] },
+};
+async function analizarLlamadoAnterior(archivos, { usuario = "sistema", codigo = "" } = {}) {
+  const contenido = [];
+  for (const f of archivos.slice(0, 6)) { contenido.push({ type: "text", text: `Archivo: ${f.originalname}` }); contenido.push(...(await contenidoArchivo(f))); }
+  contenido.push({ type: "text", text: `Estos archivos son del llamado ANTERIOR (desierto) de la licitación ${codigo}. Registra por qué quedó desierto y las ofertas recibidas.` });
+  const system = `Eres analista de licitaciones públicas en Chile. Lees el acta de evaluación, el decreto de deserción o la pantalla de un proceso anterior que quedó desierto, para que una ferretería oferte bien en el nuevo llamado.
+Si todas las ofertas superaron el presupuesto, el precio techo es el presupuesto (neto si así se informa). Si no hay presupuesto informado pero todas fueron rechazadas por precio, el techo recomendable es menor que la oferta más baja.
+No inventes montos ni RUT. Si el motivo no está escrito, dedúcelo y marca motivo_confirmado=false.`;
+  const { datos, uso } = await llamar({ system, contenido, herramienta: HERRAMIENTA_LLAMADO, maxTokens: 4000 });
+  await auditar({ tipo: "llamado_anterior", archivo: `${codigo} · ${archivos.map((f) => f.originalname).join(", ")}`.slice(0, 250), usuario, modelo: MODELO(), entrada_tokens: uso.input_tokens, salida_tokens: uso.output_tokens, respuesta: datos });
+  return datos || {};
+}
+
 module.exports = {
+  analizarLlamadoAnterior,
   analizarBases,
   extraerDocumento,
   clasificarProcesos,
   calzarLineas,
+  llamar, auditar,
   iaConfigurada, setClienteIA, MODELO, leerListaCliente, leerCotizacionExterna, leerDocumentoProveedor, extraerDocumentoProveedor, leerDocumentoSII, crearIndice, candidatos, normalizar, contenidoArchivo,
 };
