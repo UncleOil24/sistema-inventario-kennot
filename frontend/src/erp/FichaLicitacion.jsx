@@ -329,14 +329,15 @@ function EtapaParticipar({ l, archivos, notify, guardar, recargar, pendientes })
     setOcupado("Rellenando el anexo con los datos de la empresa y la cotización…");
     try {
       const r = await api(`/mercado-publico/archivos/${archivoId}/rellenar`, { method: "POST", body: empresa ? { empresa } : {} });
-      notify(r.faltantes.length ? `🤖 Anexo rellenado (${r.rellenados} campos). Falta completar a mano: ${r.faltantes.join("; ")}` : `🤖 Anexo rellenado (${r.rellenados} campos): revísalo y fírmalo`, r.faltantes.length ? "danger" : undefined);
+      const firma = r.firmado ? ` y firmado por ${r.representante}` : r.pide_avanzada ? " (sin firma: las bases piden firma electrónica avanzada)" : " (no se encontró dónde firmar: fírmalo a mano)";
+      notify(r.faltantes.length ? `🤖 Anexo rellenado${firma}. Falta completar a mano: ${r.faltantes.join("; ")}` : `🤖 Anexo rellenado${firma}: revísalo antes de subirlo`, r.faltantes.length || !r.firmado ? "danger" : undefined);
       if (r.datos_vacios?.length) notify(`Faltan datos de la empresa: ${r.datos_vacios.join(", ")}. Complétalos abajo en «Datos de la empresa» y vuelve a rellenar.`, "danger");
       await recargar();
     } catch (e) { notify(e.message, "danger"); } finally { setOcupado(""); }
   };
   const empresasRellenar = l.empresa_postula === "ambas" ? ["kenott", "tactics"] : l.empresa_postula ? [l.empresa_postula] : [];
   const BotonRellenar = ({ id }) => !empresasRellenar.length ? <span className="mini">elige la empresa para rellenar</span>
-    : empresasRellenar.map((e) => <button key={e} className="btn btn-primary btn-sm" disabled={!!ocupado} title="Completa el anexo con los datos de la empresa y de la cotización. Lo que no sepa queda en amarillo" onClick={() => rellenar(id, empresasRellenar.length > 1 ? e : null)}>🤖 Rellenar{empresasRellenar.length > 1 ? ` ${NOMBRE_EMP[e]}` : ""}</button>);
+    : empresasRellenar.map((e) => <button key={e} className="btn btn-primary btn-sm" disabled={!!ocupado} title="Completa el anexo con los datos de la empresa y de la cotización, y lo firma con la firma del representante legal (la de las cotizaciones). Lo que no sepa queda en amarillo" onClick={() => rellenar(id, empresasRellenar.length > 1 ? e : null)}>🤖 Rellenar y firmar{empresasRellenar.length > 1 ? ` ${NOMBRE_EMP[e]}` : ""}</button>);
   const completos = docs.filter((d) => d.listo || d.origen === "registro");
   const inadm = pendientes.filter((d) => d.inadmisible);
   const anexos = archivos.filter((x) => x.tipo === "anexo");
@@ -399,7 +400,7 @@ function EtapaParticipar({ l, archivos, notify, guardar, recargar, pendientes })
     {anexos.length > 0 && <div className="fl-seccion"><h4>📎 Anexos para rellenar</h4>
       {anexos.map((x) => <div key={x.id} className="fl-archivo"><span>📎 {x.nombre_archivo}{docs.some((d) => d.plantilla?.id === x.id) ? <span className="mini"> · en la lista: «{docs.find((d) => d.plantilla?.id === x.id).doc}»</span> : null}</span>
         <span style={{ display: "flex", gap: 6, alignItems: "center" }}><button className="link mini" onClick={() => ver(`/mercado-publico/archivos/${x.id}?ver=1`, x.nombre_archivo)}>ver / descargar</button> <BotonRellenar id={x.id} /></span></div>)}
-      <div className="mini">🤖 Rellenar completa el Word o Excel con los datos de la empresa y de la cotización (precios y plazo) y lo deja cargado en su fila. Lo que no sepa queda marcado en amarillo como [COMPLETAR]. La firma la pone el representante.</div>
+      <div className="mini">🤖 Rellenar y firmar completa el Word o Excel con los datos de la empresa y de la cotización (precios y plazo), pone la firma del representante legal (la misma de las cotizaciones) y lo deja cargado en su fila. Lo que no sepa queda marcado en amarillo como [COMPLETAR]. Si las bases piden firma electrónica avanzada, no firma y avisa.</div>
     </div>}
 
     {propuestas && <Modal titulo="// ¿A qué documento corresponde cada archivo?" onClose={() => setPropuestas(null)} ancho={760}
