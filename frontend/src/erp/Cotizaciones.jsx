@@ -191,6 +191,28 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
   );
 }
 
+// Ver una cotización en una ventana sin salir de la pantalla actual (ej. desde Merc. Público)
+export function VerCotizacion({ id, esAdmin, notify, onClose, onAbrirEnCotizaciones }) {
+  const [cot, setCot] = useState(null);
+  const [verPdf, setVerPdf] = useState(false);
+  useEffect(() => { api(`/cotizaciones/${id}`).then(setCot).catch((e) => { notify(e.message, "danger"); onClose(); }); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!cot) return null;
+  const archivo = (ext) => `${idCot(cot)}-${cot.cliente || "cliente"}.${ext}`;
+  return <>
+    <DetalleCotizacion cot={cot} esAdmin={esAdmin} notify={notify} onClose={onClose}
+      acciones={{ pdf: () => setVerPdf(true),
+        interna: (modo) => descargar(`/cotizaciones/${cot.id}/interna?modo=${modo}`, `INTERNA_${modo.toUpperCase()}_${idCot(cot)}.xlsx`).catch((e) => notify(e.message, "danger")),
+        seguimiento: onAbrirEnCotizaciones ? () => { onClose(); onAbrirEnCotizaciones(cot); } : undefined }} />
+    {verPdf && <VistaPrevia titulo={nombreCot(cot)} onClose={() => setVerPdf(false)}
+      cargar={(papel) => authFetch(`${API_URL}/api/cotizaciones/${cot.id}/pdf?papel=${papel}&ver=1`)}
+      botones={(papel) => <>
+        <button className="btn btn-ghost" onClick={() => setVerPdf(false)}>Cerrar</button>
+        <button className="btn btn-ghost" onClick={() => descargar(`/cotizaciones/${cot.id}/excel?papel=${papel}`, archivo("xlsx")).catch((e) => notify(e.message, "danger"))}>↓ Excel</button>
+        <button className="btn btn-primary" onClick={() => descargar(`/cotizaciones/${cot.id}/pdf?papel=${papel}`, archivo("pdf")).catch((e) => notify(e.message, "danger"))}>↓ PDF</button>
+      </>} />}
+  </>;
+}
+
 function DetalleCotizacion({ cot, esAdmin, notify, onClose, acciones }) {
   const enviada = !["borrador", "espera_proveedor"].includes(cot.estado);
   const mp = fichaMP(cot.id_solicitud);
@@ -201,7 +223,7 @@ function DetalleCotizacion({ cot, esAdmin, notify, onClose, acciones }) {
         {enviada && <button className="btn btn-primary" title="Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel" onClick={acciones.pdf}>👁 Ver y descargar</button>}
         {esAdmin && <button className="btn btn-ghost" title="Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad. No se envía al cliente" onClick={() => acciones.interna("simple")}>↓ Interna simple</button>}
         {esAdmin && <button className="btn btn-ghost" title="Todo el detalle interno con costos. No se envía al cliente" onClick={() => acciones.interna("full")}>↓ Interna full</button>}
-        {cot.estado === "cotizacion" && <button className="btn btn-ghost" onClick={acciones.seguimiento}>☎ Seguimiento</button>}
+        {cot.estado === "cotizacion" && acciones.seguimiento && <button className="btn btn-ghost" onClick={acciones.seguimiento}>☎ Seguimiento</button>}
         {mp && <a className="btn btn-ghost" href={mp} target="_blank" rel="noreferrer">↗ Mercado Público</a>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>}>
