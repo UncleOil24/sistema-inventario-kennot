@@ -47,6 +47,7 @@ const DEFAULTS = {
   mp_excluir_palabras: "multiparametro, equipo medico, equipos medicos, insumos medicos, insumos clinicos, medicamento, farmaco, dental, odontolog, laboratorio clinico, alimento, alimentacion, colacion, pasaje, alojamiento, hospedaje, capacitacion, curso, consultoria, asesoria, publicidad, arriendo de vehiculo, transporte de pasajeros, combustible, coffee, banqueteria",
   mp_ca_ultima: "",                 // última revisión de Compra Ágil (para pedir solo lo nuevo)
   mp_ultima_sincronizacion: "",
+  mp_ultimos_avisos: "",            // lo que quedó a medias en la última revisión (ej. Compra Ágil limitada)
   ultimo_resumen_licitaciones: "",
   // Datos de la empresa para el PDF de la cotización
   empresa_nombre: "Inversiones Kenott SpA",

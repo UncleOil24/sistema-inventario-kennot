@@ -1,16 +1,14 @@
 # Tareas programadas: despierta el servidor y le pide hacer lo que corresponda según la hora de Chile.
-#  - 11:00 y 16:00 Chile: revisa licitaciones y Compra Ágil nuevas en Mercado Público.
+#  - Turnos 11:00 y 16:00 Chile: revisa licitaciones y Compra Ágil nuevas en Mercado Público (una vez por turno).
 #  - Mañana (~08:00 Chile): envía por correo el resumen de licitaciones nuevas y el respaldo semanal.
-# GitHub usa hora UTC: 14:00 y 15:00 UTC (11:00 en verano / 11:00 en invierno), 19:00 y 20:00 UTC (16:00 verano / invierno);
-# la llamada que sobra no hace nada porque el servidor revisa la hora de Chile. 11:00 UTC = correo de la mañana.
+# GitHub suele atrasar los horarios programados (a veces horas), por eso se llama cada hora de 14 a 23 UTC
+# (11 a 20 en verano / 10 a 19 en invierno): el servidor revisa la hora de Chile y si ya revisó en el turno no hace nada.
+# Además, al abrir Merc. Público en horario hábil, si no se revisó en el turno, arranca sola.
 # Ver inventario-backend/src/routes/tareas.js.
 name: Tareas diarias
 on:
   schedule:
-    - cron: "3 14 * * *"
-    - cron: "3 15 * * *"
-    - cron: "3 19 * * *"
-    - cron: "3 20 * * *"
+    - cron: "7 14-23 * * *"
     - cron: "3 11 * * *"
   workflow_dispatch: {}
 jobs:
