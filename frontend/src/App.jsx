@@ -886,6 +886,12 @@ const styles = `
   .lic-descartada:hover { opacity: .85; filter: none; }
   .lic-descartada .hist-nombre { text-decoration: line-through; text-decoration-color: var(--text3); }
   .lic-sep-descartadas { margin: 18px 0 6px; padding-top: 10px; border-top: 2px dashed var(--border); font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); }
+  .fl-acciones-docs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .fl-plantilla { margin-top: 4px; font-size: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .fl-revision { margin-top: 4px; font-size: 12px; padding: 4px 8px; border-radius: 6px; line-height: 1.35; }
+  .fl-revision.ok { background: rgba(47,158,140,.12); color: var(--success); }
+  .fl-revision.firmar { background: rgba(214,158,46,.15); color: #8a6100; }
+  .fl-revision.revisar { background: rgba(214,69,65,.12); color: var(--danger); }
 `;
 
 // Raíz: decide entre pantalla de login y el sistema

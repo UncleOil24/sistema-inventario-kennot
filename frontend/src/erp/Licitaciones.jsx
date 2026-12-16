@@ -315,7 +315,8 @@ function MarcarPostulada({ l, notify, onClose, onHecho }) {
         return <div className={`aviso ${falta.length ? "" : "info"}`} style={{ marginBottom: 12 }}>
           <strong>{falta.length ? `⚠ Faltan ${falta.length} documento(s) de la ficha` : "✓ Ficha completa: todos los documentos listos"}</strong>
           <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>{docs.map((d, k) => <div key={k} className="mini" style={{ color: !faltaDoc(d) ? "var(--success)" : d.inadmisible || sumaPuntos(d) ? "var(--danger)" : "var(--warn)" }}>
-            {d.listo ? "✓" : d.origen === "registro" ? "↺" : faltaDoc(d) ? "✗" : "·"} {d.doc}{d.origen === "registro" ? " (lo toma del Registro)" : ""}{!d.listo && d.origen !== "registro" && d.inadmisible ? " · deja la oferta inadmisible" : ""}{!d.listo && d.origen !== "registro" && sumaPuntos(d) ? " · ⭐ suma puntaje" : ""}{!d.obligatorio ? " (opcional)" : ""}</div>)}</div>
+            {d.listo ? "✓" : d.origen === "registro" ? "↺" : faltaDoc(d) ? "✗" : "·"} {d.doc}{d.origen === "registro" ? " (lo toma del Registro)" : ""}{!d.listo && d.origen !== "registro" && d.inadmisible ? " · deja la oferta inadmisible" : ""}{!d.listo && d.origen !== "registro" && sumaPuntos(d) ? " · ⭐ suma puntaje" : ""}{!d.obligatorio ? " (opcional)" : ""}{d.revision && d.revision.estado !== "ok" ? <span style={{ color: "var(--danger)" }}> · {d.revision.estado === "firmar" ? "✍ falta firmar" : `⚠ ${d.revision.motivo}`}</span> : null}</div>)}</div>
+          {docs.some((d) => d.revision?.estado === "revisar") && <div className="mini" style={{ marginTop: 6, color: "var(--danger)" }}>⚠ Hay documentos con observaciones de la revisión: corrígelos antes de postular.</div>}
           {falta.length > 0 && <div className="mini" style={{ marginTop: 6 }}>Si ya los subiste directo en el portal, puedes confirmar igual.</div>}
         </div>;
       })()}
