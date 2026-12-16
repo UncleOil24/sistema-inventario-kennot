@@ -2,6 +2,7 @@ import FichaLicitacion, { faltaDoc, sumaPuntos } from "./FichaLicitacion";
 import { useState, useEffect, useCallback, Fragment } from "react";
 import { Modal, BotonComercial } from "./ui";
 import ImportarLista from "./ImportarLista";
+import { VerCotizacion } from "./Cotizaciones";
 import { api, fmt, fecha, sinTildes } from "./lib";
 
 const VISTAS = [["nuevas", "Nuevas"], ["abiertas", "Abiertas"], ["cotizadas", "Cotizadas"], ["postuladas", "Postuladas"], ["descartadas", "Descartadas"], ["todas", "Todas"]];
@@ -25,6 +26,7 @@ const clienteDe = (l, clientes) => {
 };
 
 export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onVerCotizacion, recargarClientes, abrirCodigo, onAbierta }) {
+  const [verCot, setVerCot] = useState(null); // cotización abierta en ventana, sin salir de Merc. Público
   const [nuevoCliente, setNuevoCliente] = useState(null);
   const [data, setData] = useState(null);
   const [vista, setVista] = useState("abiertas");
@@ -232,7 +234,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                     <button className="btn btn-ghost btn-sm" onClick={() => { setAbierta(l); if (l.estado_interno === "nueva") marcar(l, "revisada"); }}>Ver productos</button>
                     {l.fuente !== "compra_agil" && <button className={`btn btn-sm ${l.trabajo_etapa ? "btn-primary" : "btn-ghost"}`} onClick={() => setFichaL(l)}>📑 Ficha de licitación{l.trabajo_etapa ? ` · ${l.trabajo_etapa === "participar" ? "participar" : "en trabajo"}` : ""}</button>}
                     {l.cotizaciones?.length > 0 && onVerCotizacion
-                      ? <>{l.cotizaciones.map((c) => <button key={c.id} className="btn btn-success btn-sm" title={`Ya se cotizó: abre la ${c.estado === "borrador" ? "cotización en ejecución" : "cotización"} N°${c.numero} de ${c.empresa === "tactics" ? "Tactics" : "Kenott"}`} onClick={() => onVerCotizacion({ ...c, sol: l.codigo })}>📄 Ver cotización {c.empresa === "tactics" ? "Tactics" : "Kenott"} N°{c.numero}</button>)}
+                      ? <>{l.cotizaciones.map((c) => <button key={c.id} className="btn btn-success btn-sm" title={`Ya se cotizó: abre la ${c.estado === "borrador" ? "cotización en ejecución" : "cotización"} N°${c.numero} de ${c.empresa === "tactics" ? "Tactics" : "Kenott"}`} onClick={() => setVerCot({ ...c, sol: l.codigo })}>📄 Ver cotización {c.empresa === "tactics" ? "Tactics" : "Kenott"} N°{c.numero}</button>)}
                           <button className="link mini" title="Otra cotización para el mismo proceso (por ejemplo, de la otra empresa)" onClick={() => setCotizar(l)}>+ cotizar otra</button></>
                       : <button className="btn btn-success btn-sm" title={l.items?.length ? "" : "Sin productos en Mercado Público: podrás subir las bases o el anexo"} onClick={() => setCotizar(l)}>Cotizar</button>}
                     {l.estado_interno === "postulada"
@@ -261,6 +263,7 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
           onClose={() => setCotizar(null)}
           onAgregar={(nuevas) => { const l = cotizar; setCotizar(null); alCotizador(l, nuevas); }} />
       )}
+      {verCot && <VerCotizacion id={verCot.id} esAdmin={esAdmin} notify={notify} onClose={() => setVerCot(null)} />}
     </>
   );
 }
