@@ -3,6 +3,7 @@ import { Modal, Estado, Totales, confirmar, modoPedido, motivoRechazo, InputProv
 import { conConfirmacion } from "./Recorrido";
 import { api, fmt, fecha, descargar, imprimirPDF, fichaMP, cargarProductos, hoyISO, idCot, nombreCot, subirArchivo, nombreArchivo, authFetch, API_URL } from "./lib";
 import VistaPrevia from "./VistaPrevia";
+import ImagenProveedor from "./ImagenProveedor";
 
 // Pestañas: En ejecución (borrador) · Esperando proveedor · Enviadas (con sus resultados)
 const SUB_ENVIADAS = [["cotizacion", "Sin respuesta"], ["aceptada", "Aceptadas"], ["rechazada", "Rechazadas"], ["vencida", "Vencidas"], ["enviadas", "Todas"]];
@@ -44,6 +45,7 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
   const excel = (c, papel = "carta") => descargar(`/cotizaciones/${c.id}/excel?papel=${papel}`, nombreArchivo(c, "xlsx")).catch((e) => notify(e.message, "danger"));
   const pdf = (c, papel = "carta") => descargar(`/cotizaciones/${c.id}/pdf?papel=${papel}`, nombreArchivo(c, "pdf")).catch((e) => notify(e.message, "danger"));
   const [verPdf, setVerPdf] = useState(null); // vista previa antes de descargar o imprimir
+  const [imagenDe, setImagenDe] = useState(null); // imagen del detalle para proveedor
   const rechazar = async (c) => {
     const motivo = await motivoRechazo(nombreCot(c));
     if (motivo !== null) accion(() => api(`/cotizaciones/${c.id}/estado`, { method: "POST", body: { estado: "rechazada", motivo } }), "Cotización marcada como rechazada");
@@ -150,10 +152,12 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
                     {c.estado === "borrador" && <>
                       <button className="btn btn-primary btn-sm" onClick={() => editar(c)}>Continuar</button>
                       <button className="btn btn-ghost btn-sm" title="Excel con el detalle de materiales sin valores (hoja General y una por especialidad), para enviar a cotizar" onClick={() => pedido(c)}>↓ Pedido a proveedor</button>
+                      <button className="btn btn-ghost btn-sm" title="Imagen grande del detalle de materiales, sin precios: copiar y pegar en WhatsApp" onClick={() => setImagenDe(c)}>🖼 Imagen</button>
                     </>}
                     {c.estado === "espera_proveedor" && <>
                       <button className="btn btn-primary btn-sm" onClick={() => setProveedorDe(c)}>Subir cotización del proveedor</button>
                       <button className="btn btn-ghost btn-sm" onClick={() => pedido(c)}>↓ Pedido a proveedor</button>
+                      <button className="btn btn-ghost btn-sm" title="Imagen grande del detalle de materiales, sin precios: copiar y pegar en WhatsApp" onClick={() => setImagenDe(c)}>🖼 Imagen</button>
                       <button className="btn btn-ghost btn-sm" onClick={() => editar(c)}>Continuar sin esperar</button>
                     </>}
                     {c.estado === "cotizacion" && <button className="btn btn-ghost btn-sm" onClick={() => editar(c)}>Editar</button>}
@@ -182,6 +186,7 @@ export default function Cotizaciones({ esAdmin, esGerencia, notify, onEditar, on
           <button className="btn btn-ghost" onClick={() => excel(verPdf, papel)}>↓ Excel</button>
           <button className="btn btn-primary" onClick={() => pdf(verPdf, papel)}>↓ PDF</button>
         </>} />}
+      {imagenDe && <ImagenProveedor cot={imagenDe} empresa={imagenDe.empresa === "tactics" ? "Tactics" : "Kenott"} notify={notify} onClose={() => setImagenDe(null)} />}
       {seguimiento && <Seguimiento cot={seguimiento} notify={notify} onClose={() => setSeguimiento(null)} onHecho={() => { setSeguimiento(null); cargar(); }} />}
       {proveedorDe && <SubirProveedor cot={proveedorDe} notify={notify} onClose={() => setProveedorDe(null)}
         onHecho={(cot) => { setProveedorDe(null); cargar(); editar(cot); }} />}
@@ -215,12 +220,15 @@ export function VerCotizacion({ id, esAdmin, notify, onClose, onAbrirEnCotizacio
 
 function DetalleCotizacion({ cot, esAdmin, notify, onClose, acciones }) {
   const enviada = !["borrador", "espera_proveedor"].includes(cot.estado);
+  const [imagen, setImagen] = useState(false);
+  if (imagen) return <ImagenProveedor cot={cot} empresa={cot.empresa === "tactics" ? "Tactics" : "Kenott"} notify={notify} onClose={() => setImagen(false)} />;
   const mp = fichaMP(cot.id_solicitud);
   return (
     <Modal titulo={`// ${nombreCot(cot)}`} onClose={onClose} ancho={820}
       footer={<>
         {enviada && <button className="btn btn-ghost" onClick={() => imprimirPDF(`/cotizaciones/${cot.id}/pdf`, null, nombreArchivo("Cotizacion", nombreCot(cot), cot.cliente_nombre || cot.cliente)).catch((e) => notify(e.message, "danger"))}>🖨 Imprimir</button>}
         {enviada && <button className="btn btn-primary" title="Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel" onClick={acciones.pdf}>👁 Ver y descargar</button>}
+        <button className="btn btn-ghost" title="Imagen grande del detalle de materiales, sin precios ni cliente: copiar y pegar en WhatsApp al proveedor" onClick={() => setImagen(true)}>🖼 Imagen para proveedor</button>
         {esAdmin && <button className="btn btn-ghost" title="Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad. No se envía al cliente" onClick={() => acciones.interna("simple")}>↓ Interna simple</button>}
         {esAdmin && <button className="btn btn-ghost" title="Todo el detalle interno con costos. No se envía al cliente" onClick={() => acciones.interna("full")}>↓ Interna full</button>}
         {cot.estado === "cotizacion" && acciones.seguimiento && <button className="btn btn-ghost" onClick={acciones.seguimiento}>☎ Seguimiento</button>}
