@@ -9,8 +9,15 @@ const { getParametros } = require("../services/parametros");
 const { firma } = require("../middlewares/auth");
 
 // GET /api/mercado-publico/licitaciones?vista=nuevas|abiertas|cotizadas|descartadas|todas&fuente=compra_agil|licitacion&busqueda=&todas_regiones=1
+// Respaldo del despertador de GitHub: si alguien abre Merc. Público y no se ha revisado en este turno, arranca sola
+// (como mucho un intento cada 30 min, para no gastar consultas si Mercado Público está fallando).
+let ultimoIntentoAuto = 0;
 const listar = handler(async (req, res) => {
   const params = await getParametros();
+  if (params.mp_automatico === "si" && mp.ticketConfigurado() && mp.tocaRevisar(params) && Date.now() - ultimoIntentoAuto > 30 * 60e3) {
+    ultimoIntentoAuto = Date.now();
+    trabajos.iniciar("mercado_publico", (avisar) => mp.sincronizar({ onProgreso: avisar }));
+  }
   await mp.aplicarRelevanciaMinima(params);
   const { vista = "abiertas", busqueda, fuente } = req.query;
   const where = {};
@@ -62,6 +69,7 @@ const listar = handler(async (req, res) => {
 
       ticket: mp.ticketConfigurado(),
       ultima_sincronizacion: params.mp_ultima_sincronizacion || null,
+      ultimos_avisos: params.mp_ultimos_avisos || "",
       regiones: params.mp_regiones,
       radio_km: Number(params.mp_radio_km) || 0,
       monto_minimo: Number(params.mp_monto_minimo) || 0,

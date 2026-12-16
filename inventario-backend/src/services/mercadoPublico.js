@@ -360,21 +360,34 @@ function desdeDetalleCA(p) {
 }
 
 // Una consulta por región (Maule y, con radio, O'Higgins y Ñuble): la API filtra de a una región
+// La región principal (Maule) va primero y completa; las vecinas solo si queda cupo. Si Mercado Público corta,
+// se guarda lo ya leído y se avisa qué quedó pendiente (se retoma en la próxima revisión).
+const NOMBRE_REGION = { 6: "O'Higgins", 7: "Maule", 16: "Ñuble" };
 async function listarCA(params, avisar) {
   const regiones = codigosRegion(params);
-  if (regiones.length <= 1) return listarCARegion(params, avisar, regiones[0]);
-  const todos = [];
-  for (const r of regiones) {
-    try { todos.push(...await listarCARegion(params, (t, a, b) => avisar(`[región ${r}] ${t}`, a, b), r)); }
-    catch (e) { if (r === regiones[0]) throw e; console.error("CA región", r, e.message); } // una vecina que falla no corta la principal
+  const todos = [], avisos = [];
+  let cortado = false;
+  for (const [k, r] of (regiones.length ? regiones : [null]).entries()) {
+    const nombre = NOMBRE_REGION[r] || (r ? `región ${r}` : "Chile");
+    if (cortado) { avisos.push(`Compra Ágil ${nombre}: pendiente para la próxima revisión (Mercado Público limitó las consultas)`); continue; }
+    try {
+      const res = await listarCARegion(params, (t, a, b) => avisar(regiones.length > 1 ? `[${nombre}] ${t}` : t, a, b), r);
+      todos.push(...res.items);
+      if (res.cortado) { cortado = true; avisos.push(`Compra Ágil ${nombre}: leída en parte (${res.items.length} procesos) antes de que Mercado Público limitara las consultas`); }
+    } catch (e) {
+      if (k === 0 && !todos.length) throw e;
+      if (e.limite) cortado = true;
+      avisos.push(`Compra Ágil ${nombre}: ${e.message}`);
+      console.error("CA región", r, e.message);
+    }
   }
-  return [...new Map(todos.map((x) => [x.codigo, x])).values()];
+  return { items: [...new Map(todos.map((x) => [x.codigo, x])).values()], avisos, cortado };
 }
 async function listarCARegion(params, avisar, region) {
   const base = { estado: "publicada", ordenar_por: "FechaPublicacion" };
   if (region) base.region = String(region);
   // Después de la primera vez se piden solo las publicadas desde la revisión anterior (con margen)
-  if (params.mp_ca_ultima) base.publicado_desde = new Date(new Date(params.mp_ca_ultima).getTime() - 2 * 864e5).toISOString().slice(0, 19) + "Z";
+  if (params.mp_ca_ultima) base.publicado_desde = new Date(new Date(params.mp_ca_ultima).getTime() - 6 * 3600e3).toISOString().slice(0, 19) + "Z"; // margen 6 h
   let tamano = 50, totalPaginas = 0;
   const items = [];
   for (let pagina = 1; pagina <= MAX_PAGINAS_CA; pagina++) {
@@ -387,6 +400,8 @@ async function listarCARegion(params, avisar, region) {
       if (tamano > 10 && (e.httpStatus === 400 || e.httpStatus === 504 || /tard/.test(e.message))) {
         tamano = 10; pagina = Math.floor(items.length / 10); continue;
       }
+      // Límite de consultas a mitad de camino: se queda con lo ya leído
+      if (e.limite && items.length) return { items: [...new Map(items.filter((x) => x?.codigo).map((x) => [x.codigo, x])).values()], cortado: true };
       throw e;
     }
     items.push(...(r?.items || []));
@@ -395,12 +410,12 @@ async function listarCARegion(params, avisar, region) {
     if (!r?.items?.length || pagina >= total) break;
     await pausa(600);
   }
-  return [...new Map(items.filter((x) => x?.codigo).map((x) => [x.codigo, x])).values()];
+  return { items: [...new Map(items.filter((x) => x?.codigo).map((x) => [x.codigo, x])).values()], cortado: false };
 }
 
 async function sincronizarCompraAgil(params, avisar) {
   const inicio = new Date();
-  const items = await listarCA(params, avisar);
+  const { items, avisos, cortado } = await listarCA(params, avisar);
   const datos = items.map(desdeListadoCA).filter((d) => visible(d, params, { enLista: true }));
   avisar(`Compra Ágil: ${items.length} publicadas, ${datos.length} cumplen región, monto y organismo. Guardando...`);
 
@@ -431,7 +446,7 @@ async function sincronizarCompraAgil(params, avisar) {
       [Op.or]: [{ relevancia: { [Op.gte]: relevanciaMinima(params) } }, { prioridad: true }] },
     order: [["prioridad", "DESC"], ["fecha_cierre", "ASC"]], limit: MAX_DETALLES_CA,
   });
-  let detalles = 0, hechos = 0, grave = null;
+  let detalles = 0, hechos = 0, grave = null, limitado = false;
   const cola = [...sinDetalle];
   const trabajador = async (n) => {
     await pausa(n * 400);
@@ -442,6 +457,7 @@ async function sincronizarCompraAgil(params, avisar) {
         if (p) { await l.update(desdeDetalleCA(p)); detalles++; }
       } catch (e) {
         if (/ticket|cuota/i.test(e.message)) grave = e;
+        else if (e.limite) { limitado = true; cola.length = 0; } // sin cupo: los productos se leen en la próxima revisión
         else console.error("Compra Ágil detalle", l.codigo, e.message);
       }
       hechos++;
@@ -452,8 +468,10 @@ async function sincronizarCompraAgil(params, avisar) {
   avisar(`Compra Ágil: leyendo productos de ${sinDetalle.length} procesos...`, 0, sinDetalle.length);
   await trabajador(0); // de uno en uno: Mercado Público limita las consultas seguidas
   if (grave) throw grave;
-  await setParametros({ mp_ca_ultima: inicio.toISOString() });
-  return { publicadas: items.length, cumplen: datos.length, nuevas: nuevas.length, detalles };
+  // Si quedó algo a medias no se avanza la marca: la próxima revisión vuelve a pedir desde la anterior
+  if (!cortado) await setParametros({ mp_ca_ultima: inicio.toISOString() });
+  if (limitado) avisos.push("Compra Ágil: algunos productos quedaron por leer (se leen en la próxima revisión)");
+  return { publicadas: items.length, cumplen: datos.length, nuevas: nuevas.length, detalles, avisos };
 }
 
 // --- Revisión completa -----------------------------------------------------------------------
@@ -467,6 +485,7 @@ async function sincronizar({ onProgreso } = {}) {
     try {
       resumen.compra_agil = await sincronizarCompraAgil(params, avisar);
       resumen.nuevas += resumen.compra_agil.nuevas;
+      errores.push(...(resumen.compra_agil.avisos || []));
     } catch (e) {
       if (/ticket/i.test(e.message)) throw e;
       errores.push(`Compra Ágil: ${e.message}`);
@@ -496,9 +515,22 @@ async function sincronizar({ onProgreso } = {}) {
   // Las que ya cerraron dejan de mostrarse como abiertas; las descartadas solas y cerradas hace un mes se borran
   await Licitacion.update({ estado: "Cerrada" }, { where: { fecha_cierre: { [Op.lt]: new Date() }, estado: { [Op.notIn]: ["Cerrada", "Adjudicada", "Desierta", "Revocada"] } } });
   try { resumen.borradas = await limpiarCerradas(); } catch (e) { console.error("limpieza MP:", e.message); }
-  await setParametros({ mp_ultima_sincronizacion: new Date().toISOString() });
+  await setParametros({ mp_ultima_sincronizacion: new Date().toISOString(), mp_ultimos_avisos: errores.join(" · ").slice(0, 900) });
   if (errores.length) resumen.avisos = errores;
   return resumen;
+}
+
+// ¿Toca revisar Mercado Público? Turnos de 11:00 a 15:59 y de 16:00 a 19:59 (hora de Chile): una vez por turno.
+const enChile = (d) => { const f = new Date(d).toLocaleString("sv-SE", { timeZone: "America/Santiago" }); return { dia: f.slice(0, 10), hora: Number(f.slice(11, 13)) }; };
+const turnoDe = (h) => (h >= 16 && h < 20 ? "tarde" : h >= 11 && h < 16 ? "mañana" : null);
+function tocaRevisar(params, ahora = new Date()) {
+  const a = enChile(ahora);
+  const turno = turnoDe(a.hora);
+  if (!turno) return false;
+  if (!params.mp_ultima_sincronizacion) return true;
+  const u = enChile(params.mp_ultima_sincronizacion);
+  // Ya se revisó en este turno (o dentro de la última hora)
+  return !(u.dia === a.dia && turnoDe(u.hora) === turno) && (ahora - new Date(params.mp_ultima_sincronizacion)) > 3600e3;
 }
 
 // Detalle al abrir una ficha que aún no lo tiene
@@ -603,6 +635,6 @@ const fichaUrl = (l) => (l.fuente === "compra_agil"
   : `https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(l.codigo)}`);
 
 module.exports = {
-  fecha, fechaCA, sincronizar, ticketConfigurado, enRegiones, enZona, visible, pedir, pedirCA, desdeDetalle, desdeDetalleCA, desdeListadoCA,
+  fecha, fechaCA, sincronizar, ticketConfigurado, enRegiones, enZona, visible, tocaRevisar, pedir, pedirCA, desdeDetalle, desdeDetalleCA, desdeListadoCA,
   cargarDetalle, refrescarCierre, fichaUrl, aplicarRelevanciaMinima, traerPorCodigo, limpiarCerradas, usoConsultas, codigosRegion, criterios, calzan,
 };

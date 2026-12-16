@@ -54,11 +54,11 @@ router.all("/", async (req, res) => {
     const p = await getParametros();
     const hora = horaChile();
     const hecho = { hora_chile: hora };
-    // 11:00 y 16:00: revisar Mercado Público (una vez por turno, aunque GitHub llame dos veces o con atraso)
-    const turno = (hora >= 11 && hora <= 13) || (hora >= 16 && hora <= 18);
+    // Turnos de 11:00 y 16:00: una revisión por turno. Si el llamado de GitHub llega atrasado, igual se hace
+    // mientras sea horario hábil (hasta las 20:00); los llamados que sobran no hacen nada.
     // Pausado en Configuración → Consumo del sistema: no revisa ni usa IA (se puede revisar a mano en Licitaciones)
     const mpActivo = p.mp_automatico === "si";
-    if (mpActivo && turno && mp.ticketConfigurado() && horasDesde(p.mp_ultima_sincronizacion) >= 3) {
+    if (mpActivo && mp.ticketConfigurado() && mp.tocaRevisar(p)) {
       hecho.mercado_publico = trabajos.iniciar("mercado_publico", (avisar) => mp.sincronizar({ onProgreso: avisar })).id;
     }
     // Mañana: resumen de licitaciones nuevas y respaldo semanal por correo

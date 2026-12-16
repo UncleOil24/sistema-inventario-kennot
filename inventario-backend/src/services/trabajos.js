@@ -21,7 +21,7 @@ function iniciar(tipo, fn) {
 
 const estado = (id) => {
   const t = trabajos.get(id);
-  return t ? { ...t, segundos: Math.round(((t.fin || Date.now()) - t.inicio) / 1000) } : null;
+  return t ? { ...t, id, segundos: Math.round(((t.fin || Date.now()) - t.inicio) / 1000) } : null;
 };
 const ultimo = (tipo) => (enCurso.get(tipo) ? estado(enCurso.get(tipo)) : null);
 

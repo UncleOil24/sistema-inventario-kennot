@@ -1,5 +1,5 @@
 import FichaLicitacion, { faltaDoc, sumaPuntos } from "./FichaLicitacion";
-import { useState, useEffect, useCallback, Fragment } from "react";
+import { useState, useEffect, useCallback, useRef, Fragment } from "react";
 import { Modal, BotonComercial } from "./ui";
 import ImportarLista from "./ImportarLista";
 import { VerCotizacion } from "./Cotizaciones";
@@ -73,12 +73,16 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
   }, [vista, fuente, busqueda, todasRegiones, notify]);
   useEffect(() => { const t = setTimeout(cargar, 250); return () => clearTimeout(t); }, [cargar]);
 
-  const sincronizar = async () => {
+  // Si al abrir la pantalla ya hay una revisión corriendo (la automática), se muestra su avance
+  const siguiendo = useRef(false);
+  useEffect(() => {
+    const t = data?.sincronizando;
+    if (t?.estado === "corriendo" && t.id && !siguiendo.current) seguir(t.id).catch(() => {});
+  }, [data?.sincronizando?.id, data?.sincronizando?.estado]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seguir = async (id) => {
+    siguiendo.current = true;
     try {
-      const r0 = await api("/mercado-publico/sincronizar", { method: "POST" });
-      if (r0.reciente) { notify(`Ya se revisó hace ${r0.hace_min} minuto(s): para cuidar las consultas a Mercado Público se puede volver a revisar a los 30 minutos`); return; }
-      const { id } = r0;
-      setAvance({ estado: "corriendo", paso: "Conectando con Mercado Público...", segundos: 0 });
+      setAvance({ estado: "corriendo", paso: "Revisando Mercado Público...", segundos: 0 });
       for (;;) {
         await new Promise((r) => setTimeout(r, 2000));
         const t = await api(`/mercado-publico/trabajo/${id}`);
@@ -91,7 +95,14 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
         }
         if (t.estado === "error") { notify(t.error, "danger"); break; }
       }
-      cargar();
+    } finally { siguiendo.current = false; }
+    cargar();
+  };
+  const sincronizar = async () => {
+    try {
+      const r0 = await api("/mercado-publico/sincronizar", { method: "POST" });
+      if (r0.reciente) { notify(`Ya se revisó hace ${r0.hace_min} minuto(s): para cuidar las consultas a Mercado Público se puede volver a revisar a los 30 minutos`); return; }
+      if (!siguiendo.current) await seguir(r0.id);
     } catch (e) { notify(e.message, "danger"); setAvance(null); }
   };
 
@@ -170,8 +181,14 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
         {lista.length} procesos{!todasRegiones && data.regiones ? ` · región: ${data.regiones}${data.radio_km ? ` + vecinas a ${data.radio_km} km de Talca` : ""}` : ""}{data.monto_minimo ? ` · desde ${fmt(data.monto_minimo)}` : ""}{data.relevancia_minima ? ` · calce desde ${data.relevancia_minima}%` : ""}
         {data.ultima_sincronizacion ? ` · revisado ${new Date(data.ultima_sincronizacion).toLocaleString("es-CL")}` : " · aún no se ha revisado"}
         {data.consultas ? ` · consultas a Mercado Público hoy: ${(data.consultas.licitaciones || 0) + (data.consultas.compra_agil || 0)}` : ""}
-        {" · se buscan solas a las 11:00 y 16:00 · ★ = organismo prioritario · criterios en Config."}
+        {" · se buscan solas en los turnos de 11:00 y 16:00 (o al abrir esta pantalla si no se hizo) · ★ = organismo prioritario · criterios en Config."}
       </div>
+      {(() => {
+        const h = data.ultima_sincronizacion ? (Date.now() - new Date(data.ultima_sincronizacion)) / 3600e3 : Infinity;
+        if (h < 6 || avance?.estado === "corriendo") return null;
+        return <div className="aviso" style={{ background: "var(--warn-bg, #fff6db)" }}>⚠ La última búsqueda fue {h === Infinity ? "nunca" : `hace ${Math.round(h)} h`}. <button className="link" onClick={sincronizar}>↻ Buscar nuevas ahora</button></div>;
+      })()}
+      {data.ultimos_avisos && avance?.estado !== "corriendo" && <div className="aviso">⚠ Última búsqueda incompleta: {data.ultimos_avisos}</div>}
       {data.consultas?.bloqueo && new Date(data.consultas.bloqueo.hora) > new Date(Date.now() - 3 * 3600e3) && (
         <div className="aviso">⚠ {data.consultas.bloqueo.texto} ({new Date(data.consultas.bloqueo.hora).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}). Mientras tanto puedes cotizar subiendo el anexo o las bases.</div>
       )}
