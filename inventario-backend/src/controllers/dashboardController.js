@@ -466,7 +466,20 @@ const getDashboard = handler(async (req, res) => {
     // Facturas por emitir (Inicio de Comercial, siempre arriba): todo lo que Operativo movió y falta facturar
     por_facturar: comercial ? porFacturar.map((v) => ({ id: v.id, numero: v.numero, cliente: v.cliente_nombre, oc: v.orden_compra_cliente, etapa: v.etapa,
       falta: n(Number(v.total) - Number(v.monto_facturado || 0)), parcial: v.estado_factura === "parcial" })) : [],
-    enviadas: enviadas.map((c) => ({ id: c.id, numero: c.numero, empresa: c.empresa, anterior: c.anterior, cliente: c.cliente, id_solicitud: c.id_solicitud, nombre: c.nombre_cotizacion, fecha: c.fecha, vence: c.fecha_validez, total: n(c.total), por: c.creado_por })),
+    enviadas: await (async () => {
+      // Para cada una: ¿el proceso ya cerró (o la cotización venció)? Esas van primero: ya se puede ver el resultado
+      const cods = [...new Set(enviadas.map((c) => String(c.id_solicitud || "").trim().toUpperCase()).filter(Boolean))];
+      const lics = cods.length ? await Licitacion.findAll({ where: sequelize.where(sequelize.fn("UPPER", sequelize.col("codigo")), { [Op.in]: cods }), attributes: ["codigo", "fecha_cierre"] }) : [];
+      const cierre = new Map(lics.map((l) => [String(l.codigo).toUpperCase(), l.fecha_cierre]));
+      const hoyD = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
+      return enviadas.map((c) => {
+        const fc = cierre.get(String(c.id_solicitud || "").trim().toUpperCase()) || null;
+        const cerro = fc ? new Date(fc) < new Date() : false;
+        const vencio = c.fecha_validez && c.fecha_validez < hoyD;
+        return { id: c.id, numero: c.numero, empresa: c.empresa, anterior: c.anterior, cliente: c.cliente, id_solicitud: c.id_solicitud, nombre: c.nombre_cotizacion, fecha: c.fecha, vence: c.fecha_validez, total: n(c.total), por: c.creado_por,
+          cierre: fc, revisar: !!(cerro || vencio), motivo_revisar: cerro ? "el proceso ya cerró" : vencio ? "la cotización venció" : null };
+      }).sort((x, y) => (y.revisar - x.revisar));
+    })(),
     mp_cerradas: cerradasSinPostular.map((l) => ({ ...l, monto_estimado: l.monto_estimado ? n(l.monto_estimado) : null })),
     adjudicado,
     generado: new Date().toISOString(),

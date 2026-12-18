@@ -21,7 +21,7 @@ const GRUPOS = [
   ["perdidas", "Perdidas", "rechazadas o no adjudicadas", ""],
 ];
 
-export default function EmbudoCotizaciones({ notify, irA, gerencia = false, onVer }) {
+export default function EmbudoCotizaciones({ notify, irA, gerencia = false, onVer, sinAviso = false }) {
   const [periodo, setPeriodo] = useState(() => { try { return localStorage.getItem("embudo_periodo") || "mes"; } catch { return "mes"; } });
   const [data, setData] = useState(null);
   const [grupo, setGrupo] = useState(null);
@@ -65,7 +65,7 @@ export default function EmbudoCotizaciones({ notify, irA, gerencia = false, onVe
             </button>
           ))}
         </div>
-        {r.revisar > 0 && grupo !== "revisar" && <div className="que-hacer-ahora">
+        {r.revisar > 0 && grupo !== "revisar" && !sinAviso && <div className="que-hacer-ahora">
           <span className="qha-ico">⚠️</span>
           <div className="qha-txt">
             <h4>Qué hacer ahora: {r.revisar} {r.revisar === 1 ? "cotización esperando respuesta ya cerró o venció" : "cotizaciones esperando respuesta ya cerraron o vencieron"}</h4>
