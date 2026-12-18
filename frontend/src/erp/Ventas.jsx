@@ -1,6 +1,6 @@
 import FichaFinanzas from "./FichaFinanzas";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes, GastoVenta, conAvisoDuplicado } from "./ui";
+import { Modal, Estado, ItemsEditor, Totales, PagosPanel, Etapa, EstadoFactura, confirmar, pedirTexto, solicitarGerencia, SolicitudesPendientes, GastoVenta, conAvisoDuplicado, BotonMenu } from "./ui";
 import { api, fmt, fecha, useProductos, precioSegun, TIPOS_GASTO, imprimirPDF, imprimirHTML, escaparHTML as h, nombreArchivo, estadoCompras , ultimosMeses } from "./lib";
 import CuadroCompra, { imprimirCuadro } from "./CuadroCompra";
 import { cuerpoOrden } from "./Compras";
@@ -328,23 +328,18 @@ function NuevaVenta({ clientes, notify, onClose, onCreada }) {
 
 // Imprimir desde la venta: cotización, interna simple (costos), cuadro de compra y órdenes de compra
 function ImprimirVenta({ venta, esAdmin, verCompras, notify }) {
-  const [abierto, setAbierto] = useState(false);
   const hacer = (fn) => Promise.resolve().then(fn).catch((e) => notify(e.message, "danger"));
   const ordenes = async () => {
     const os = (await api(`/ordenes-compra?venta_id=${venta.id}`)).filter((o) => o.estado !== "anulada");
     if (!os.length) return notify("Esta venta aún no tiene órdenes de compra", "danger");
     imprimirHTML(nombreArchivo("Ordenes de compra", venta.numero, venta.cliente_nombre, venta.orden_compra_cliente ? `OC ${venta.orden_compra_cliente}` : ""), os.map((o, k) => `<div${k ? ' style="page-break-before:always"' : ""}>${cuerpoOrden(o)}</div>`).join(""));
   };
-  if (!abierto) return <button className="btn btn-ghost" title="Cotización, interna simple, cuadro de compra u órdenes de compra" onClick={() => setAbierto(true)}>🖨 Imprimir ▸</button>;
-  return (
-    <span className="grupo-botones">
-      {venta.cotizacion_id && <button className="btn btn-ghost btn-sm" onClick={() => hacer(() => imprimirPDF(`/cotizaciones/${venta.cotizacion_id}/pdf`, null, nombreArchivo("Cotizacion", venta.numero, venta.cliente_nombre)))}>Cotización</button>}
-      {esAdmin && <button className="btn btn-ghost btn-sm" title="Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad" onClick={() => hacer(() => imprimirInternaSimple(venta.id))}>Interna simple</button>}
-      {verCompras && <button className="btn btn-ghost btn-sm" onClick={() => hacer(() => imprimirCuadro(venta.id, esAdmin))}>Cuadro de compra</button>}
-      {verCompras && <button className="btn btn-ghost btn-sm" onClick={() => hacer(ordenes)}>Órdenes de compra</button>}
-      <button className="link mini" title="Cerrar" onClick={() => setAbierto(false)}>✕</button>
-    </span>
-  );
+  return <BotonMenu texto="🖨 Imprimir" title="Cotización, interna simple, cuadro de compra u órdenes de compra" opciones={[
+    venta.cotizacion_id && { t: "Cotización", onClick: () => hacer(() => imprimirPDF(`/cotizaciones/${venta.cotizacion_id}/pdf`, null, nombreArchivo("Cotizacion", venta.numero, venta.cliente_nombre))) },
+    esAdmin && { t: "Interna simple", title: "Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad", onClick: () => hacer(() => imprimirInternaSimple(venta.id)) },
+    verCompras && { t: "Cuadro de compra", onClick: () => hacer(() => imprimirCuadro(venta.id, esAdmin)) },
+    verCompras && { t: "Órdenes de compra", onClick: () => hacer(ordenes) },
+  ]} />;
 }
 
 // Hoja interna simple de la venta (no se entrega al cliente)
