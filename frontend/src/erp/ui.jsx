@@ -1135,3 +1135,22 @@ export function CabCalida({ icono, numero, titulo, frase, accion = null, chips =
     {accion}
   </div>;
 }
+
+// Botón con menú desplegable (agrupa acciones para no llenar la pantalla de botones).
+// opciones: [{ t: "texto", title?, onClick }] (las falsy se ignoran). arriba: el menú se abre hacia arriba (pie de ventanas).
+export function BotonMenu({ texto, opciones, primario, arriba = true, title }) {
+  const [abierto, setAbierto] = useState(false);
+  const ops = (opciones || []).filter(Boolean);
+  if (!ops.length) return null;
+  return (
+    <span className="boton-menu">
+      <button type="button" className={`btn ${primario ? "btn-primary" : "btn-ghost"}`} title={title} onClick={() => setAbierto(!abierto)}>{texto} ▾</button>
+      {abierto && <>
+        <div className="menu-fondo" onClick={() => setAbierto(false)} />
+        <div className={`boton-menu-pop ${arriba ? "arriba" : ""}`}>
+          {ops.map((o, i) => <button key={i} type="button" title={o.title} onClick={() => { setAbierto(false); o.onClick(); }}>{o.t}</button>)}
+        </div>
+      </>}
+    </span>
+  );
+}
