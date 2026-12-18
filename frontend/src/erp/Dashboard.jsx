@@ -167,7 +167,7 @@ export function InicioDepto({ depto, notify, irA }) {
         </div>
       ) : <div className="mini" style={{ marginBottom: 10, color: "var(--success)" }}>✓ Sin facturas pendientes</div>)}
       <QueHacer tareas={tareas} irA={irA} notify={notify} onCambio={cargar} onDescartar={depto === "comercial" ? descartar : null} />
-      {depto === "comercial" && <EmbudoCotizaciones notify={notify} irA={irA} />}
+      {depto === "comercial" && <EmbudoCotizaciones notify={notify} irA={irA} sinAviso />}
       {depto === "comercial" && (() => {
         const hora = (d) => new Date(d).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
         const Emp = ({ e }) => e ? <span className={`estado ${e === "tactics" ? "estado-info" : "estado-ok"}`}>{e === "tactics" ? "Tactics" : e === "ambas" ? "Kenott y Tactics" : "Kenott"}</span> : null;
@@ -176,12 +176,13 @@ export function InicioDepto({ depto, notify, irA }) {
         const p = data.postuladas, m = p?.mes;
         return <>
           <div className="inicio-dos" style={{ marginBottom: 14 }}>
-            <PanelCalido icono="📨" tono="hacer" numero={env.length} titulo={env.length === 1 ? "cotización por revisar" : "cotizaciones por revisar"}
-              frase="Enviadas y sin respuesta: mira el resultado en el portal y marca cómo terminó cada una."
+            <PanelCalido icono="📨" tono="hacer" numero={env.length} titulo={env.length === 1 ? "cotización enviada sin respuesta" : "cotizaciones enviadas sin respuesta"}
+              frase={env.some((c) => c.revisar) ? `⚠ ${env.filter((c) => c.revisar).length} ya cerraron o vencieron (arriba): mira el resultado en el portal y márcalas Ganada o Perdida. Las demás siguen abiertas.` : "Ninguna ha cerrado todavía: cuando cierre el proceso, revisa el resultado y márcala."}
               items={env} vacio="✓ Todas las enviadas tienen su resultado marcado"
               fila={(c) => <div key={c.id} className="calido-fila">
                 <div><div className="calido-nom">{c.cliente || "Sin cliente"}</div>
-                  <div className="calido-meta"><Emp e={c.empresa} /><span>N° {c.numero}</span>{c.id_solicitud && <span>{c.id_solicitud}</span>}<span>enviada {fecha(c.fecha)}</span>{c.por && <span>· {quien(c.por)}</span>}</div></div>
+                  <div className="calido-meta"><Emp e={c.empresa} /><span>N° {c.numero}</span>{c.id_solicitud && <span>{c.id_solicitud}</span>}<span>enviada {fecha(c.fecha)}</span>{c.por && <span>· {quien(c.por)}</span>}
+                    {c.revisar ? <span className="estado estado-danger">⏰ {c.motivo_revisar}: revisar</span> : c.cierre ? <span className="estado estado-neutral">abierta · cierra {hora(c.cierre)}</span> : null}</div></div>
                 <div className="calido-monto">{fmt(c.total)}</div>
                 <div className="calido-acc">
                   {c.id_solicitud && <a className="btn btn-ghost btn-sm" href={fichaMP(c.id_solicitud)} target="_blank" rel="noreferrer">Ver en el portal ↗</a>}
