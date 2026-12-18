@@ -204,6 +204,10 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
         <div className="hist-list">
           {lista.map((l, idx) => {
             const dias = diasPara(l.fecha_cierre);
+            // Cerrada y sin confirmar postulación: se dice claro qué pasó según si hay o no cotización
+            const cerrada = l.fecha_cierre && new Date(l.fecha_cierre) < new Date();
+            const conCot = l.cotizaciones?.length > 0;
+            const pendienteCierre = cerrada && !["postulada", "descartada"].includes(l.estado_interno);
             return (
               <Fragment key={l.codigo}>
               {idx === primeraDescartada && <div className="lic-sep-descartadas">Descartadas · {lista.length - idx} (no requieren atención)</div>}
@@ -222,20 +226,22 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                       : <button className="link" onClick={() => setNuevoCliente(l)}>+ Agregar cliente</button>)}
                     {l.estado_interno === "postulada"
                       ? <span className="estado estado-ok" title={`Marcada por ${l.postulada_por || "—"}`}>✓ Postulada por {NOMBRE_EMP[l.postulada_empresa] || "—"}{l.postulada_en ? ` · ${fecha(l.postulada_en)}` : ""}{l.cotizacion_postulada ? ` · N${l.cotizacion_postulada.numero}` : " · sin cotización en el sistema"}</span>
-                      : l.empresa_postula && <span className="estado estado-info" title="Empresa que va a postular (aún no confirmado)">Para postular: {NOMBRE_EMP[l.empresa_postula]}</span>}
+                      : l.empresa_postula && !cerrada && <span className="estado estado-info" title="Empresa que va a postular (aún no confirmado)">Para postular: {NOMBRE_EMP[l.empresa_postula]}</span>}
                     {l.estado_interno === "postulada" && RESULTADO[l.cotizacion_postulada?.estado] && <span className={`estado ${RESULTADO[l.cotizacion_postulada.estado][1]}`}>{RESULTADO[l.cotizacion_postulada.estado][0]}</span>}
-                    {l.estado_interno === "cotizada" && (l.fecha_cierre && new Date(l.fecha_cierre) < new Date()
-                      ? <><span className="estado estado-danger" title="Según lo último guardado, ya cerró y no quedó marcada como postulada. Puede tener segundo llamado: revísalo.">⚠ Cerró sin marcar postulada</span>
+                    {pendienteCierre && <>
+                        {conCot
+                          ? <span className="estado estado-danger" title="Se cotizó, el proceso ya cerró y no quedó confirmado si se envió en Mercado Público">⚠ Cotizada y cerró: ¿se envió?</span>
+                          : <span className="estado estado-muted" style={{ textDecoration: "none" }} title="Cerró y no hay cotización en el sistema">⛔ Cerró sin cotizar</span>}
                         <button className="btn btn-ghost btn-xs" title="Pregunta de nuevo a Mercado Público: si tuvo segundo llamado, vuelve a abierta con su nuevo cierre" onClick={async () => {
                           try { const r = await api(`/mercado-publico/licitaciones/${encodeURIComponent(l.codigo)}/refrescar`, { method: "POST" });
                             notify(r.abierta ? `✓ ${l.codigo} sigue abierta: cierra ${new Date(r.fecha_cierre).toLocaleString("es-CL")}` : `${l.codigo} está cerrada (${r.estado || "sin cambio"})`, r.abierta ? "success" : "info"); cargar(); }
                           catch (e) { notify(e.message, "danger"); }
-                        }}>↻ ¿Sigue abierta?</button></>
-                      : <span className="estado estado-warn" title="Se cotizó, pero falta confirmar que se envió en Mercado Público">Cotizada, falta postular</span>)}
+                        }}>↻ ¿Sigue abierta?</button></>}
+                    {l.estado_interno === "cotizada" && !cerrada && <span className="estado estado-warn" title="Se cotizó, pero falta confirmar que se envió en Mercado Público">Cotizada, falta postular</span>}
                     {l.documentos?.length > 0 && <span className={`estado ${!l.documentos.some(faltaDoc) ? "estado-ok" : "estado-warn"}`}>docs {l.documentos.filter((x) => x.listo || x.origen === "registro").length}/{l.documentos.length}</span>}
                     {l.cotizaciones?.length > 0 && <span className="id-solicitud">Cotizada: {l.cotizaciones.map((c) => `${c.empresa === "tactics" ? "Tactics" : "Kenott"} N${c.numero}${c.creado_por ? ` por ${c.creado_por}` : ""}`).join(" · ")}</span>}
                     {!["nueva", "cotizada", "postulada"].includes(l.estado_interno) && <span className={`estado estado-${l.estado_interno === "descartada" ? "muted" : "neutral"}`}>{l.estado_interno}{l.descarte_auto ? " (auto)" : ""}</span>}
-                    {l.fecha_cierre && new Date(l.fecha_cierre) < new Date() && <span className="estado estado-muted" style={{ textDecoration: "none" }}>cerrada</span>}
+                    {cerrada && !pendienteCierre && <span className="estado estado-muted" style={{ textDecoration: "none" }}>cerrada</span>}
                   </div>
                   {l.relevancia != null
                     ? <div className="mini"><span className={`estado ${colorCalce(l.relevancia)}`}>calce {l.relevancia}%</span> {l.motivo_relevancia}</div>
@@ -250,14 +256,19 @@ export default function Licitaciones({ esAdmin, notify, clientes, onCotizar, onV
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <button className="btn btn-ghost btn-sm" onClick={() => { setAbierta(l); if (l.estado_interno === "nueva") marcar(l, "revisada"); }}>Ver productos</button>
                     {l.fuente !== "compra_agil" && <button className={`btn btn-sm ${l.trabajo_etapa ? "btn-primary" : "btn-ghost"}`} onClick={() => setFichaL(l)}>📑 Ficha de licitación{l.trabajo_etapa ? ` · ${l.trabajo_etapa === "participar" ? "participar" : "en trabajo"}` : ""}</button>}
-                    {l.cotizaciones?.length > 0 && onVerCotizacion
+                    {l.cotizaciones?.length > 0
                       ? <>{l.cotizaciones.map((c) => <button key={c.id} className="btn btn-success btn-sm" title={`Ya se cotizó: abre la ${c.estado === "borrador" ? "cotización en ejecución" : "cotización"} N°${c.numero} de ${c.empresa === "tactics" ? "Tactics" : "Kenott"}`} onClick={() => setVerCot({ ...c, sol: l.codigo })}>📄 Ver cotización {c.empresa === "tactics" ? "Tactics" : "Kenott"} N°{c.numero}</button>)}
-                          <button className="link mini" title="Otra cotización para el mismo proceso (por ejemplo, de la otra empresa)" onClick={() => setCotizar(l)}>+ cotizar otra</button></>
-                      : <button className="btn btn-success btn-sm" title={l.items?.length ? "" : "Sin productos en Mercado Público: podrás subir las bases o el anexo"} onClick={() => setCotizar(l)}>Cotizar</button>}
+                          {!cerrada && <button className="link mini" title="Otra cotización para el mismo proceso (por ejemplo, de la otra empresa)" onClick={() => setCotizar(l)}>+ cotizar otra</button>}</>
+                      : !cerrada && <button className="btn btn-success btn-sm" title={l.items?.length ? "" : "Sin productos en Mercado Público: podrás subir las bases o el anexo"} onClick={() => setCotizar(l)}>Cotizar</button>}
                     {l.estado_interno === "postulada"
                       ? <button className="btn btn-ghost btn-sm" onClick={() => deshacerPostulacion(l)}>Deshacer postulada</button>
-                      : <button className={`btn btn-sm ${l.estado_interno === "cotizada" ? "btn-primary" : "btn-ghost"}`} title="Confirma que se envió en Mercado Público" onClick={() => setPostularL(l)}>✓ Marcar postulada</button>}
-                    {l.estado_interno === "postulada" ? null : l.estado_interno !== "descartada"
+                      : pendienteCierre
+                        ? (conCot
+                          ? <><button className="btn btn-primary btn-sm" title="Sí se envió en Mercado Público antes del cierre" onClick={() => setPostularL(l)}>✓ Sí, se postuló</button>
+                              <button className="btn btn-ghost btn-sm" title="No se alcanzó a enviar: queda como descartada" onClick={() => marcar(l, "descartada")}>✗ No se envió</button></>
+                          : <button className="link mini" title="Si igual se postuló por fuera del sistema" onClick={() => setPostularL(l)}>¿Se postuló igual? marcar</button>)
+                        : <button className={`btn btn-sm ${l.estado_interno === "cotizada" ? "btn-primary" : "btn-ghost"}`} title="Confirma que se envió en Mercado Público" onClick={() => setPostularL(l)}>✓ Marcar postulada</button>}
+                    {l.estado_interno === "postulada" || (pendienteCierre && conCot) ? null : l.estado_interno !== "descartada"
                       ? <button className="btn btn-ghost btn-sm" onClick={() => marcar(l, "descartada")}>Descartar</button>
                       : <button className="btn btn-ghost btn-sm" onClick={() => marcar(l, "revisada")}>Recuperar</button>}
                   </div>
