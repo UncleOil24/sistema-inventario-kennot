@@ -227,8 +227,8 @@ function DetalleCotizacion({ cot, esAdmin, notify, onClose, acciones }) {
     <Modal titulo={`// ${nombreCot(cot)}`} onClose={onClose} ancho={820}
       footer={<>
         <BotonMenu primario texto="👁 Ver" opciones={[
-          enviada && { t: "👁 Ver y descargar (PDF / Excel)", title: "Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel", onClick: acciones.pdf },
-          enviada && { t: "🖨 Imprimir", onClick: () => imprimirPDF(`/cotizaciones/${cot.id}/pdf`, null, nombreArchivo("Cotizacion", nombreCot(cot), cot.cliente_nombre || cot.cliente)).catch((e) => notify(e.message, "danger")) },
+          { t: `👁 Ver y descargar (PDF / Excel)${enviada ? "" : " · borrador"}`, title: "Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel", onClick: acciones.pdf },
+          { t: `🖨 Imprimir${enviada ? "" : " · borrador"}`, onClick: () => imprimirPDF(`/cotizaciones/${cot.id}/pdf`, null, nombreArchivo("Cotizacion", nombreCot(cot), cot.cliente_nombre || cot.cliente)).catch((e) => notify(e.message, "danger")) },
           { t: "🖼 Imagen para proveedor", title: "Detalle de materiales sin precios ni cliente, para pegar en WhatsApp", onClick: () => setImagen(true) },
         ]} />
         {esAdmin && <BotonMenu texto="↓ Interna" title="Planillas internas con costos. No se envían al cliente" opciones={[
