@@ -892,6 +892,12 @@ const styles = `
   .fl-revision.ok { background: rgba(47,158,140,.12); color: var(--success); }
   .fl-revision.firmar { background: rgba(214,158,46,.15); color: #8a6100; }
   .fl-revision.revisar { background: rgba(214,69,65,.12); color: var(--danger); }
+  .boton-menu { position: relative; display: inline-flex; }
+  .boton-menu .menu-fondo { position: fixed; inset: 0; z-index: 300; }
+  .boton-menu-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 301; min-width: 240px; background: var(--surface); border: 1px solid var(--border2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.16); padding: 6px; display: flex; flex-direction: column; }
+  .boton-menu-pop.arriba { top: auto; bottom: calc(100% + 6px); }
+  .boton-menu-pop button { text-align: left; background: none; border: none; padding: 10px 12px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; color: var(--text); white-space: nowrap; }
+  .boton-menu-pop button:hover { background: var(--surface2, rgba(0,0,0,.05)); }
 `;
 
 // Raíz: decide entre pantalla de login y el sistema

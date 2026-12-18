@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, Estado, Totales, confirmar, modoPedido, motivoRechazo, InputProveedor } from "./ui";
+import { Modal, Estado, Totales, confirmar, modoPedido, motivoRechazo, InputProveedor, BotonMenu } from "./ui";
 import { conConfirmacion } from "./Recorrido";
 import { api, fmt, fecha, descargar, imprimirPDF, fichaMP, cargarProductos, hoyISO, idCot, nombreCot, subirArchivo, nombreArchivo, authFetch, API_URL } from "./lib";
 import VistaPrevia from "./VistaPrevia";
@@ -226,11 +226,15 @@ function DetalleCotizacion({ cot, esAdmin, notify, onClose, acciones }) {
   return (
     <Modal titulo={`// ${nombreCot(cot)}`} onClose={onClose} ancho={820}
       footer={<>
-        {enviada && <button className="btn btn-ghost" onClick={() => imprimirPDF(`/cotizaciones/${cot.id}/pdf`, null, nombreArchivo("Cotizacion", nombreCot(cot), cot.cliente_nombre || cot.cliente)).catch((e) => notify(e.message, "danger"))}>🖨 Imprimir</button>}
-        {enviada && <button className="btn btn-primary" title="Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel" onClick={acciones.pdf}>👁 Ver y descargar</button>}
-        <button className="btn btn-ghost" title="Imagen grande del detalle de materiales, sin precios ni cliente: copiar y pegar en WhatsApp al proveedor" onClick={() => setImagen(true)}>🖼 Imagen para proveedor</button>
-        {esAdmin && <button className="btn btn-ghost" title="Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad. No se envía al cliente" onClick={() => acciones.interna("simple")}>↓ Interna simple</button>}
-        {esAdmin && <button className="btn btn-ghost" title="Todo el detalle interno con costos. No se envía al cliente" onClick={() => acciones.interna("full")}>↓ Interna full</button>}
+        <BotonMenu primario texto="👁 Ver" opciones={[
+          enviada && { t: "👁 Ver y descargar (PDF / Excel)", title: "Ver el PDF (Carta u Oficio) y desde ahí descargar PDF o Excel", onClick: acciones.pdf },
+          enviada && { t: "🖨 Imprimir", onClick: () => imprimirPDF(`/cotizaciones/${cot.id}/pdf`, null, nombreArchivo("Cotizacion", nombreCot(cot), cot.cliente_nombre || cot.cliente)).catch((e) => notify(e.message, "danger")) },
+          { t: "🖼 Imagen para proveedor", title: "Detalle de materiales sin precios ni cliente, para pegar en WhatsApp", onClick: () => setImagen(true) },
+        ]} />
+        {esAdmin && <BotonMenu texto="↓ Interna" title="Planillas internas con costos. No se envían al cliente" opciones={[
+          { t: "↓ Interna simple", title: "Cotizado, caso, venta, compra, 3 mejores proveedores y utilidad", onClick: () => acciones.interna("simple") },
+          { t: "↓ Interna full", title: "Todo el detalle interno con costos", onClick: () => acciones.interna("full") },
+        ]} />}
         {cot.estado === "cotizacion" && acciones.seguimiento && <button className="btn btn-ghost" onClick={acciones.seguimiento}>☎ Seguimiento</button>}
         {mp && <a className="btn btn-ghost" href={mp} target="_blank" rel="noreferrer">↗ Mercado Público</a>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
